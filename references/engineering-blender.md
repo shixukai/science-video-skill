@@ -36,7 +36,7 @@ Default visual benchmark: **Apple Keynote hardware teardown / Branch Education /
    - Obey [3D single-letter spatial typography](spatial-typography.md): ZERO text, digits, words, units, or plaques inside 3D renders.
 5. **Deterministic baking & mandatory strict preflight:**
    - Bake Bullet/cloth/fluid simulations into quaternion F-curves and remove `rigidbody_world` before Colab multi-shard upload; pack all textures/HDRIs (`bpy.ops.file.pack_all()`).
-   - Run **`python -X utf8 scripts/colab_cli.py audit-blend --blend <scene.blend> --shards <N> --strict --report <audit.json>`** locally BEFORE every Colab upload (blocking fake backdrop planes, mid-episode environment deletion, box-substituted hero meshes, non-uniform scales, and hollow single-stage glides).
+   - Run **`python -X utf8 scripts/colab_cli.py audit-blend --blend <scene.blend> --shards <N> --strict --report <audit.json>`** locally BEFORE every Colab upload (blocking fake backdrop planes, mid-episode environment deletion, box-substituted hero meshes, non-uniform scales, hollow single-stage glides, dead-static timelines, and uniform constant-speed linear camera ramps).
 
 ## Real-Life Grounded Provenance: Draw Scenes from Real Life, Never Imaginary Void Sets
 
@@ -57,9 +57,26 @@ Default visual benchmark: **Apple Keynote hardware teardown / Branch Education /
 ## Cinema-Grade Blender Visual Richness: Replicating Live-Action Magnetism in Cycles
 
 1. **Storytelling lens range (`28–60 mm`) — ban blind macro slivers:** Establish host context at `28–40 mm`, stage in-situ causal cutaways at `38–58 mm` keeping upstream driver + active contact + downstream effect in ONE readable frame, and only tighten to `60–70 mm` when host edges and adjacent causal parts remain unmistakable (use an in-situ cutaway window or translucent outer housing instead of blind `85–105 mm` 2 cm corner crops).
-2. **Multi-arena progression & discrete hard cuts:** Stage at least **3 distinct purposeful viewpoints/scales/comparisons** across a 45–75 s film (e.g., whole real host in bright setting → in-situ transparent/cutaway mechanism showing full causal chain → controlled 50/50 real-hardware side-by-side failure comparison → active deformation & recovery with result visible → return to whole working host). Use discrete hard cuts (`>= 1.5–2 cuts / 10 s`, no `> 12 s` static glides).
+2. **Multi-arena progression & discrete hard cuts:** Stage at least **3 distinct purposeful viewpoints/scales/comparisons** across a 45–75 s film (e.g., whole real host in bright setting → in-situ transparent/cutaway mechanism showing full causal chain → controlled 50/50 real-hardware side-by-side failure comparison → active deformation & recovery with result visible → return to whole working host). Target **`4–8 s` per shot** with discrete hard cuts (`>= 1.5–2 cuts / 10 s`, no `> 12 s` static glides).
 3. **Dynamic per-beat lighting & optical depth:** Shift mood purposefully across beats (bright sunlit exterior → crisp directional cutaway key + rim separating fixed housing from moving parts → warm thermal/pressure accents during load → clean dual-lit 50/50 comparison) with realistic Cycles DOF bokeh and subtle Compositor `Glare (FOG_GLOW)` for true heat/highlights.
 4. **Spoken-verb dominance at 360 px phone scale:** Every physical action (braking halt, elastic shear, snap-back clearance + disc free spin, dial reversal drop-off, fence drop + deadbolt retraction) must visibly dominate the frame **during the exact interval** without relying on narration to guess what moved.
+
+### Motivated Camera Choreography & Eased Physical Timing (Ban Dead Tripods & Global LINEAR)
+
+A sharp model shot on a dead-locked camera with uniform constant-speed `LINEAR` keyframes still reads like a lifeless CAD turntable. Direct every shot's camera path and motion weight before writing Blender animation code:
+
+1. **Choose ONE motivated `camera_move` per shot (ban 5–10 cm "fake drift"):** Every shot declares its camera intent in the brief / animation card:
+   - **`push_to_reveal`** — deliberate eased dolly-in (`>= 0.20–0.60 m` travel or `38 → 46 mm` focal breath) synchronized with a trigger engaging or housing opening, pulling the viewer's eye into the active interface without text arrows.
+   - **`follow_action`** — lateral/vertical tracking parallel to a moving actuator, fluid packet, or sliding workpiece so cause and downstream effect stay centered in frame.
+   - **`arc_parallax`** — controlled **`15°–30°` curved arc** around a multi-layer mechanism (with real depth foreground/background parallax — never aimless `360°` orbiting) to expose occluded clearances and 3D depth.
+   - **`rack_focus_shift`** — shifting Cycles DOF `focus_distance` (at `f/2.8–f/5.6`) from the foreground external trigger/driver onto the internal responding mechanism (or vice versa) to visually link cause and effect inside one shot.
+   - **`anchored_compare`** — locked-off camera reserved strictly for controlled side-by-side A/B proof or precision geometric alignment (keep locked/near-static shots `<= 60%` of the timeline; `audit-blend --strict` flags `mostly_static_camera_staging` above `65%`).
+2. **Phrase every moving camera with start-onset, ease-in/out, and settle:** Never interpolate a camera with a bare 2-keyframe `LINEAR` ramp or uniform per-frame `lerp(a, b, u)`. Give moving shots a deliberate physical cadence: brief `0.2–0.4 s` onset orientation → eased `BEZIER` S-curve (or per-frame `smoothstep` / cubic ease-in-out) tied to the causal action → `0.3–0.5 s` settled observation hold on the result. `audit-blend --strict` flags `mechanical_linear_camera_motion` when moving camera shots have zero eased keyframes and near-zero speed variation (`median CV < 0.10`).
+3. **Give physical state changes real weight (Anticipation → Snap/Action → Settle → Hold):** Distinguish **steady-state cyclic motion** (fans, continuous shafts, steady fluid streams — `LINEAR` is physically accurate) from **discrete causal transitions** (buckling, latching, valve shutoff, spring snap-back, clutch engagement, thermal expansion):
+   - **Anticipation / buildup:** Show load, deflection, pressure, or pre-buckle ripple building visibly *before* the threshold breaks.
+   - **Asymmetric snap / action:** Accelerate honestly through the physical release or collapse instead of moving at flat constant speed from frame A to frame B.
+   - **Proportionate physical settle:** Where real inertia or elasticity applies (tape snap, spring rebound, fluid slosh), add brief damped follow-through/settle — never cartoon jelly bounce on rigid cast steel.
+   - **Result hold (`>= 0.8–1.5 s`):** Let the changed state read clearly before cutting away.
 
 ### Mandatory captioned sentence-to-keyframe beat review before full Colab render
 
@@ -79,8 +96,8 @@ Follow this **Visual-First** preflight sequence before dispatching any full-sequ
 
 1. **Single continuous workpiece:** Animate ONE continuous mesh across sequential stages — never park duplicate static lookalikes downstream.
 2. **Complete state swaps:** On fracture/shatter/melt swaps, hide the intact parent (`hide_render = True`) on the exact swap frame and keep fragments cleanly clear of supports.
-3. **Blender `CONSTANT` forward-segment rule:** At hard cuts `f_cut`, set `interp="CONSTANT"` on outgoing `f_cut - 1` and `LINEAR`/`BEZIER` on incoming `f_cut` (putting `interp="CONSTANT"` on `f_cut` freezes the incoming shot).
-4. **2-second local numerical audit:** Immediately after saving the packed `.blend`, run headless Blender verification asserting non-zero camera/subject motion across every cut, zero `FONT` objects, `(1,1,1)` mesh scales, zero active `rigidbody_world`, and exact physical mechanism displacement/alignment invariants.
+3. **Blender `CONSTANT` forward-segment rule (never wipe the scene to global `LINEAR`):** At hard cuts `f_cut`, set `interp="CONSTANT"` on outgoing `f_cut - 1` so values never bleed across cuts, while keeping **eased `BEZIER` (or per-frame `smoothstep`/physics-eased) curves** on incoming `f_cut` for camera choreography and discrete state-change actuators — reserve `LINEAR` strictly for steady-state constant-rate rotation/flow, never a blanket scene-wide loop that flattens all F-curves to `LINEAR`. (Putting `interp="CONSTANT"` on `f_cut` itself freezes the incoming shot.)
+4. **2-second local numerical audit:** Immediately after saving the packed `.blend`, run headless Blender verification (`scripts/colab_cli.py audit-blend --blend <packed.blend> --shards <N> --strict`) asserting non-zero camera/subject motion, eased camera phrasing (zero `mostly_static_camera_staging` / `mechanical_linear_camera_motion` flags), zero `FONT` objects, `(1,1,1)` mesh scales, zero active `rigidbody_world`, and exact physical mechanism displacement/alignment invariants.
 
 ## Actual execution of bright lighting and materials
 

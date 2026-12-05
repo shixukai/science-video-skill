@@ -92,7 +92,7 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "dcce541362160d6a40f0a715112e7f3c31177cbb21b55e4f4d9a9e18aaa894c0",
+      "sha256": "312f234a09f9ad852066f0d113d075d61efd3bf48e4d563585ac5bcadf53ed23",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
@@ -222,7 +222,7 @@
     {
       "owner_id": "visual",
       "file": "references/animation-scene-design.md",
-      "sha256": "9365068c023c02df083676231af2bd3c17935e9255062ab0aa62d7a509a029fb",
+      "sha256": "7336cb2f2260738fba6b5cb7e94d91cc21520448e06d77d73f46b8f98eda649d",
       "anchors": [
         "animation-scene-design-from-physical-state-to-complete-shots",
         "diagnose-what-is-missing-first",
@@ -257,7 +257,7 @@
     {
       "owner_id": "visual",
       "file": "references/art-direction.md",
-      "sha256": "8e46378b2becb43fb41e6dcf8e44b09c493747f039fedb3f6b330d94547dc9ca",
+      "sha256": "87c3fa39f6fdfef517da863d8a95293757fdff8002e945e85c1db97e54fccec1",
       "anchors": [
         "professional-art-direction-and-clean-rendering",
         "bright-style-and-premium-materials",
@@ -394,7 +394,7 @@
     {
       "owner_id": "realism",
       "file": "references/realistic-direction.md",
-      "sha256": "2e0717129f8d98ef6673f4ff5938c087cb6ea9cce5e6848ad1166da1cb29fc15",
+      "sha256": "657465fd4808834934421ba7076c70367db18acd66399d050934e8226a86d3cb",
       "anchors": [
         "realistic-direction-honest-clear-told-heard-paced-and-finished",
         "use-this-page-by-stage",
@@ -444,7 +444,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "ec4449e66f0585bf2dcfd51af62434d941db862c06dc6bcc608634187d5eb6b3",
+      "sha256": "4f4318a2545c1a3bdb924434da1d5912b1e64b660595f717d854cb3db7eedd6f",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft-v20",
         "five-iron-laws-of-controlled-3d-zero-exceptions",
@@ -452,6 +452,7 @@
         "high-poly-industrial-modeling-standard-for-colab-3d",
         "real-life-grounded-provenance-draw-scenes-from-real-life-never-imaginary-void-sets",
         "cinema-grade-blender-visual-richness-replicating-live-action-magnetism-in-cycles",
+        "motivated-camera-choreography--eased-physical-timing-ban-dead-tripods--global-linear",
         "mandatory-captioned-sentence-to-keyframe-beat-review-before-full-colab-render",
         "physical-state-integrity-f-curve-semantics-and-pre-colab-numerical-audit",
         "actual-execution-of-bright-lighting-and-materials",

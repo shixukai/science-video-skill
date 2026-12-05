@@ -651,6 +651,73 @@ class ColabCliTests(unittest.TestCase):
         self.assertTrue(res_clean["passed"])
         self.assertTrue(res_clean["strict_passed"])
 
+    def test_industrial_audit_flags_mostly_static_and_mechanical_linear_cameras(self):
+        # Also guarantee the embedded Blender audit snippet compiles cleanly.
+        compile(colab_cli._INDUSTRIAL_AUDIT_BLENDER_CODE, "<industrial_audit>", "exec")
+        base_stats = {
+            "frame": 0,
+            "mesh_object_count": 2,
+            "evaluated_polygon_count": 20000,
+            "evaluated_triangle_count": 40000,
+            "meshes": [{
+                "name": "HeroAssembly",
+                "polygon_count": 20000,
+                "triangle_count": 40000,
+                "smooth_face_ratio": 0.9,
+                "modifiers": ["BEVEL", "WEIGHTED_NORMAL"],
+                "has_bevel": True,
+                "has_subsurf": False,
+                "has_weighted_normal": True,
+                "has_solidify": True,
+                "has_node_material": True,
+            }],
+            "non_uniform_scale_objects": [],
+            "unapplied_uniform_scale_objects": [],
+            "viewport_only_material_objects": [],
+            "has_active_rigidbody_world": False,
+            "unpacked_external_images": [],
+            "missing_libraries": [],
+        }
+        dead_linear = dict(base_stats, camera_staging={
+            "fps": 30.0, "frame_start": 0, "frame_end": 1440,
+            "duration_s": 48.0, "hard_cut_count": 7, "hard_cut_times_s": [5.0, 11.0, 18.0, 24.0, 30.0, 36.0, 42.0],
+            "longest_unbroken_shot_s": 7.0, "min_lens_mm": 30.0, "max_lens_mm": 48.0, "max_lens_frame": 500,
+            "shot_count": 8, "static_shot_count": 6, "static_shot_ratio": 0.75,
+            "moving_shot_count": 2, "median_moving_cam_speed_cv": 0.02,
+            "cam_eased_kf_count": 0, "cam_linear_kf_count": 480,
+        })
+        res_bad = colab_cli.evaluate_industrial_audit(dead_linear)
+        codes = {w["code"] for w in res_bad["warnings"]}
+        self.assertIn("mostly_static_camera_staging", codes)
+        self.assertIn("mechanical_linear_camera_motion", codes)
+        self.assertFalse(res_bad["strict_passed"])
+
+        # Per-frame smoothstep bake (0 Bezier KFs, but real speed CV=0.38) + <=60% static shots passes strictly.
+        smooth_baked = dict(base_stats, camera_staging={
+            "fps": 30.0, "frame_start": 0, "frame_end": 1440,
+            "duration_s": 48.0, "hard_cut_count": 7, "hard_cut_times_s": [5.0, 11.0, 18.0, 24.0, 30.0, 36.0, 42.0],
+            "longest_unbroken_shot_s": 7.0, "min_lens_mm": 30.0, "max_lens_mm": 48.0, "max_lens_frame": 500,
+            "shot_count": 8, "static_shot_count": 3, "static_shot_ratio": 0.375,
+            "moving_shot_count": 5, "median_moving_cam_speed_cv": 0.38,
+            "cam_eased_kf_count": 0, "cam_linear_kf_count": 900,
+        })
+        res_smooth = colab_cli.evaluate_industrial_audit(smooth_baked)
+        self.assertEqual(res_smooth["warnings"], [])
+        self.assertTrue(res_smooth["strict_passed"])
+
+        # Native Blender BEZIER eased camera curves pass strictly even with gentle easing.
+        bezier_cam = dict(base_stats, camera_staging={
+            "fps": 30.0, "frame_start": 0, "frame_end": 1440,
+            "duration_s": 48.0, "hard_cut_count": 7, "hard_cut_times_s": [5.0, 11.0, 18.0, 24.0, 30.0, 36.0, 42.0],
+            "longest_unbroken_shot_s": 7.0, "min_lens_mm": 30.0, "max_lens_mm": 48.0, "max_lens_frame": 500,
+            "shot_count": 8, "static_shot_count": 2, "static_shot_ratio": 0.25,
+            "moving_shot_count": 6, "median_moving_cam_speed_cv": 0.08,
+            "cam_eased_kf_count": 24, "cam_linear_kf_count": 0,
+        })
+        res_bez = colab_cli.evaluate_industrial_audit(bezier_cam)
+        self.assertEqual(res_bez["warnings"], [])
+        self.assertTrue(res_bez["strict_passed"])
+
     def test_blender_stills_dry_run_and_frame_spec_parser(self):
         parsed = colab_cli.parse_still_frames_spec("01_hook:16, 02_shatter:84, 200")
         self.assertEqual(parsed, [("01_hook_f0016", 16), ("02_shatter_f0084", 84), ("frame_0200", 200)])

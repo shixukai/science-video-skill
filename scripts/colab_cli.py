@@ -354,6 +354,9 @@ prev_fr = f_start
 min_lens_mm = None
 max_lens_mm = None
 max_lens_frame = None
+shot_rows = []
+cur_shot = None
+used_cams = {}
 step = max(1, int(round(fps_val / 6.0))) if dur_s > 0 else 1
 sample_frames = list(range(f_start, f_end + 1, step))
 if sample_frames and sample_frames[-1] != f_end:
@@ -363,6 +366,8 @@ for fr in sample_frames:
     cam_obj = scene.camera
     if cam_obj is None:
         continue
+    used_cams[cam_obj.name] = cam_obj
+    t_s = round((fr - f_start) / fps_val, 3)
     lens_mm = float(getattr(cam_obj.data, "lens", 50.0) or 50.0)
     if min_lens_mm is None or lens_mm < min_lens_mm:
         min_lens_mm = round(lens_mm, 2)
@@ -372,15 +377,91 @@ for fr in sample_frames:
     mw = cam_obj.matrix_world
     loc = mw.translation.copy()
     fwd = (mw.to_3x3() @ _Vec((0.0, 0.0, -1.0))).normalized()
+    dof = getattr(cam_obj.data, "dof", None)
+    fdist = None
+    if dof is not None and getattr(dof, "use_dof", False):
+        fobj = getattr(dof, "focus_object", None)
+        if fobj is not None:
+            fdist = float((fobj.matrix_world.translation - loc).length)
+        else:
+            fdist = float(getattr(dof, "focus_distance", 0.0) or 0.0)
+    is_cut = False
+    loc_jump = 0.0
+    ang_deg = 0.0
+    dt_s = 1.0
     if prev_cam is not None:
         dt_s = max(1e-6, (fr - prev_fr) / fps_val)
         loc_jump = (loc - prev_loc).length
         dot = max(-1.0, min(1.0, prev_dir.dot(fwd)))
         ang_deg = math.degrees(math.acos(dot))
         if (cam_obj.name != prev_cam) or (loc_jump >= 0.35 and (loc_jump / dt_s) >= 2.0) or (ang_deg >= 22.0 and (ang_deg / dt_s) >= 120.0):
+            is_cut = True
             cam_cuts.append(round((fr - f_start) / fps_val, 2))
+    if cur_shot is None:
+        cur_shot = {"start_s": t_s, "end_s": t_s, "travel": 0.0, "ang_deg": 0.0, "lenses": [lens_mm], "fdists": ([fdist] if fdist is not None else []), "speeds": []}
+    elif is_cut:
+        cur_shot["end_s"] = t_s
+        shot_rows.append(cur_shot)
+        cur_shot = {"start_s": t_s, "end_s": t_s, "travel": 0.0, "ang_deg": 0.0, "lenses": [lens_mm], "fdists": ([fdist] if fdist is not None else []), "speeds": []}
+    else:
+        cur_shot["end_s"] = t_s
+        cur_shot["travel"] += float(loc_jump)
+        cur_shot["ang_deg"] += float(ang_deg)
+        cur_shot["lenses"].append(lens_mm)
+        if fdist is not None:
+            cur_shot["fdists"].append(fdist)
+        cur_shot["speeds"].append((float(loc_jump) + 0.015 * float(ang_deg)) / dt_s)
     prev_cam, prev_loc, prev_dir, prev_fr = cam_obj.name, loc, fwd, fr
+if cur_shot is not None:
+    shot_rows.append(cur_shot)
 scene.frame_set(orig_frame)
+
+cam_owners = {}
+for cobj in used_cams.values():
+    cam_owners[id(cobj)] = cobj
+    if getattr(cobj, "data", None) is not None:
+        cam_owners[id(cobj.data)] = cobj.data
+    for con in getattr(cobj, "constraints", ()):
+        tgt = getattr(con, "target", None)
+        if tgt is not None:
+            cam_owners[id(tgt)] = tgt
+cam_eased_kf_count = 0
+cam_linear_kf_count = 0
+_CAM_PATHS = {"location", "rotation_euler", "rotation_quaternion", "lens", "dof.focus_distance"}
+for owner in cam_owners.values():
+    ad = getattr(owner, "animation_data", None)
+    act = getattr(ad, "action", None) if ad else None
+    for fc in (getattr(act, "fcurves", None) or ()):
+        if getattr(fc, "data_path", "") not in _CAM_PATHS:
+            continue
+        for kp in getattr(fc, "keyframe_points", ()):
+            interp = getattr(kp, "interpolation", "")
+            if interp == "LINEAR":
+                cam_linear_kf_count += 1
+            elif interp and interp != "CONSTANT":
+                cam_eased_kf_count += 1
+
+eval_shots = [s for s in shot_rows if (s["end_s"] - s["start_s"]) >= 1.8]
+static_shot_count = 0
+moving_cvs = []
+for s in eval_shots:
+    lens_delta = (max(s["lenses"]) - min(s["lenses"])) if s["lenses"] else 0.0
+    fdists = sorted(d for d in s["fdists"] if d > 1e-4)
+    med_dist = fdists[len(fdists) // 2] if fdists else 1.0
+    rel_travel = s["travel"] / max(0.15, med_dist)
+    focus_delta = (fdists[-1] - fdists[0]) if len(fdists) >= 2 else 0.0
+    rel_focus = focus_delta / max(0.15, med_dist)
+    if rel_travel < 0.16 and s["ang_deg"] < 8.0 and lens_delta < 3.0 and rel_focus < 0.18:
+        static_shot_count += 1
+    elif len(s["speeds"]) >= 6:
+        mean_sp = sum(s["speeds"]) / len(s["speeds"])
+        if mean_sp > 1e-5:
+            var_sp = sum((v - mean_sp) ** 2 for v in s["speeds"]) / len(s["speeds"])
+            moving_cvs.append((var_sp ** 0.5) / mean_sp)
+moving_cvs.sort()
+static_shot_ratio = round(static_shot_count / len(eval_shots), 3) if eval_shots else None
+median_moving_cam_speed_cv = round(moving_cvs[len(moving_cvs) // 2], 3) if moving_cvs else None
+
 cut_edges = [0.0] + cam_cuts + [round(dur_s, 2)]
 longest_shot_s = round(max((b - a for a, b in zip(cut_edges, cut_edges[1:])), default=dur_s), 2)
 camera_staging = {
@@ -394,6 +475,13 @@ camera_staging = {
     "min_lens_mm": min_lens_mm,
     "max_lens_mm": max_lens_mm,
     "max_lens_frame": max_lens_frame,
+    "shot_count": len(eval_shots),
+    "static_shot_count": static_shot_count,
+    "static_shot_ratio": static_shot_ratio,
+    "moving_shot_count": len(moving_cvs),
+    "median_moving_cam_speed_cv": median_moving_cam_speed_cv,
+    "cam_eased_kf_count": cam_eased_kf_count,
+    "cam_linear_kf_count": cam_linear_kf_count,
 }
 
 stats = {
@@ -637,6 +725,42 @@ def evaluate_industrial_audit(
                     "mechanism, outcome and recognizable host anchor readable together in one frame."
                 ),
             })
+        if profile == MODELING_PROFILE_HIGH_POLY and cam_dur >= 25.0:
+            shot_cnt = cam_stage.get("shot_count")
+            static_ratio = cam_stage.get("static_shot_ratio")
+            static_cnt = cam_stage.get("static_shot_count")
+            if shot_cnt is not None and static_ratio is not None and int(shot_cnt) >= 4 and float(static_ratio) > 0.65:
+                warnings.append({
+                    "code": "mostly_static_camera_staging",
+                    "severity": "warning",
+                    "message": (
+                        f"{static_cnt}/{shot_cnt} shots ({float(static_ratio):.0%}) have near-static/micro-creep cameras "
+                        "(<16% distance travel, <8 deg sweep, <3 mm lens shift, <18% focus pull); stage motivated "
+                        "eased camera moves (push_to_reveal, follow_action, 15-30 deg arc_parallax, or "
+                        "rack_focus_shift) and reserve locked cameras for controlled A/B comparisons."
+                    ),
+                })
+            moving_cnt = cam_stage.get("moving_shot_count")
+            med_cv = cam_stage.get("median_moving_cam_speed_cv")
+            eased_kfs = cam_stage.get("cam_eased_kf_count")
+            if (
+                moving_cnt is not None
+                and med_cv is not None
+                and eased_kfs is not None
+                and int(moving_cnt) >= 2
+                and int(eased_kfs) == 0
+                and float(med_cv) < 0.10
+            ):
+                warnings.append({
+                    "code": "mechanical_linear_camera_motion",
+                    "severity": "warning",
+                    "message": (
+                        f"Moving camera shots ({moving_cnt}) use uniform constant-velocity LINEAR ramps "
+                        f"(0 eased camera keyframes, median speed CV={float(med_cv):.3f} < 0.10); phrase moving "
+                        "cameras with BEZIER S-curves or smoothstep onset -> eased move -> settle holds instead "
+                        "of blanket LINEAR interpolation."
+                    ),
+                })
 
     summary_out = {
         "frame": stats.get("frame"),
@@ -1179,6 +1303,17 @@ def _eval_remote_audit(stats, profile, min_tris, n_shards):
         max_lens = cam_stage.get("max_lens_mm")
         if profile == "high_poly_industrial_v1" and max_lens is not None and float(max_lens) > 75.0:
             warnings.append({{"code": "extreme_blind_macro_lens", "severity": "warning", "message": f"Camera focal length reaches {{float(max_lens):.1f}}mm (>75mm blind macro limit); pull back to 28-60mm causal framing."}})
+        if profile == "high_poly_industrial_v1" and cam_dur >= 25.0:
+            shot_cnt = cam_stage.get("shot_count")
+            static_ratio = cam_stage.get("static_shot_ratio")
+            static_cnt = cam_stage.get("static_shot_count")
+            if shot_cnt is not None and static_ratio is not None and int(shot_cnt) >= 4 and float(static_ratio) > 0.65:
+                warnings.append({{"code": "mostly_static_camera_staging", "severity": "warning", "message": f"{{static_cnt}}/{{shot_cnt}} shots ({{float(static_ratio):.0%}}) have near-static cameras; stage motivated eased camera moves and reserve locked tripods for A/B comparisons."}})
+            moving_cnt = cam_stage.get("moving_shot_count")
+            med_cv = cam_stage.get("median_moving_cam_speed_cv")
+            eased_kfs = cam_stage.get("cam_eased_kf_count")
+            if moving_cnt is not None and med_cv is not None and eased_kfs is not None and int(moving_cnt) >= 2 and int(eased_kfs) == 0 and float(med_cv) < 0.10:
+                warnings.append({{"code": "mechanical_linear_camera_motion", "severity": "warning", "message": f"Moving camera shots ({{moving_cnt}}) use uniform constant-velocity LINEAR ramps (0 eased keyframes, median speed CV={{float(med_cv):.3f}}); use BEZIER/smoothstep eased phrasing."}})
     return {{
         "schema_version": 1,
         "profile": profile,

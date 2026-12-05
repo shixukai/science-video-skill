@@ -110,12 +110,12 @@ Anchor opening, body, and ending to one recurring real object/place (`design.rea
 
 ### Write a shot card before the prompt
 
-Fix **job/register/time_scale**, **subject (size/material)**, **single start→end physical action**, **place**, **physical light sources**, **camera (height/lens/focus/support)**, **sound need**, and **exclusions** in `shotbook.origin` before prompting.
+Fix **job/register/time_scale**, **subject (size/material)**, **single start→end physical action + timing arc** (`[0-2s]` onset/anticipation → `[2-5s]` causal turn → `[5-8s]` settle/result), **place**, **physical light sources**, **camera (height/lens/focus/support + motivated `camera_move` from start framing to settled end framing)**, **sound need**, and **exclusions** in `shotbook.origin` before prompting.
 
 ### Word prompts physically
 
 - Replace AI-look buzzwords (`cinematic`, `8K`, `hyperrealistic`, `dramatic lighting`) with concrete light sources, lens equivalent, materials, and physics.
-- Reuse one **verbatim scene preamble** per scene (fixed key light direction and color temperature); assign **one action per clip** with an explicit start state and named camera support (`locked-off on a tripod`, `slow 20 cm slider`).
+- Reuse one **verbatim scene preamble** per scene (fixed key light direction and color temperature); assign **one primary action per clip** with an explicit start state, timed turn, settled end state, and named camera support/trajectory (`smooth 30 cm slider push-in ending close on the latch`, `macro-rail track following the rising bubble`, or `locked-off on a tripod` for controlled A/B proof). Do not stack dampening modifiers (`very slow, calm, subtle, gentle, steady locked`) that flatten video-model output into near-static frames.
 - State exclusions positively in main prompts (“clear air above the pan”) since negative words often summon unwanted objects.
 
 ### Generate and select in the right order
@@ -161,7 +161,7 @@ Match timeline fps to native source cadence (e.g., `24 fps` CFR on pure Google F
 
 ### Move the camera as a real crew could
 
-Locked-off for evidence/comparisons; slow slider/dolly for reveals; macro rail for detail; handheld strictly for human presence — zero floating AI orbits.
+Reserve **locked-off tripod** framing strictly for controlled side-by-side A/B evidence or precision measurement comparisons (never lock an entire film passively). For causal discovery beats, choose ONE motivated, crew-plausible move with an explicit start framing, eased trajectory, and settled end framing: **slider/dolly push-in** synced to a trigger reveal, **macro-rail track** following fluid or actuator travel, **controlled `15°–30°` dolly arc** revealing depth parallax, **rack focus** shifting sharply from external driver to internal mechanism, or **restrained handheld** strictly for human presence — zero aimless floating AI orbits.
 
 ### Diagnose the AI-look signature
 

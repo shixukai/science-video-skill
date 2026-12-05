@@ -451,6 +451,28 @@ class ReferenceSystemTests(unittest.TestCase):
         p.write_text(p.read_text(encoding="utf-8").replace("Noto Sans SC", "Microsoft YaHei"), encoding="utf-8")
         self.errors("must not reference proprietary fonts")
 
+    def test_motivated_camera_and_eased_timing_standards_stay_covered(self):
+        eb = (self.root / "references/engineering-blender.md").read_text(encoding="utf-8")
+        for token in (
+            "### Motivated Camera Choreography & Eased Physical Timing",
+            "push_to_reveal",
+            "follow_action",
+            "arc_parallax",
+            "rack_focus_shift",
+            "mostly_static_camera_staging",
+            "mechanical_linear_camera_motion",
+        ):
+            self.assertIn(token, eb)
+        gf = (self.root / "references/google-flow-production.md").read_text(encoding="utf-8")
+        for token in ("[0-2s] / [2-5s] / [5-8s]", "first+last keyframe transitions", "Consider micro-detail"):
+            self.assertIn(token, gf)
+        ad = (self.root / "references/art-direction.md").read_text(encoding="utf-8")
+        self.assertIn("motivated eased camera moves", ad)
+        anim = (self.root / "references/animation-scene-design.md").read_text(encoding="utf-8")
+        self.assertIn("anticipation/buildup", anim)
+        rd = (self.root / "references/realistic-direction.md").read_text(encoding="utf-8")
+        self.assertIn("dampening modifiers", rd)
+
 
 if __name__ == "__main__":
     unittest.main()

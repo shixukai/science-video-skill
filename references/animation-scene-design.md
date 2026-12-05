@@ -63,7 +63,7 @@ Write the visible relationship/state sequence before choosing refined key states
 
 ### Distinguish holds from sustained contact before hand-editing curves
 
-For held poses/positions, preserve explicit start/end states and check interpolation for hidden drift during the hold. Sustained moving contact requires continuous constraints, contact points and object responses along the intended path, not automatic ease-in/out around every contact key causing sliding, separation or unsupported slowing. Adjust interpolation, tangents or segments only for affected controllers/intervals; do not globally smooth/simplify animation. Existing solutions, caches or measured rates follow their real conditions, not uniform linear/Bezier conversion. Review the complete action/joins; attractive curves do not prove contact/causality.
+For held poses/positions, preserve explicit start/end states and check interpolation for hidden drift during the hold. Sustained moving contact requires continuous constraints, contact points and object responses along the intended path, not automatic ease-in/out around every contact key causing sliding, separation or unsupported slowing. Conversely, **do not wipe an entire timeline's cameras and discrete state-change actuators to flat uniform `LINEAR` speed**: reserve `LINEAR` for steady-state constant-rate rotation/flow, while giving cameras eased phrasing (onset → `BEZIER`/`smoothstep` move → settle) and giving discrete physical turns (snaps, buckling, latching, valve shutoff) real timing contrast — **anticipation/buildup → asymmetric action/snap → proportionate damped settle → result hold** (never cartoon jelly bounce on rigid hardware). Adjust interpolation, tangents or segments per controller/interval by physical role; review the complete action/joins because attractive curves never substitute for real contact or causality.
 
 ## Four responsibilities of shot content
 
@@ -128,7 +128,7 @@ Choose the actual mechanism before adding effects. ALD, for example, uses sequen
 
 “Slowly forming snowflakes,” “natural water flow” and “cinematic camera” are not executable. Instructions must at least answer:
 
-> In which visible region does which object change from what state to what state? Which structures/references remain fixed, how do intermediate states connect, where is the result visible, and how do camera/supporting motion make it clear?
+> In which visible region does which object change from what state to what state? Which structures/references remain fixed, how do intermediate states connect and pace across **anticipation → turn → settle → hold**, where is the result visible, and what **motivated camera move or focus shift** (start framing → move → end framing) directs the viewer's eye without text arrows?
 
 Select a state model for the subject:
 

@@ -23,7 +23,7 @@
 - Fill only when in-picture labels/arrows/3D single letters exist: shot/time, target/anchor, removal loss, stable-readable hold interval, editable source/font, tip/shaft/occlusion extremes.
 
 ## Animation scene-design card
-- Fill only for substantial animation or empty-scene repair: shot/step, observation task, fixed reference vs changing state, shared driver/contact, visible outcome at phone size, and continuity anchor across cuts.
+- Fill only for substantial animation or empty-scene repair: shot/step, observation task, fixed reference vs changing state, shared driver/contact, **`camera_move`** (`push_to_reveal` | `follow_action` | `arc_parallax` | `rack_focus_shift` | `anchored_compare` + start→end framing & motivation), **`timing_arc`** (3D: anticipation → snap/action → damped settle → result hold + eased camera phrasing; Flow: `[0-2s]` onset → `[2-5s]` causal turn → `[5-8s]` settle + distinct start/end delta), visible outcome at phone size, and continuity anchor across cuts.
 
 ## 3. High-Risk Sample / Before-After Comparison (When Applicable)
 | Shot / Interval | Risk tested | Before / Reference | Current export | Result (`pass/revise/pending`) |
