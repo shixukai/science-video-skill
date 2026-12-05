@@ -14,7 +14,9 @@ Own everything **after** a finished video exists: vertical-feed derivative packa
 **Browser tabs (all platforms):** Do not create browser tab groups at any point in a video publishing task. Publish from ungrouped tabs only. In Chrome extension sessions, opening links from a managed tab, including Ctrl-click, can auto-group the new tab after it loads. Use an existing ungrouped publishing tab or a browser interface that opens plain tabs. Check the group state after the composer loads and before uploading; if the current interface can only create grouped tabs, switch interfaces. If a publishing tab was grouped, remove only that tab from the group and verify it before continuing.
 
 - **Direct release of an existing finished file:** When the user names an existing finished video for authorized publication, apply the platform handoff rules directly. Skip G1–G6 production records and the `publish_ready` ceremony. For the first release of a vertical export or a changed vertical edition, verify the Section 2 release checks against the exact export before uploading. For a destination-only backfill of an already-published edition, use Section 3.2.
-- **Production-managed release (`release_package`):** Expect accepted exports in `release-candidate/` (16:9 master, optional `-textless` master, `.srt` captions, independently composed `3:4` and `4:3` covers, post copy, and SHA-256).
+- **Production-managed release (`release_package`):** Expect creator-approved episodes in `<archive_root>/release-candidate/<slug>/` (never publish directly from `review-pending/<slug>/` unless the creator explicitly authorizes skipping review). Verify the standardized folder (`delivery-manifest.json`, `publish_kit/publish-manifest.json`, 16:9 master, optional `-feed916` / `-textless`, `3:4` & `4:3` covers, post copy, and SHA-256 hashes) before upload via:
+
+    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/deliver_episode.py" inspect --slug <slug> --tier release-candidate
 - **Authorization & duplicate guard:** Verify existing specific authorization covers the exact account, version, and destinations (reuse still-valid authorization; never ask repeatedly for standing defaults in [publishing-profile.json](config/publishing-profile.json)). Check local release records or user-supplied evidence for duplicate/pending submissions before uploading.
 - **Public copy hygiene, anti-spoiler rule & off-video engagement CTA (mandatory):** Keep title (`<= 30` codepoints), description (`<= 1000` codepoints, zero `@` friend mentions), tags, and pinned comments strictly audience-focused. Strip software/render credits or generic “原理示意” disclaimers from public copy; use platform AI disclosure controls instead. **Never spoil the complete mechanism answer in the first two lines of a vertical-feed post description** (mobile players overlay those lines over the playing video, letting viewers read the answer and swipe away); write the opening lines as curiosity-preserving everyday resonance + observation cues. To protect in-video completion rate (`<= 3.5 s` clean ending with zero video-tail questions or CTAs), **every public feed release MUST package one ready-to-use engagement / continuation prompt inside the pinned comment (`置顶评论`) and/or description closing line (below line 2)** using one concrete, natural move:
   1. **Experience-based extension question:** invite viewers to share a real observation or related everyday snag (`你平时有没有遇到过……？评论区聊聊你的观察`),
@@ -82,23 +84,27 @@ Once an authorized submit/schedule click is dispatched — or a ready composer i
 - Record status as `submitted, creator review pending` or `ready for user submission` (or report uncertainty for the creator to decide).
 - Record final published URLs, work IDs, or G7 offline receipts ONLY from evidence supplied by the creator when asked.
 
-## 4. Verified archive lifecycle (`release-candidate` → `archive`)
+## 4. Verified archive lifecycle (`review-pending` → `release-candidate` → `archive`)
 
 Read `archive_root` from `<CODEX_HOME>/skills/science-video-production/config/video-storage.local.json`:
-- **Pending publication:** G5-accepted finals stay in `<archive_root>/release-candidate/` (including `-feed916` and `-textless` variants with SHA-256). Scheduled or moderation-pending works stay in `release-candidate/`.
-- **Confirmed publication.** Move each confirmed published edition into `<archive_root>/archive/`. Creator confirmation suffices without a separate G7 request. If the creator has enabled `archive_on_verified_publication` in the publishing profile, a separate authorized check that confirms the edition is live also suffices. The submission stop in Section 3.6 still applies.
-- **Verify every move:** Never overwrite another work/version. Across volumes, copy to a temporary partial file in the destination directory, read back size and SHA-256, rename to the final filename, and delete the source only after confirming both destination integrity and unchanged source identity. If storage is unavailable or verification fails, keep the source and log a pending move.
-- To validate a moved final offline against an episode record, pass `--stored-video`:
+- **Three-tier layout:** `review-pending/<slug>/` (`待评审`, awaiting creator sign-off) → `release-candidate/<slug>/` (`待发布`, creator-approved release bundle with `delivery-manifest.{json,md}` + `publish_kit/publish-manifest.{json,md}`) → `archive/<slug>/` (`已发布`, publication-confirmed long-term archive with `archive-manifest.{json,md}`). Scheduled or moderation-pending works stay in `release-candidate/<slug>/`.
+- **Mandatory interactive confirmation before archival:** Once publication is confirmed (by the creator, or via a separate authorized live check when `archive_on_verified_publication` is enabled in the publishing profile — the submission stop in Section 3.6 still applies), confirm archival with the creator via the host's **native interactive Q&A tool (`ask_question` / `request_user_input`)** unless archival was explicitly authorized in the current turn. Never silently move or overwrite NAS folders.
+- **Single-command verified archival (`scripts/deliver_episode.py archive`):** Run `deliver_episode.py archive` (which performs SMB-safe atomic transfer, full per-file source-vs-destination SHA-256 read-back verification, emits standardized **Manifest #4: `archive-manifest.json` + `archive-manifest.md`**, updates `<archive_root>/已制作科普选题索引.md` to `已发布`, and deletes `release-candidate/<slug>/` ONLY after verification succeeds):
+
+    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/deliver_episode.py" archive --slug <slug> --platforms douyin toutiao xigua fanqie_novel xiaohongshu --yes
+    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/deliver_episode.py" inspect --slug <slug> --tier archive
+
+  If `archive` is run without `--yes`, it safely exits `2` (`status="confirmation_required"`) with a structured `native_qa_prompt`. If storage is unavailable or verification fails, keep the source intact and log a pending move.
+- To validate any moved final offline (standardized `<tier>/<slug>/<video.mp4>` or legacy flat `<tier>/<video.mp4>`) against an episode record, pass `--stored-video`:
 
     python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/check_episode.py" <episode.json> --stage publish_ready --stored-video <absolute-stored-video> --report <new-receipt.json>
 
-- **Made-topics index (`<archive_root>/已制作科普选题索引.md`):** Update the index whenever an episode enters `release-candidate/` or moves into `archive/` after user confirmation:
+- **Made-topics index (`<archive_root>/已制作科普选题索引.md`):** `deliver_episode.py` keeps the index synced automatically; for manual inspection or legacy folder imports, use `topic_index.py`:
 
     python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" status
-    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" index-add --topic "<object>" --title "<title>" --mechanisms "<keywords>" --collection "<collection>" --slug "<slug>" --status 已发布 --date <YYYY-MM-DD> --notes "<platforms>"
     python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" init-index
 
-Record release settings and moves in [release-handoff-template.md](assets/release-handoff-template.md).
+Record release settings and moves in `publish_kit/publish-manifest.{json,md}` and [release-handoff-template.md](assets/release-handoff-template.md).
 
 ## 5. Post-publish data retrospective (on demand)
 

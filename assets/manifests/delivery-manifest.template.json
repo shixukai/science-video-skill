@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "manifest_type": "delivery_manifest",
+  "slug": "YYYYMMDD-topic-slug",
+  "tier": "review-pending",
+  "stage": "pending_review",
+  "staged_at_utc": "YYYY-MM-DDTHH:MM:SS+00:00",
+  "approved_at_utc": null,
+  "topic": "<concrete everyday object or physical phenomenon>",
+  "title": "<video title <= 30 chars>",
+  "mechanisms": "<keyword 1>、<keyword 2>",
+  "collection": "<standing Douyin collection title>",
+  "production_route": "controlled_3d",
+  "destination_dir": "<archive_root>/review-pending/YYYYMMDD-topic-slug",
+  "videos": {
+    "masters": [
+      {
+        "rel_path": "YYYYMMDD-topic-slug-zh.mp4",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>",
+        "probe": {
+          "width": 1920,
+          "height": 1080,
+          "r_frame_rate": "30/1",
+          "codec": "h264",
+          "duration_s": 0.0
+        }
+      }
+    ],
+    "feed_packages": [
+      {
+        "rel_path": "YYYYMMDD-topic-slug-zh-feed916.mp4",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>",
+        "probe": {
+          "width": 1080,
+          "height": 1920,
+          "r_frame_rate": "30/1",
+          "codec": "h264",
+          "duration_s": 0.0
+        }
+      }
+    ],
+    "textless_masters": []
+  },
+  "publish_kit": {
+    "covers": [
+      {
+        "rel_path": "publish_kit/cover_3x4.png",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>",
+        "ratio": "3:4"
+      },
+      {
+        "rel_path": "publish_kit/cover_4x3.png",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>",
+        "ratio": "4:3"
+      }
+    ],
+    "files": [
+      {
+        "rel_path": "publish_kit/publish_copy.md",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>"
+      },
+      {
+        "rel_path": "publish_kit/publish-manifest.json",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>"
+      },
+      {
+        "rel_path": "publish_kit/publish-manifest.md",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>"
+      }
+    ]
+  },
+  "qa_files": [
+    {
+      "rel_path": "qa/opening-review.json",
+      "bytes": 0,
+      "sha256": "<64-hex-sha256>"
+    }
+  ],
+  "materials": {
+    "script": [
+      {
+        "rel_path": "materials/script/topic-decision.json",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>"
+      }
+    ],
+    "captions": [
+      {
+        "rel_path": "materials/captions/subtitles.zh.srt",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>"
+      }
+    ],
+    "records": [
+      {
+        "rel_path": "materials/records/episode.json",
+        "bytes": 0,
+        "sha256": "<64-hex-sha256>"
+      }
+    ],
+    "audio": []
+  },
+  "qa_summary": {
+    "gate_status": "G5_passed",
+    "opening_hook_status": "passed_cold_review",
+    "dual_listening_status": "headphones_and_phone_speaker_verified"
+  },
+  "notes": ""
+}

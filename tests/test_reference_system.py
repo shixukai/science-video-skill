@@ -413,6 +413,7 @@ class ReferenceSystemTests(unittest.TestCase):
             "references/topic-contract.md",
             "references/viewer-retention-design.md",
             "references/production-checkpoints.md",
+            "references/delivery-and-manifests.md",
             "references/quality-acceptance.md",
             "references/visual-system.md",
             "references/science-and-rights.md",

@@ -108,7 +108,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "c03b8ce37e08f6884d5843e9928b6448630e8d5ca2cf43ca565b5de1538d4ab4",
+      "sha256": "7506944bd9e259c67fb68815ce44a97f24c8780a1d3a43a1969f389b559a7db1",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -173,6 +173,21 @@
         "make-the-opening-image-understandable-by-the-ending",
         "handoff-to-production-agents-and-internal-review",
         "diagnose-competing-attention-before-making-the-edit-faster"
+      ]
+    },
+    {
+      "owner_id": "production",
+      "file": "references/delivery-and-manifests.md",
+      "sha256": "5d20b3e3cbedeb1aa6be062aec9e38b8239e864b845af720b1e6b63fd67ebcca",
+      "anchors": [
+        "standardized-delivery-directory-layout-manifests--interactive-confirmation",
+        "1-streamlined-end-to-end-science-workflow",
+        "2-mandatory-post-completion-native-interactive-qa-confirmation",
+        "3-standardized-three-tier-storage-directory-layout",
+        "standard-per-episode-folder-tree",
+        "folder-ownership--anti-corruption-rules",
+        "4-four-standardized-manifest-artifacts-dual-`json`-+-`md`",
+        "5-standard-cli-workflow-`scriptsdeliver_episodepy`"
       ]
     },
     {

@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "manifest_type": "topic_decision",
+  "created_at_utc": "YYYY-MM-DDTHH:MM:SS+00:00",
+  "decision": "select",
+  "slug": "YYYYMMDD-topic-slug",
+  "topic": "<concrete everyday object or physical phenomenon>",
+  "title": "<direct everyday question or title <= 30 chars>",
+  "mechanisms": [
+    "<core physical mechanism keyword 1>",
+    "<core physical mechanism keyword 2>"
+  ],
+  "editorial_lane": "everyday_objects_and_mechanisms",
+  "recommended_route": "controlled_3d",
+  "collection": "<standing Douyin collection title>",
+  "one_sentence_answer": "<what the viewer can explain or judge after watching>",
+  "closest_comparison": "<strongest existing work/channel comparison and what remains unexplained>",
+  "duplicate_check": {
+    "status": "clear",
+    "note": "Checked against 已制作科普选题索引.md plus archive/, release-candidate/, and review-pending/."
+  },
+  "primary_sources": [
+    "S1: <textbook/datasheet/standard + exact condition & unit>"
+  ],
+  "narrative_frame": "everyday_problem_solving",
+  "audience_pull": {
+    "relevance_radius": "<do viewers touch or see it this week?>",
+    "viewer_stake_ladder": "<feature -> consequence -> everyday stake>",
+    "timing_window": "none",
+    "dominant_emotion": "surprise",
+    "aha_frame": "<the one visual frame that makes the mechanism readable at a glance>",
+    "retell_line": "<one sentence a viewer would naturally retell>",
+    "share_motive": "helpful_tip",
+    "sharer_line": "<the exact message a viewer would send with the link>",
+    "search_words": [
+      "<everyday search phrase 1>",
+      "<everyday search phrase 2>"
+    ]
+  },
+  "hook_lab": {
+    "pattern": "counter_intuitive",
+    "format": {
+      "id": "inside_reveal",
+      "familiar_shell": "<familiar test or inspection viewers instantly recognize>",
+      "unpredictable_variable": "<what viewers cannot predict until watching>"
+    },
+    "trust_cue": "<real setting, readable instrument, or genuine hardware visible in first 2 s>",
+    "host_relation": "standalone",
+    "first_frame": "<already moving visual on Frame 0>",
+    "first_line": "<warm conversational opening line + payload clause>",
+    "viewing_promise": "<concrete ~8 s non-spoiling viewing promise>"
+  },
+  "engagement_seed": "<one natural pinned-comment question or same-collection next-episode teaser>"
+}

@@ -193,6 +193,33 @@ class TopicIndexTests(unittest.TestCase):
             self.assertEqual(res["matches"], [])
             self.assertEqual(res["warnings"], [])
 
+    def test_review_pending_bucket_and_manifest_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rp_ep = root / "review-pending" / "20261206-review-sample"
+            rp_ep.mkdir(parents=True)
+            (rp_ep / "delivery-manifest.json").write_text(
+                json.dumps({
+                    "topic": "液压缓冲铰链",
+                    "title": "橱柜门为什么快关上时会自动慢下来？",
+                    "mechanisms": "硅油阻尼、单向节流孔",
+                    "collection": "透视日常造物",
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            rc_init, res_init = _run_cli(["init-index", "--archive-root", str(root)])
+            self.assertEqual(rc_init, 0)
+            self.assertEqual(res_init["counts"]["review_pending"], 1)
+
+            text = (root / topic_index.TOPIC_INDEX_FILENAME).read_text(encoding="utf-8")
+            self.assertIn("## 三、待评审成片（review-pending）", text)
+            self.assertIn("液压缓冲铰链", text)
+            self.assertIn("硅油阻尼", text)
+
+            rc_dup, res_dup = _run_cli(["check-duplicate", "--archive-root", str(root), "--topic", "液压缓冲铰链"])
+            self.assertEqual(rc_dup, 1)
+            self.assertEqual(res_dup["status"], "duplicate")
+
     def test_no_private_paths_in_script_or_tests(self):
         private_re = re.compile(r"(?:[A-Za-z]:[/\\]|\\\\[A-Za-z0-9_.-]+\\)")
         for path in (SCRIPT, Path(__file__)):

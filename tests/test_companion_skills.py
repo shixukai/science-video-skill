@@ -97,6 +97,17 @@ class CompanionSkillsContractTests(unittest.TestCase):
         card = (ROOT / "skills/science-video-topic-selection/assets/topic-decision-template.md").read_text(encoding="utf-8")
         for token in ("Format shell (`hook.format`)", "Trust cue (`hook.trust_cue`)", "Share motive", "why-ladder"):
             self.assertIn(token, card)
+        # Standardized 3-tier delivery, 4 dual-format manifests & mandatory native interactive Q&A
+        self.assertIn("deliver_episode.py topic-manifest", topic_md)
+        self.assertIn("review-pending/", topic_md)
+        self.assertIn('deliver_episode.py" inspect', pub_md)
+        self.assertIn("deliver_episode.py archive", pub_md)
+        self.assertIn("archive-manifest.json", pub_md)
+        self.assertIn("native interactive Q&A", pub_md)
+        delivery_doc = (ROOT / "references/delivery-and-manifests.md").read_text(encoding="utf-8")
+        for token in ("review-pending", "release-candidate", "archive", "ask_question", "topic-decision.json",
+                      "delivery-manifest.json", "publish-manifest.json", "archive-manifest.json"):
+            self.assertIn(token, delivery_doc)
 
     def test_sync_install_check_and_backup_in_temp_home(self):
         with tempfile.TemporaryDirectory() as tmp:

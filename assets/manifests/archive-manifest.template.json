@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "manifest_type": "archive_manifest",
+  "slug": "YYYYMMDD-topic-slug",
+  "archived_at_utc": "YYYY-MM-DDTHH:MM:SS+00:00",
+  "confirmation_basis": "creator_confirmed",
+  "published_date": "YYYY-MM-DD",
+  "published_platforms": [
+    "douyin",
+    "toutiao",
+    "xigua",
+    "fanqie_novel",
+    "xiaohongshu"
+  ],
+  "work_ids": {},
+  "source_tier": "release-candidate",
+  "source_dir": "<archive_root>/release-candidate/YYYYMMDD-topic-slug",
+  "destination_dir": "<archive_root>/archive/YYYYMMDD-topic-slug",
+  "transferred_files": [
+    {
+      "rel_path": "YYYYMMDD-topic-slug-zh.mp4",
+      "bytes": 0,
+      "source_sha256": "<64-hex-sha256>",
+      "destination_sha256": "<64-hex-sha256>",
+      "verified": true
+    }
+  ],
+  "topic_index_sync": {
+    "action": "updated",
+    "index_path": "<archive_root>/已制作科普选题索引.md"
+  },
+  "notes": ""
+}

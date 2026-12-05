@@ -6,7 +6,12 @@ from pathlib import Path
 import re
 
 LOCAL_CONFIG = Path("config/video-storage.local.json")
-STORAGE_FOLDERS = ("release-candidate", "archive")
+STORAGE_FOLDERS = ("review-pending", "release-candidate", "archive")
+TIER_CONFIG_KEYS = (
+    ("review-pending", "review_dir"),
+    ("release-candidate", "release_candidate_dir"),
+    ("archive", "archive_dir"),
+)
 
 
 def file_identity(path):
@@ -42,17 +47,50 @@ def bind_stored_video(data, episode_dir, supplied_path, *, config=None):
 
     if config is None:
         config = Path(__file__).resolve().parents[1] / LOCAL_CONFIG
-    settings = json.loads(Path(config).read_text(encoding="utf-8"))
+    settings = json.loads(Path(config).read_text(encoding="utf-8-sig"))
     root = Path(settings.get("archive_root", "")) if isinstance(settings, dict) else Path()
     if not root.is_absolute():
         raise ValueError("video-storage.local.json must provide an absolute archive_root")
 
+    tier_roots: dict[str, Path] = {}
+    for folder_name, cfg_key in TIER_CONFIG_KEYS:
+        override = settings.get(cfg_key) if isinstance(settings, dict) else None
+        if isinstance(override, str) and override.strip():
+            tier_path = Path(override.strip())
+            if not tier_path.is_absolute():
+                raise ValueError(f"video-storage.local.json {cfg_key} must be an absolute path")
+            tier_roots[folder_name] = tier_path
+        else:
+            tier_roots[folder_name] = root / folder_name
+
     candidate = Path(supplied_path)
-    folders = {root / name for name in STORAGE_FOLDERS}
-    if not candidate.is_absolute() or ".." in candidate.parts or candidate.parent not in folders:
-        raise ValueError("Stored video must be inside the configured release-candidate or archive folder")
+    matched_tier: Path | None = None
+    matched_depth = 0
+    if candidate.is_absolute() and ".." not in candidate.parts:
+        for tier_dir in tier_roots.values():
+            try:
+                rel = candidate.relative_to(tier_dir)
+            except ValueError:
+                continue
+            if len(rel.parts) == 1:
+                matched_tier = tier_dir
+                matched_depth = 1
+                break
+            if len(rel.parts) == 2 and not rel.parts[0].startswith("."):
+                matched_tier = tier_dir
+                matched_depth = 2
+                break
+    if matched_tier is None:
+        raise ValueError(
+            "Stored video must be inside the configured release-candidate or archive (or review-pending) folder"
+        )
+    resolved_tier = matched_tier.resolve(strict=True)
     path = candidate.resolve(strict=True)
-    if path.parent != root.resolve(strict=True) / candidate.parent.name or not path.is_file():
+    try:
+        resolved_rel = path.relative_to(resolved_tier)
+    except ValueError as exc:
+        raise ValueError("Stored video must resolve to a file in its configured folder") from exc
+    if not path.is_file() or len(resolved_rel.parts) != matched_depth:
         raise ValueError("Stored video must resolve to a file in its configured folder")
 
     identity = file_identity(path)

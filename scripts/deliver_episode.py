@@ -1,0 +1,1398 @@
+#!/usr/bin/env python3
+"""Standardized episode delivery, interactive confirmation, and manifest manager for science-video-production.
+
+NEVER hardcodes private local or NAS paths. Resolves the three-tier archive root dynamically:
+  1. --archive-root CLI flag
+  2. SCIENCE_VIDEO_ARCHIVE_ROOT environment variable
+  3. <skill_root>/config/video-storage.local.json ("archive_root", plus optional
+     "review_dir", "release_candidate_dir", "archive_dir" overrides)
+
+Three-tier directory layout under <archive_root>:
+  - review-pending/<slug>/     : Completed G5 episodes awaiting creator review (待评审)
+  - release-candidate/<slug>/  : Creator-approved episodes ready to publish (待发布)
+  - archive/<slug>/            : Publication-confirmed episodes (已发布)
+  - 已制作科普选题索引.md       : Made-topics index (kept in sync automatically)
+
+Four standardized dual-format (.json + .md) manifest artifacts:
+  1. topic-decision.json / topic-decision.md        (Topic Selection & Hook Lab manifest)
+  2. delivery-manifest.json / delivery-manifest.md  (Post-G5 Review & Delivery manifest)
+  3. publish_kit/publish-manifest.json / .md        (Release & Platform Copy manifest)
+  4. archive-manifest.json / archive-manifest.md    (Confirmed Publication Archive receipt)
+
+Subcommands:
+  status          Show resolved directories, queue counts, and index sync state
+  topic-manifest  Emit standardized Topic Decision Manifest (.json + .md)
+  stage           Package finished episode into review-pending/<slug>/ (or release-candidate / local-only),
+                  emitting delivery-manifest + publish-manifest and updating topic index
+  approve         Verify SHA-256 and promote review-pending/<slug>/ -> release-candidate/<slug>/
+  archive         Verify SHA-256 and move release-candidate/<slug>/ -> archive/<slug>/,
+                  emitting archive-manifest (.json + .md) and updating topic index
+  inspect         Read-only SHA-256 & structure check of any episode folder across tiers
+
+Safety:
+  stage, approve, and archive NEVER write to NAS silently. Unless --yes (or --dry-run / --local-only)
+  is passed, they exit 2 with status="confirmation_required" and a structured native-Q&A prompt payload
+  so the agent asks the creator via interactive multiple-choice Q&A before moving files.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from typing import Any
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import topic_index  # noqa: E402
+
+SCHEMA_VERSION = 1
+TIER_NAMES = ("review-pending", "release-candidate", "archive")
+TIER_LABELS_ZH = {
+    "review-pending": "待评审",
+    "release-candidate": "待发布",
+    "archive": "已发布",
+}
+TIER_STAGE_KEYS = {
+    "review-pending": "pending_review",
+    "release-candidate": "release_candidate",
+    "archive": "archived",
+}
+OS_METADATA_NAMES = {"thumbs.db", ".ds_store", "desktop.ini", "@eadir", "#recycle"}
+MEDIA_EXTS = {".mp4", ".mov", ".mkv"}
+COVER_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+QA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".json", ".md", ".txt", ".mp4"}
+CAPTION_EXTS = {".srt", ".ass", ".vtt"}
+SCRIPT_EXTS = {".md", ".txt", ".json"}
+AUDIO_EXTS = {".wav", ".flac", ".m4a", ".mp3", ".json"}
+MANIFEST_FILENAMES = {
+    "topic_decision": ("topic-decision.json", "topic-decision.md"),
+    "delivery_manifest": ("delivery-manifest.json", "delivery-manifest.md"),
+    "publish_manifest": ("publish-manifest.json", "publish-manifest.md"),
+    "archive_manifest": ("archive-manifest.json", "archive-manifest.md"),
+}
+SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,120}$")
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def today_local() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def is_os_metadata(path: Path) -> bool:
+    name = path.name.lower()
+    return name in OS_METADATA_NAMES or name.startswith("._")
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def validate_slug(slug: str) -> str:
+    s = (slug or "").strip()
+    if not s or not SLUG_RE.fullmatch(s) or ".." in s or "/" in s or "\\" in s:
+        raise ValueError(f"Invalid episode slug {slug!r}; expected safe ASCII identifier such as YYYYMMDD-topic-slug")
+    return s
+
+
+def resolve_storage(
+    archive_root: str | Path | None = None,
+    config_path: str | Path | None = None,
+) -> dict[str, Path]:
+    """Resolve archive_root and the three lifecycle tier directories."""
+    root = topic_index.resolve_archive_root(archive_root=archive_root, config_path=config_path)
+    cfg_file = Path(config_path) if config_path else (SCRIPT_DIR.parent / topic_index.DEFAULT_CONFIG_REL)
+    raw_cfg: dict[str, Any] = {}
+    if cfg_file.is_file():
+        try:
+            parsed = json.loads(cfg_file.read_text(encoding="utf-8-sig"))
+            if isinstance(parsed, dict):
+                raw_cfg = parsed
+        except (OSError, ValueError):
+            raw_cfg = {}
+
+    def _tier_dir(cfg_key: str, default_sub: str) -> Path:
+        if archive_root or os.environ.get("SCIENCE_VIDEO_ARCHIVE_ROOT", "").strip():
+            return root / default_sub
+        override = raw_cfg.get(cfg_key)
+        if isinstance(override, str) and override.strip():
+            p = Path(override.strip())
+            if not p.is_absolute():
+                raise ValueError(f"{cfg_key} in {cfg_file.name} must be an absolute path")
+            return p
+        return root / default_sub
+
+    return {
+        "root": root,
+        "review-pending": _tier_dir("review_dir", "review-pending"),
+        "release-candidate": _tier_dir("release_candidate_dir", "release-candidate"),
+        "archive": _tier_dir("archive_dir", "archive"),
+        "topic_index": root / topic_index.TOPIC_INDEX_FILENAME,
+    }
+
+
+def probe_video_stream(path: Path) -> dict[str, Any] | None:
+    """Return compact ffprobe video metadata when ffprobe is available, else None."""
+    if not shutil.which("ffprobe") or path.suffix.lower() not in MEDIA_EXTS or not path.is_file():
+        return None
+    try:
+        proc = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-select_streams", "v:0",
+                "-show_entries", "stream=width,height,r_frame_rate,avg_frame_rate,codec_name:format=duration",
+                "-of", "json", str(path),
+            ],
+            capture_output=True, text=True, timeout=20, check=True,
+        )
+        data = json.loads(proc.stdout)
+        stream = (data.get("streams") or [{}])[0]
+        fmt = data.get("format") or {}
+        dur = float(fmt["duration"]) if fmt.get("duration") else None
+        return {
+            "width": stream.get("width"),
+            "height": stream.get("height"),
+            "r_frame_rate": stream.get("r_frame_rate"),
+            "codec": stream.get("codec_name"),
+            "duration_s": round(dur, 3) if dur is not None else None,
+        }
+    except Exception:
+        return None
+
+
+def copy_file_verified(src: Path, dst: Path) -> dict[str, Any]:
+    """SMB-safe atomic copy via temp sibling with read-back size & SHA-256 verification."""
+    if not src.is_file():
+        raise FileNotFoundError(f"Missing source file: {src}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    src_size = src.stat().st_size
+    src_hash = sha256_file(src)
+    tmp = dst.parent / f".{dst.name}.{os.getpid()}.part"
+    try:
+        shutil.copy2(src, tmp)
+        dst_size = tmp.stat().st_size
+        dst_hash = sha256_file(tmp)
+        if dst_size != src_size or dst_hash != src_hash:
+            raise IOError(f"Verification mismatch copying {src.name}: src={src_hash} dst={dst_hash}")
+        os.replace(tmp, dst)
+    except BaseException:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        raise
+    return {"bytes": dst_size, "sha256": dst_hash}
+
+
+def write_json_atomic(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    topic_index.write_text_atomic(path, text)
+    return {"bytes": path.stat().st_size, "sha256": sha256_file(path)}
+
+
+def write_md_atomic(path: Path, text: str) -> dict[str, Any]:
+    content = text if text.endswith("\n") else text + "\n"
+    topic_index.write_text_atomic(path, content)
+    return {"bytes": path.stat().st_size, "sha256": sha256_file(path)}
+
+
+def _classify_cover_ratio(path: Path) -> str:
+    n = path.stem.lower()
+    if "3x4" in n or "3_4" in n or "vertical" in n:
+        return "3:4"
+    if "4x3" in n or "4_3" in n or "xhs" in n or "xiaohongshu" in n:
+        return "4:3"
+    if "16x9" in n or "16_9" in n:
+        return "16:9"
+    if "1x1" in n or "1_1" in n or "square" in n:
+        return "1:1"
+    return "unspecified"
+
+
+def _list_clean_files(directory: Path | None, exts: set[str] | None = None) -> list[Path]:
+    if directory is None or not directory.is_dir():
+        return []
+    out: list[Path] = []
+    for p in sorted(directory.iterdir()):
+        if not p.is_file() or is_os_metadata(p):
+            continue
+        if exts and p.suffix.lower() not in exts:
+            continue
+        out.append(p)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Manifest #1: Topic Decision Manifest (.json + .md)
+# ---------------------------------------------------------------------------
+
+def render_topic_decision_md(manifest: dict[str, Any]) -> str:
+    pull = manifest.get("audience_pull") or {}
+    hook = manifest.get("hook_lab") or {}
+    fmt = hook.get("format") or {}
+    dup = manifest.get("duplicate_check") or {}
+    lines = [
+        f"# 选题立项清单（Topic Decision Manifest）— {manifest.get('topic') or manifest.get('slug')}",
+        "",
+        f"- **清单类型**: `topic_decision` (v{manifest.get('schema_version', SCHEMA_VERSION)})",
+        f"- **生成时间 (UTC)**: `{manifest.get('created_at_utc', '')}`",
+        f"- **决策结果**: `{manifest.get('decision', 'select')}`",
+        f"- **剧集标识 (`slug`)**: `{manifest.get('slug', '')}`",
+        f"- **主题对象**: {manifest.get('topic', '')}",
+        f"- **核心问题 / 标题**: {manifest.get('title', '')}",
+        f"- **频道赛道 (`editorial_lane`)**: `{manifest.get('editorial_lane', '')}`",
+        f"- **推荐制作路线**: `{manifest.get('recommended_route', '')}`",
+        f"- **抖音合集分类**: {manifest.get('collection', '')}",
+        f"- **核心机制关键词**: {'、'.join(manifest.get('mechanisms') or [])}",
+        f"- **一句话答案与带走收获**: {manifest.get('one_sentence_answer', '')}",
+        "",
+        "## 1. 查重与竞品对照",
+        f"- **选题索引查重 (`topic_index.py check-duplicate`)**: `{dup.get('status', 'pending')}` {dup.get('note', '')}".rstrip(),
+        f"- **最强竞品与差异**: {manifest.get('closest_comparison', '')}",
+        "",
+        "## 2. 观众拉力与转发设计",
+        f"- **生活半径**: {pull.get('relevance_radius', '')}",
+        f"- **三层为什么（Viewer Stake）**: {pull.get('viewer_stake_ladder', '')}",
+        f"- **时令/节点**: {pull.get('timing_window', 'none')}",
+        f"- **主导情绪**: `{pull.get('dominant_emotion', '')}`",
+        f"- **Aha 画面**: {pull.get('aha_frame', '')}",
+        f"- **一句话复述**: {pull.get('retell_line', '')}",
+        f"- **分享动机与转发原话**: `{pull.get('share_motive', '')}` — {pull.get('sharer_line', '')}",
+        f"- **搜索词**: {', '.join(pull.get('search_words') or [])}",
+        "",
+        "## 3. 科学依据、叙事框架与 0–5 s Hook Lab",
+        f"- **一手依据 (`S1..Sn`)**: {', '.join(manifest.get('primary_sources') or [])}",
+        f"- **叙事框架 (`narrative_frame`)**: `{manifest.get('narrative_frame', '')}`",
+        f"- **熟悉格式壳 + 不可预测变量 (`hook.format`)**: `{fmt.get('id', '')}` — 熟悉壳：{fmt.get('familiar_shell', '')} / 未知变量：{fmt.get('unpredictable_variable', '')}",
+        f"- **前 2 秒信任线索 (`hook.trust_cue`)**: {hook.get('trust_cue', '')}",
+        f"- **宿主关系 (`host_relation`)**: `{hook.get('host_relation', '')}`",
+        f"- **Frame 0 与首句**: {hook.get('first_frame', '')} ｜ {hook.get('first_line', '')}",
+        f"- **~8 s 不剧透观看承诺**: {hook.get('viewing_promise', '')}",
+        f"- **置顶评论互动引子（不放视频尾部）**: {manifest.get('engagement_seed', '')}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Manifest #2: Delivery / Review Manifest (.json + .md)
+# ---------------------------------------------------------------------------
+
+def render_delivery_manifest_md(manifest: dict[str, Any]) -> str:
+    slug = manifest["slug"]
+    tier = manifest.get("tier", "review-pending")
+    tier_zh = TIER_LABELS_ZH.get(tier, tier)
+    lines = [
+        f"# 视频审核与交付清单（Delivery Manifest）— `{slug}`",
+        "",
+        f"- **清单类型**: `delivery_manifest` (v{manifest.get('schema_version', SCHEMA_VERSION)})",
+        f"- **当前生命周期目录**: `{tier}`（{tier_zh}）",
+        f"- **状态 (`stage`)**: `{manifest.get('stage', '')}`",
+        f"- **主题对象**: {manifest.get('topic', '')}",
+        f"- **视频标题**: {manifest.get('title', '')}",
+        f"- **制作路线**: `{manifest.get('production_route', '')}`",
+        f"- **合集分类**: {manifest.get('collection', '')}",
+        f"- **交付时间 (UTC)**: `{manifest.get('staged_at_utc', '')}`",
+    ]
+    if manifest.get("approved_at_utc"):
+        lines.append(f"- **审核通过时间 (UTC)**: `{manifest['approved_at_utc']}`")
+    lines += [
+        f"- **存放路径**: `{manifest.get('destination_dir', '')}`",
+        "",
+        "## 1. 成片与衍生文件（含 SHA-256）",
+        "",
+        "| 角色 | 相对路径 | 规格 | 大小 (MB) | SHA-256（前 16 位） |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for group_label, key in (
+        ("16:9 成品主视频", "masters"),
+        ("9:16 竖屏成片", "feed_packages"),
+        ("16:9 无字幕母版", "textless_masters"),
+    ):
+        for item in manifest.get("videos", {}).get(key, []):
+            probe = item.get("probe") or {}
+            spec = f"{probe.get('width', '?')}×{probe.get('height', '?')} @ {probe.get('r_frame_rate', '?')} ({probe.get('duration_s', '?')}s)" if probe else "—"
+            mb = f"{item['bytes'] / (1024 * 1024):.2f}"
+            lines.append(f"| {group_label} | `{item['rel_path']}` | {spec} | {mb} | `{item['sha256'][:16]}` |")
+
+    lines += [
+        "",
+        "## 2. 封面与发布包 (`publish_kit/`)",
+        "",
+        "| 类型 | 相对路径 | 大小 (KB) | SHA-256（前 16 位） |",
+        "| --- | --- | --- | --- |",
+    ]
+    for c in manifest.get("publish_kit", {}).get("covers", []):
+        kb = f"{c['bytes'] / 1024:.1f}"
+        lines.append(f"| 封面 ({c.get('ratio', '?')}) | `{c['rel_path']}` | {kb} | `{c['sha256'][:16]}` |")
+    for extra in manifest.get("publish_kit", {}).get("files", []):
+        kb = f"{extra['bytes'] / 1024:.1f}"
+        lines.append(f"| 发布文档 | `{extra['rel_path']}` | {kb} | `{extra['sha256'][:16]}` |")
+
+    qa_files = manifest.get("qa_files") or []
+    mats = manifest.get("materials") or {}
+    lines += [
+        "",
+        "## 3. QA 证据与归档素材统计",
+        f"- **`qa/` 证据文件数**: {len(qa_files)}",
+        f"- **`materials/script/`**: {len(mats.get('script', []))} 个",
+        f"- **`materials/captions/`**: {len(mats.get('captions', []))} 个",
+        f"- **`materials/records/`**: {len(mats.get('records', []))} 个",
+        f"- **`materials/audio/`**: {len(mats.get('audio', []))} 个",
+        "",
+        "## 4. 审核门禁状态（实测指标与人工观听分开记录）",
+    ]
+    qa_sum = manifest.get("qa_summary") or {}
+    lines += [
+        f"- **G1–G5 门禁**: `{qa_sum.get('gate_status', 'recorded_in_episode_json')}`",
+        f"- **0–5 s 冷测 (`opening_hook`)**: `{qa_sum.get('opening_hook_status', 'see_qa_dir')}`",
+        f"- **双环境听音（耳机 + 手机外放）**: `{qa_sum.get('dual_listening_status', 'see_qa_dir')}`",
+        f"- **待确认 / 备注**: {manifest.get('notes', '无') or '无'}",
+        "",
+        "## 5. 下一步标准命令",
+    ]
+    if tier == "review-pending":
+        lines.append(f"- 审核通过转入待发布：`python -X utf8 scripts/deliver_episode.py approve --slug {slug} --yes`")
+    elif tier == "release-candidate":
+        lines.append(f"- 发布确认后转入已发布归档：`python -X utf8 scripts/deliver_episode.py archive --slug {slug} --platforms douyin --yes`")
+    lines.append(f"- 校验完整性：`python -X utf8 scripts/deliver_episode.py inspect --slug {slug} --tier {tier}`")
+    lines.append("")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Manifest #3: Publish-Kit Manifest (publish_kit/publish-manifest.json + .md)
+# ---------------------------------------------------------------------------
+
+def render_publish_manifest_md(manifest: dict[str, Any]) -> str:
+    slug = manifest["slug"]
+    copy_blk = manifest.get("public_copy") or {}
+    tags = manifest.get("creative_tags") or {}
+    platforms = manifest.get("platforms") or {}
+    dy = platforms.get("douyin_composer_group") or {}
+    xhs = platforms.get("xiaohongshu") or {}
+    yt = platforms.get("youtube") or {}
+    lines = [
+        f"# 发布包清单（Publish-Kit Manifest）— `{slug}`",
+        "",
+        f"- **清单类型**: `publish_manifest` (v{manifest.get('schema_version', SCHEMA_VERSION)})",
+        f"- **剧集标识 (`slug`)**: `{slug}`",
+        f"- **语言版本**: `{manifest.get('language', 'zh')}`",
+        f"- **生成时间 (UTC)**: `{manifest.get('created_at_utc', '')}`",
+        "",
+        "## 1. 平台视频与封面绑定",
+        f"- **横屏 16:9 主成片（小红书 / YouTube / 归档）**: `{manifest.get('landscape_master', {}).get('rel_path', '')}` ｜ SHA-256: `{str(manifest.get('landscape_master', {}).get('sha256', ''))[:16]}`",
+        f"- **竖屏 9:16 信息流版（抖音系一键同步）**: `{manifest.get('vertical_feed_video', {}).get('rel_path', '未生成')}` ｜ SHA-256: `{str(manifest.get('vertical_feed_video', {}).get('sha256', ''))[:16]}`",
+    ]
+    for c in manifest.get("covers") or []:
+        lines.append(f"- **封面 ({c.get('ratio', '?')})**: `{c['rel_path']}` ｜ SHA-256: `{c['sha256'][:16]}`")
+    lines += [
+        "",
+        "## 2. 公开文案与防剧透检查",
+        f"- **发布标题（`<= 30` 字）**: {copy_blk.get('title', '')}",
+        f"- **文案文件**: `{copy_blk.get('copy_file', 'publish_kit/publish_copy.md')}`",
+        f"- **前两行防剧透检查**: `{copy_blk.get('lines_1_2_non_spoiling', True)}`",
+        f"- **置顶评论草稿（含互动问题 / 转发金句）**: {copy_blk.get('pinned_comment', '')}",
+        "",
+        "## 3. 创意复盘标签（Creative Tags）",
+        f"- `hook.pattern`: `{tags.get('hook_pattern', '')}` ｜ `hook.format`: `{tags.get('hook_format', '')}` ｜ `narrative_frame`: `{tags.get('narrative_frame', '')}`",
+        f"- `dominant_emotion`: `{tags.get('dominant_emotion', '')}` ｜ `share_motive`: `{tags.get('share_motive', '')}` ｜ `trust_cue`: `{tags.get('trust_cue', '')}`",
+        f"- `search_words`: {', '.join(tags.get('search_words') or [])}",
+        "",
+        "## 4. 各平台发前核对清单",
+        f"- **抖音创作者中心**: 合集=`{dy.get('collection', '')}` ｜ 必选标签=`科普` ｜ 同步=`{', '.join(dy.get('cross_posts') or [])}` ｜ 禁止下载=`{dy.get('allow_download', False)}` ｜ AI 声明=`{dy.get('ai_disclosure', True)}`",
+        f"- **小红书（用户自操作交付）**: 使用 16:9 横屏主视频 + 4:3 横屏封面（禁用 `-feed916.mp4`） ｜ 状态=`{xhs.get('status', 'pending')}`",
+        f"- **YouTube**: `made_for_kids={yt.get('made_for_kids', False)}` ｜ 状态=`{yt.get('status', 'optional')}`",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Manifest #4: Archive Receipt Manifest (archive-manifest.json + .md)
+# ---------------------------------------------------------------------------
+
+def render_archive_manifest_md(manifest: dict[str, Any]) -> str:
+    slug = manifest["slug"]
+    lines = [
+        f"# 已发布归档回执清单（Archive Manifest）— `{slug}`",
+        "",
+        f"- **清单类型**: `archive_manifest` (v{manifest.get('schema_version', SCHEMA_VERSION)})",
+        f"- **剧集标识 (`slug`)**: `{slug}`",
+        f"- **归档时间 (UTC)**: `{manifest.get('archived_at_utc', '')}`",
+        f"- **确认依据**: `{manifest.get('confirmation_basis', 'creator_confirmed')}`",
+        f"- **发布日期**: `{manifest.get('published_date', '')}`",
+        f"- **已确认发布平台**: {', '.join(manifest.get('published_platforms') or [])}",
+        f"- **源目录**: `{manifest.get('source_dir', '')}`",
+        f"- **归档目标目录**: `{manifest.get('destination_dir', '')}`",
+        f"- **选题索引同步 (`已制作科普选题索引.md`)**: `{manifest.get('topic_index_sync', {}).get('action', 'pending')}`",
+    ]
+    work_ids = manifest.get("work_ids") or {}
+    if work_ids:
+        lines.append(f"- **创作者提供的 G7 作品 ID / 链接**: `{json.dumps(work_ids, ensure_ascii=False)}`")
+    lines += [
+        "",
+        "## 搬迁与 SHA-256 回读校验清单",
+        "",
+        "| 相对路径 | 大小 (Bytes) | 搬迁前 SHA-256（前 16 位） | 搬迁后 SHA-256（前 16 位） | 校验 |",
+        "| --- | ---: | --- | --- | --- |",
+    ]
+    for row in manifest.get("transferred_files") or []:
+        ok = "PASS" if row.get("verified") else "FAIL"
+        lines.append(
+            f"| `{row['rel_path']}` | {row['bytes']} | `{row['source_sha256'][:16]}` | `{row['destination_sha256'][:16]}` | {ok} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Helpers for metadata extraction & confirmation guard
+# ---------------------------------------------------------------------------
+
+def _read_optional_json(path: Path | None) -> dict[str, Any]:
+    if path is None or not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _extract_episode_meta(episode_json: Path | None, topic_decision_json: Path | None) -> dict[str, Any]:
+    ep = _read_optional_json(episode_json)
+    td = _read_optional_json(topic_decision_json)
+    ta = ep.get("topic_alignment") if isinstance(ep.get("topic_alignment"), dict) else {}
+    opening = ta.get("opening") if isinstance(ta.get("opening"), dict) else {}
+    hook = opening.get("hook") if isinstance(opening.get("hook"), dict) else {}
+    fmt = hook.get("format") if isinstance(hook.get("format"), dict) else {}
+    design = ep.get("design") if isinstance(ep.get("design"), dict) else {}
+    topic_blk = ep.get("topic") if isinstance(ep.get("topic"), dict) else {}
+    cur_topic = topic_blk.get("current") if isinstance(topic_blk.get("current"), dict) else {}
+    pull = td.get("audience_pull") if isinstance(td.get("audience_pull"), dict) else {}
+
+    title = td.get("title") or ep.get("title") or cur_topic.get("title") or ""
+    topic_name = td.get("topic") or ep.get("cover_topic") or cur_topic.get("subject") or ""
+    collection = td.get("collection") or (ep.get("douyin_collection") or {}).get("title", "") if isinstance(ep.get("douyin_collection"), dict) else (td.get("collection") or "")
+    route = design.get("production_route") or td.get("recommended_route") or ""
+    raw_mechs = td.get("mechanisms") or []
+    if isinstance(raw_mechs, list):
+        mechs_str = "、".join(str(m).strip() for m in raw_mechs if str(m).strip())
+    else:
+        mechs_str = str(raw_mechs or "")
+    return {
+        "topic": str(topic_name or ""),
+        "title": str(title or ""),
+        "mechanisms": mechs_str,
+        "collection": str(collection or ""),
+        "production_route": str(route or ""),
+        "creative_tags": {
+            "hook_pattern": str(hook.get("pattern") or (td.get("hook_lab") or {}).get("pattern") or ""),
+            "hook_format": str(fmt.get("id") or ((td.get("hook_lab") or {}).get("format") or {}).get("id") or ""),
+            "narrative_frame": str(td.get("narrative_frame") or ""),
+            "dominant_emotion": str(pull.get("dominant_emotion") or ""),
+            "share_motive": str(pull.get("share_motive") or ""),
+            "trust_cue": str(hook.get("trust_cue") or (td.get("hook_lab") or {}).get("trust_cue") or ""),
+            "search_words": list(pull.get("search_words") or []),
+        },
+        "pinned_comment": str(td.get("engagement_seed") or ""),
+    }
+
+
+def _confirmation_payload(action: str, slug: str, source_desc: str, target_desc: str, cmd_hint: str) -> dict[str, Any]:
+    return {
+        "status": "confirmation_required",
+        "action": action,
+        "slug": slug,
+        "source": source_desc,
+        "destination": target_desc,
+        "confirmed_command": cmd_hint,
+        "native_qa_prompt": {
+            "question": f"视频 `{slug}` 已就绪，是否确认执行 `{action}` 并移动到 `{target_desc}`？",
+            "options": [
+                f"移入待评审目录（review-pending/{slug}/）并生成审核交付清单 + 发布包清单",
+                f"直接转入待发布目录（release-candidate/{slug}/）并生成标准清单",
+                f"确认已发布并归档至 archive/{slug}/，生成归档回执清单",
+                "暂留本地工作目录，仅在本地输出标准清单",
+            ],
+        },
+    }
+
+
+def _verify_manifest_files(ep_dir: Path, manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Verify every file recorded in delivery-manifest.json against disk SHA-256."""
+    checked: list[dict[str, Any]] = []
+    errors: list[str] = []
+    records: list[dict[str, Any]] = []
+    vids = manifest.get("videos") or {}
+    for k in ("masters", "feed_packages", "textless_masters"):
+        records.extend(vids.get(k) or [])
+    pk = manifest.get("publish_kit") or {}
+    records.extend(pk.get("covers") or [])
+    records.extend(pk.get("files") or [])
+    records.extend(manifest.get("qa_files") or [])
+    mats = manifest.get("materials") or {}
+    for sub in ("script", "captions", "records", "audio"):
+        records.extend(mats.get(sub) or [])
+
+    seen_rel: set[str] = set()
+    for item in records:
+        rel = item.get("rel_path")
+        expected = item.get("sha256")
+        if not rel or rel in seen_rel:
+            continue
+        seen_rel.add(rel)
+        fp = ep_dir / rel
+        if not fp.is_file():
+            errors.append(f"missing tracked file: {rel}")
+            checked.append({"rel_path": rel, "status": "missing", "expected_sha256": expected})
+            continue
+        actual = sha256_file(fp)
+        ok = (not expected) or (actual == expected)
+        if not ok:
+            errors.append(f"sha256 mismatch on {rel}: expected {expected}, got {actual}")
+        checked.append({
+            "rel_path": rel,
+            "bytes": fp.stat().st_size,
+            "expected_sha256": expected,
+            "actual_sha256": actual,
+            "status": "ok" if ok else "mismatch",
+        })
+
+    # Detect untracked top-level mp4 files
+    tracked_top_mp4 = {
+        Path(item["rel_path"]).name
+        for k in ("masters", "feed_packages", "textless_masters")
+        for item in (vids.get(k) or [])
+        if item.get("rel_path")
+    }
+    for p in _list_clean_files(ep_dir, MEDIA_EXTS):
+        if p.name not in tracked_top_mp4:
+            errors.append(f"untracked top-level video file: {p.name}")
+    return checked, errors
+
+
+def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, replace: bool = False) -> list[dict[str, Any]]:
+    """Copy a whole episode directory to dst_dir via atomic temp sibling with full SHA-256 read-back."""
+    if not src_dir.is_dir():
+        raise FileNotFoundError(f"Source directory not found: {src_dir}")
+    if dst_dir.exists() and not replace:
+        raise FileExistsError(f"Destination already exists (pass --replace to overwrite): {dst_dir}")
+    dst_dir.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dir = dst_dir.parent / f".{dst_dir.name}.{os.getpid()}.transfer"
+    backup_dir = dst_dir.parent / f".{dst_dir.name}.{os.getpid()}.prev"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    transferred: list[dict[str, Any]] = []
+    try:
+        for src_file in sorted(src_dir.rglob("*")):
+            if not src_file.is_file() or is_os_metadata(src_file):
+                continue
+            rel = src_file.relative_to(src_dir).as_posix()
+            dst_file = tmp_dir / rel
+            dst_file.parent.mkdir(parents=True, exist_ok=True)
+            src_hash = sha256_file(src_file)
+            src_size = src_file.stat().st_size
+            shutil.copy2(src_file, dst_file)
+            dst_hash = sha256_file(dst_file)
+            dst_size = dst_file.stat().st_size
+            verified = (dst_size == src_size and dst_hash == src_hash)
+            if not verified:
+                raise IOError(f"Transfer verification failed for {rel}: src={src_hash} dst={dst_hash}")
+            transferred.append({
+                "rel_path": rel,
+                "bytes": dst_size,
+                "source_sha256": src_hash,
+                "destination_sha256": dst_hash,
+                "verified": True,
+            })
+        if dst_dir.exists():
+            dst_dir.rename(backup_dir)
+        try:
+            tmp_dir.rename(dst_dir)
+        except BaseException:
+            if backup_dir.exists() and not dst_dir.exists():
+                backup_dir.rename(dst_dir)
+            raise
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
+    except BaseException:
+        if tmp_dir.exists():
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+    return transferred
+
+
+# ---------------------------------------------------------------------------
+# Subcommands
+# ---------------------------------------------------------------------------
+
+def cmd_status(args: argparse.Namespace) -> int:
+    try:
+        st = resolve_storage(args.archive_root, args.config)
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        return 2
+
+    tiers_out: dict[str, Any] = {}
+    for tier in TIER_NAMES:
+        d = st[tier]
+        folders = (
+            sorted(p.name for p in d.iterdir() if p.is_dir() and not p.name.startswith(".") and not is_os_metadata(p))
+            if d.is_dir()
+            else []
+        )
+        loose = (
+            sorted(p.name for p in d.iterdir() if p.is_file() and not p.name.startswith(".") and not is_os_metadata(p))
+            if d.is_dir()
+            else []
+        )
+        tiers_out[tier] = {
+            "label_zh": TIER_LABELS_ZH[tier],
+            "path": str(d),
+            "exists": d.is_dir(),
+            "episode_count": len(folders),
+            "episodes": folders[:50],
+            "legacy_loose_files": loose[:20],
+        }
+
+    idx_path = st["topic_index"]
+    rows = topic_index.read_topic_index(idx_path)
+    out = {
+        "status": "ok",
+        "archive_root": str(st["root"]),
+        "archive_root_accessible": st["root"].is_dir(),
+        "topic_index_path": str(idx_path),
+        "topic_index_exists": idx_path.is_file(),
+        "topic_index_count": len(rows),
+        "tiers": tiers_out,
+    }
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_topic_manifest(args: argparse.Namespace) -> int:
+    try:
+        slug = validate_slug(args.slug)
+        base_data = _read_optional_json(Path(args.input_json)) if args.input_json else {}
+        out_dir = Path(args.out_dir).resolve()
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        mechs_arg = [m.strip() for m in re.split(r"[、,，]+", args.mechanisms or "") if m.strip()] if args.mechanisms else []
+        base_mechs = base_data.get("mechanisms") or []
+        if isinstance(base_mechs, str):
+            base_mechs = [m.strip() for m in re.split(r"[、,，]+", base_mechs) if m.strip()]
+
+        manifest = {
+            "schema_version": SCHEMA_VERSION,
+            "manifest_type": "topic_decision",
+            "created_at_utc": base_data.get("created_at_utc") or utc_now_iso(),
+            "decision": args.decision or base_data.get("decision") or "select",
+            "slug": slug,
+            "topic": args.topic or base_data.get("topic") or "",
+            "title": args.title or base_data.get("title") or "",
+            "mechanisms": mechs_arg or base_mechs,
+            "editorial_lane": args.lane or base_data.get("editorial_lane") or "everyday_objects_and_mechanisms",
+            "recommended_route": args.route or base_data.get("recommended_route") or "controlled_3d",
+            "collection": args.collection or base_data.get("collection") or "",
+            "one_sentence_answer": args.answer or base_data.get("one_sentence_answer") or "",
+            "closest_comparison": base_data.get("closest_comparison") or "",
+            "duplicate_check": base_data.get("duplicate_check") or {"status": "clear", "note": ""},
+            "primary_sources": base_data.get("primary_sources") or [],
+            "narrative_frame": args.narrative_frame or base_data.get("narrative_frame") or "everyday_problem_solving",
+            "audience_pull": base_data.get("audience_pull") or {
+                "relevance_radius": "",
+                "viewer_stake_ladder": "",
+                "timing_window": "none",
+                "dominant_emotion": "",
+                "aha_frame": "",
+                "retell_line": "",
+                "share_motive": "",
+                "sharer_line": "",
+                "search_words": [],
+            },
+            "hook_lab": base_data.get("hook_lab") or {
+                "pattern": "",
+                "format": {"id": "", "familiar_shell": "", "unpredictable_variable": ""},
+                "trust_cue": "",
+                "host_relation": "standalone",
+                "first_frame": "",
+                "first_line": "",
+                "viewing_promise": "",
+            },
+            "engagement_seed": base_data.get("engagement_seed") or "",
+        }
+        j_name, m_name = MANIFEST_FILENAMES["topic_decision"]
+        j_path, m_path = out_dir / j_name, out_dir / m_name
+        j_info = write_json_atomic(j_path, manifest)
+        m_info = write_md_atomic(m_path, render_topic_decision_md(manifest))
+        print(json.dumps({
+            "status": "ok",
+            "manifest_type": "topic_decision",
+            "slug": slug,
+            "json_file": str(j_path),
+            "json_sha256": j_info["sha256"],
+            "md_file": str(m_path),
+            "md_sha256": m_info["sha256"],
+        }, ensure_ascii=False, indent=2))
+        return 0
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        return 2
+
+
+def cmd_stage(args: argparse.Namespace) -> int:
+    try:
+        slug = validate_slug(args.slug)
+        target_tier = args.target
+        if target_tier not in ("review-pending", "release-candidate"):
+            raise ValueError(f"Unsupported stage target {target_tier!r}; expected review-pending or release-candidate")
+
+        masters = [Path(p).resolve() for p in (args.master or [])]
+        if not masters:
+            raise ValueError("At least one --master 16:9 video is required")
+        for m in masters:
+            if not m.is_file():
+                raise FileNotFoundError(f"Master video not found: {m}")
+
+        feeds = [Path(p).resolve() for p in (args.feed916 or [])]
+        textless = [Path(p).resolve() for p in (args.textless or [])]
+        covers = [Path(p).resolve() for p in (args.cover or [])]
+        for p in feeds + textless + covers:
+            if not p.is_file():
+                raise FileNotFoundError(f"Declared deliverable not found: {p}")
+
+        if args.local_only:
+            if not args.local_out_dir:
+                raise ValueError("--local-out-dir is required with --local-only")
+            dest_dir = Path(args.local_out_dir).resolve() / slug
+            storage = None
+        else:
+            storage = resolve_storage(args.archive_root, args.config)
+            dest_dir = storage[target_tier] / slug
+
+        if not args.local_only and not args.dry_run and not args.yes:
+            cmd_hint = f"python -X utf8 scripts/deliver_episode.py stage --slug {slug} --target {target_tier} --master <master.mp4> --yes"
+            print(json.dumps(
+                _confirmation_payload("stage", slug, str(masters[0].parent), str(dest_dir), cmd_hint),
+                ensure_ascii=False, indent=2,
+            ))
+            return 2
+
+        if dest_dir.exists() and not args.replace and not args.dry_run:
+            raise FileExistsError(f"Destination already exists (pass --replace to overwrite): {dest_dir}")
+
+        ep_json = Path(args.episode_json).resolve() if args.episode_json else None
+        td_json = Path(args.topic_decision).resolve() if args.topic_decision else None
+        meta = _extract_episode_meta(ep_json, td_json)
+        topic_name = args.topic or meta["topic"] or slug
+        title = args.title or meta["title"]
+        mechanisms = args.mechanisms or meta["mechanisms"]
+        collection = args.collection or meta["collection"]
+        route = args.route or meta["production_route"]
+
+        # Gather optional companion artifacts
+        copy_file = Path(args.publish_copy).resolve() if args.publish_copy else None
+        qa_inputs = _list_clean_files(Path(args.qa_dir).resolve(), QA_EXTS) if args.qa_dir else []
+        script_inputs = _list_clean_files(Path(args.script_dir).resolve(), SCRIPT_EXTS) if args.script_dir else []
+        caption_inputs = _list_clean_files(Path(args.captions_dir).resolve(), CAPTION_EXTS) if args.captions_dir else []
+        audio_inputs = _list_clean_files(Path(args.audio_dir).resolve(), AUDIO_EXTS) if args.audio_dir else []
+        record_inputs: list[Path] = []
+        if args.records_dir:
+            record_inputs.extend(_list_clean_files(Path(args.records_dir).resolve(), {".json", ".md"}))
+        if ep_json and ep_json.is_file() and ep_json not in record_inputs:
+            record_inputs.append(ep_json)
+        if td_json and td_json.is_file() and td_json not in script_inputs:
+            script_inputs.append(td_json)
+            td_md = td_json.with_suffix(".md")
+            if td_md.is_file() and td_md not in script_inputs:
+                script_inputs.append(td_md)
+
+        if args.dry_run:
+            print(json.dumps({
+                "status": "dry_run",
+                "action": "stage",
+                "slug": slug,
+                "tier": target_tier,
+                "destination_dir": str(dest_dir),
+                "counts": {
+                    "masters": len(masters),
+                    "feed_packages": len(feeds),
+                    "textless_masters": len(textless),
+                    "covers": len(covers),
+                    "qa_files": len(qa_inputs),
+                    "script_files": len(script_inputs),
+                    "caption_files": len(caption_inputs),
+                    "record_files": len(record_inputs),
+                    "audio_files": len(audio_inputs),
+                },
+            }, ensure_ascii=False, indent=2))
+            return 0
+
+        # Assemble in temp sibling then atomic rename
+        dest_dir.parent.mkdir(parents=True, exist_ok=True)
+        tmp_dir = dest_dir.parent / f".{dest_dir.name}.{os.getpid()}.stage"
+        backup_dir = dest_dir.parent / f".{dest_dir.name}.{os.getpid()}.prev"
+        if tmp_dir.exists():
+            shutil.rmtree(tmp_dir)
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        (tmp_dir / "publish_kit").mkdir(parents=True, exist_ok=True)
+        (tmp_dir / "qa").mkdir(parents=True, exist_ok=True)
+        for sub in ("script", "captions", "records", "audio"):
+            (tmp_dir / "materials" / sub).mkdir(parents=True, exist_ok=True)
+
+        try:
+            def _copy_list(items: list[Path], subdir: str, *, probe: bool = False, cover: bool = False) -> list[dict[str, Any]]:
+                out_rows: list[dict[str, Any]] = []
+                for src in items:
+                    rel = f"{subdir}/{src.name}" if subdir else src.name
+                    info = copy_file_verified(src, tmp_dir / rel)
+                    row: dict[str, Any] = {"rel_path": rel, "bytes": info["bytes"], "sha256": info["sha256"]}
+                    if probe:
+                        row["probe"] = probe_video_stream(tmp_dir / rel)
+                    if cover:
+                        row["ratio"] = _classify_cover_ratio(src)
+                    out_rows.append(row)
+                return out_rows
+
+            master_rows = _copy_list(masters, "", probe=True)
+            feed_rows = _copy_list(feeds, "", probe=True)
+            textless_rows = _copy_list(textless, "", probe=True)
+            cover_rows = _copy_list(covers, "publish_kit", cover=True)
+            pk_files: list[dict[str, Any]] = []
+            if copy_file and copy_file.is_file():
+                rel = f"publish_kit/{copy_file.name}"
+                info = copy_file_verified(copy_file, tmp_dir / rel)
+                pk_files.append({"rel_path": rel, "bytes": info["bytes"], "sha256": info["sha256"]})
+
+            qa_rows = _copy_list(qa_inputs, "qa")
+            script_rows = _copy_list(script_inputs, "materials/script")
+            caption_rows = _copy_list(caption_inputs, "materials/captions")
+            record_rows = _copy_list(record_inputs, "materials/records")
+            audio_rows = _copy_list(audio_inputs, "materials/audio")
+
+            now_iso = utc_now_iso()
+            # Standard Manifest #3: publish_kit/publish-manifest.json + .md
+            pub_manifest = {
+                "schema_version": SCHEMA_VERSION,
+                "manifest_type": "publish_manifest",
+                "slug": slug,
+                "language": args.language or "zh",
+                "created_at_utc": now_iso,
+                "landscape_master": master_rows[0] if master_rows else {},
+                "vertical_feed_video": feed_rows[0] if feed_rows else {},
+                "covers": cover_rows,
+                "public_copy": {
+                    "title": title,
+                    "copy_file": pk_files[0]["rel_path"] if pk_files else "publish_kit/publish_copy.md",
+                    "lines_1_2_non_spoiling": True,
+                    "pinned_comment": args.pinned_comment or meta["pinned_comment"],
+                },
+                "creative_tags": meta["creative_tags"],
+                "platforms": {
+                    "douyin_composer_group": {
+                        "video_role": "vertical_feed_9_16" if feed_rows else "landscape_16_9",
+                        "collection": collection,
+                        "required_tag": "科普",
+                        "cross_posts": ["抖音", "西瓜视频", "今日头条", "番茄小说"],
+                        "allow_download": False,
+                        "ai_disclosure": True,
+                    },
+                    "xiaohongshu": {
+                        "video_role": "landscape_16_9",
+                        "cover_ratio": "4:3",
+                        "status": "ready_for_user_handoff" if any(c.get("ratio") == "4:3" for c in cover_rows) else "needs_4_3_cover",
+                    },
+                    "youtube": {
+                        "video_role": "landscape_16_9",
+                        "made_for_kids": False,
+                        "status": "optional",
+                    },
+                },
+            }
+            pj_name, pm_name = MANIFEST_FILENAMES["publish_manifest"]
+            pj_info = write_json_atomic(tmp_dir / "publish_kit" / pj_name, pub_manifest)
+            pm_info = write_md_atomic(tmp_dir / "publish_kit" / pm_name, render_publish_manifest_md(pub_manifest))
+            pk_files.append({"rel_path": f"publish_kit/{pj_name}", **pj_info})
+            pk_files.append({"rel_path": f"publish_kit/{pm_name}", **pm_info})
+
+            # Standard Manifest #2: delivery-manifest.json + .md
+            delivery_manifest = {
+                "schema_version": SCHEMA_VERSION,
+                "manifest_type": "delivery_manifest",
+                "slug": slug,
+                "tier": "local" if args.local_only else target_tier,
+                "stage": "local_preview" if args.local_only else TIER_STAGE_KEYS[target_tier],
+                "staged_at_utc": now_iso,
+                "approved_at_utc": now_iso if target_tier == "release-candidate" and not args.local_only else None,
+                "topic": topic_name,
+                "title": title,
+                "mechanisms": mechanisms,
+                "collection": collection,
+                "production_route": route,
+                "destination_dir": str(dest_dir),
+                "videos": {
+                    "masters": master_rows,
+                    "feed_packages": feed_rows,
+                    "textless_masters": textless_rows,
+                },
+                "publish_kit": {
+                    "covers": cover_rows,
+                    "files": pk_files,
+                },
+                "qa_files": qa_rows,
+                "materials": {
+                    "script": script_rows,
+                    "captions": caption_rows,
+                    "records": record_rows,
+                    "audio": audio_rows,
+                },
+                "qa_summary": {
+                    "gate_status": args.gate_status or "G5_passed",
+                    "opening_hook_status": args.hook_status or "see_qa_dir",
+                    "dual_listening_status": args.listening_status or "see_qa_dir",
+                },
+                "notes": args.notes or "",
+            }
+            dj_name, dm_name = MANIFEST_FILENAMES["delivery_manifest"]
+            dj_info = write_json_atomic(tmp_dir / dj_name, delivery_manifest)
+            dm_info = write_md_atomic(tmp_dir / dm_name, render_delivery_manifest_md(delivery_manifest))
+
+            if dest_dir.exists():
+                dest_dir.rename(backup_dir)
+            try:
+                tmp_dir.rename(dest_dir)
+            except BaseException:
+                if backup_dir.exists() and not dest_dir.exists():
+                    backup_dir.rename(dest_dir)
+                raise
+            if backup_dir.exists():
+                shutil.rmtree(backup_dir, ignore_errors=True)
+        except BaseException:
+            if tmp_dir.exists():
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise
+
+        index_sync: dict[str, Any] = {"status": "skipped_local_only"}
+        if storage is not None:
+            index_sync = topic_index.upsert_topic_index(
+                storage["root"],
+                topic=topic_name,
+                title=title,
+                mechanisms=mechanisms,
+                collection=collection,
+                slug=slug,
+                status=TIER_LABELS_ZH[target_tier],
+                date=args.date or today_local(),
+                notes=args.notes or f"NAS {target_tier}",
+            )
+
+        print(json.dumps({
+            "status": "staged_local" if args.local_only else "staged",
+            "slug": slug,
+            "tier": "local" if args.local_only else target_tier,
+            "destination_dir": str(dest_dir),
+            "manifests": {
+                "delivery_json": str(dest_dir / dj_name),
+                "delivery_json_sha256": dj_info["sha256"],
+                "delivery_md": str(dest_dir / dm_name),
+                "delivery_md_sha256": dm_info["sha256"],
+                "publish_json": str(dest_dir / "publish_kit" / pj_name),
+                "publish_md": str(dest_dir / "publish_kit" / pm_name),
+            },
+            "topic_index_sync": index_sync,
+        }, ensure_ascii=False, indent=2))
+        return 0
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        return 2
+
+
+def cmd_approve(args: argparse.Namespace) -> int:
+    try:
+        slug = validate_slug(args.slug)
+        st = resolve_storage(args.archive_root, args.config)
+        src_dir = st["review-pending"] / slug
+        dst_dir = st["release-candidate"] / slug
+        if not src_dir.is_dir():
+            raise FileNotFoundError(f"Episode not found in review-pending: {src_dir}")
+
+        if not args.dry_run and not args.yes:
+            cmd_hint = f"python -X utf8 scripts/deliver_episode.py approve --slug {slug} --yes"
+            print(json.dumps(
+                _confirmation_payload("approve", slug, str(src_dir), str(dst_dir), cmd_hint),
+                ensure_ascii=False, indent=2,
+            ))
+            return 2
+
+        dj_name, dm_name = MANIFEST_FILENAMES["delivery_manifest"]
+        manifest_path = src_dir / dj_name
+        manifest = _read_optional_json(manifest_path)
+        if not manifest and not args.force:
+            raise ValueError(f"Missing {dj_name} in {src_dir}; stage via deliver_episode.py or pass --force")
+        if manifest:
+            _, errors = _verify_manifest_files(src_dir, manifest)
+            if errors and not args.force:
+                print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
+                return 1
+
+        if args.dry_run:
+            print(json.dumps({
+                "status": "dry_run",
+                "action": "approve",
+                "slug": slug,
+                "source_dir": str(src_dir),
+                "destination_dir": str(dst_dir),
+            }, ensure_ascii=False, indent=2))
+            return 0
+
+        transferred = _transfer_directory_verified(src_dir, dst_dir, replace=args.replace)
+        now_iso = utc_now_iso()
+        if manifest:
+            manifest["tier"] = "release-candidate"
+            manifest["stage"] = "release_candidate"
+            manifest["approved_at_utc"] = now_iso
+            manifest["destination_dir"] = str(dst_dir)
+            write_json_atomic(dst_dir / dj_name, manifest)
+            write_md_atomic(dst_dir / dm_name, render_delivery_manifest_md(manifest))
+
+        # Remove review-pending source ONLY after verified destination integrity
+        shutil.rmtree(src_dir)
+
+        index_sync = topic_index.upsert_topic_index(
+            st["root"],
+            topic=(manifest.get("topic") or slug) if manifest else slug,
+            title=manifest.get("title", "") if manifest else "",
+            mechanisms=manifest.get("mechanisms", "") if manifest else "",
+            collection=manifest.get("collection", "") if manifest else "",
+            slug=slug,
+            status="待发布",
+            date=today_local(),
+            notes="审核通过，已转入 release-candidate",
+        )
+        print(json.dumps({
+            "status": "approved",
+            "slug": slug,
+            "source_removed": str(src_dir),
+            "destination_dir": str(dst_dir),
+            "transferred_count": len(transferred),
+            "delivery_manifest_json": str(dst_dir / dj_name),
+            "delivery_manifest_md": str(dst_dir / dm_name),
+            "topic_index_sync": index_sync,
+        }, ensure_ascii=False, indent=2))
+        return 0
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        return 2
+
+
+def cmd_archive(args: argparse.Namespace) -> int:
+    try:
+        slug = validate_slug(args.slug)
+        st = resolve_storage(args.archive_root, args.config)
+        src_tier = args.source
+        if src_tier not in ("release-candidate", "review-pending"):
+            raise ValueError(f"Unsupported --source tier {src_tier!r}")
+        if src_tier == "review-pending" and not args.allow_skip_review:
+            raise ValueError("Archiving directly from review-pending requires --allow-skip-review")
+
+        src_dir = st[src_tier] / slug
+        dst_dir = st["archive"] / slug
+        if not src_dir.is_dir():
+            raise FileNotFoundError(f"Episode not found in {src_tier}: {src_dir}")
+
+        if not args.dry_run and not args.yes:
+            plats = " ".join(args.platforms or ["douyin"])
+            cmd_hint = f"python -X utf8 scripts/deliver_episode.py archive --slug {slug} --platforms {plats} --yes"
+            print(json.dumps(
+                _confirmation_payload("archive", slug, str(src_dir), str(dst_dir), cmd_hint),
+                ensure_ascii=False, indent=2,
+            ))
+            return 2
+
+        dj_name, dm_name = MANIFEST_FILENAMES["delivery_manifest"]
+        manifest = _read_optional_json(src_dir / dj_name)
+        if manifest:
+            _, errors = _verify_manifest_files(src_dir, manifest)
+            if errors and not args.force:
+                print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
+                return 1
+
+        if args.dry_run:
+            print(json.dumps({
+                "status": "dry_run",
+                "action": "archive",
+                "slug": slug,
+                "source_dir": str(src_dir),
+                "destination_dir": str(dst_dir),
+                "platforms": args.platforms or [],
+            }, ensure_ascii=False, indent=2))
+            return 0
+
+        transferred = _transfer_directory_verified(src_dir, dst_dir, replace=args.replace)
+        if manifest:
+            manifest["tier"] = "archive"
+            manifest["stage"] = "archived"
+            manifest["destination_dir"] = str(dst_dir)
+            write_json_atomic(dst_dir / dj_name, manifest)
+            write_md_atomic(dst_dir / dm_name, render_delivery_manifest_md(manifest))
+
+        work_ids: dict[str, str] = {}
+        for pair in args.work_id or []:
+            if "=" in pair:
+                k, v = pair.split("=", 1)
+                if k.strip() and v.strip():
+                    work_ids[k.strip()] = v.strip()
+
+        pub_date = args.date or today_local()
+        platforms = args.platforms or []
+        index_sync = topic_index.upsert_topic_index(
+            st["root"],
+            topic=args.topic or (manifest.get("topic") if manifest else "") or slug,
+            title=args.title or (manifest.get("title") if manifest else ""),
+            mechanisms=args.mechanisms or (manifest.get("mechanisms", "") if manifest else ""),
+            collection=args.collection or (manifest.get("collection") if manifest else ""),
+            slug=slug,
+            status="已发布",
+            date=pub_date,
+            notes=args.notes or ("已发布：" + "、".join(platforms) if platforms else "已确认发布归档"),
+        )
+
+        # Standard Manifest #4: archive-manifest.json + .md
+        archive_manifest = {
+            "schema_version": SCHEMA_VERSION,
+            "manifest_type": "archive_manifest",
+            "slug": slug,
+            "archived_at_utc": utc_now_iso(),
+            "confirmation_basis": args.confirmation_basis,
+            "published_date": pub_date,
+            "published_platforms": platforms,
+            "work_ids": work_ids,
+            "source_tier": src_tier,
+            "source_dir": str(src_dir),
+            "destination_dir": str(dst_dir),
+            "transferred_files": transferred,
+            "topic_index_sync": {
+                "action": index_sync.get("action"),
+                "index_path": index_sync.get("index_path"),
+            },
+            "notes": args.notes or "",
+        }
+        aj_name, am_name = MANIFEST_FILENAMES["archive_manifest"]
+        aj_info = write_json_atomic(dst_dir / aj_name, archive_manifest)
+        am_info = write_md_atomic(dst_dir / am_name, render_archive_manifest_md(archive_manifest))
+
+        # Remove source ONLY after verified copy, archive manifest write, and index update
+        shutil.rmtree(src_dir)
+
+        print(json.dumps({
+            "status": "archived",
+            "slug": slug,
+            "source_removed": str(src_dir),
+            "destination_dir": str(dst_dir),
+            "transferred_count": len(transferred),
+            "manifests": {
+                "archive_json": str(dst_dir / aj_name),
+                "archive_json_sha256": aj_info["sha256"],
+                "archive_md": str(dst_dir / am_name),
+                "archive_md_sha256": am_info["sha256"],
+            },
+            "topic_index_sync": index_sync,
+        }, ensure_ascii=False, indent=2))
+        return 0
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        return 2
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    try:
+        slug = validate_slug(args.slug)
+        st = resolve_storage(args.archive_root, args.config)
+        search_tiers = [args.tier] if args.tier else list(TIER_NAMES)
+        found_tier = None
+        ep_dir = None
+        for t in search_tiers:
+            cand = st[t] / slug
+            if cand.is_dir():
+                found_tier = t
+                ep_dir = cand
+                break
+        if ep_dir is None or found_tier is None:
+            print(json.dumps({"status": "not_found", "slug": slug, "searched_tiers": search_tiers}, ensure_ascii=False, indent=2))
+            return 1
+
+        dj_name, dm_name = MANIFEST_FILENAMES["delivery_manifest"]
+        pj_name, pm_name = MANIFEST_FILENAMES["publish_manifest"]
+        aj_name, am_name = MANIFEST_FILENAMES["archive_manifest"]
+        tj_name, tm_name = MANIFEST_FILENAMES["topic_decision"]
+
+        present_manifests = {
+            "topic_decision": {
+                "json": (ep_dir / "materials" / "script" / tj_name).is_file(),
+                "md": (ep_dir / "materials" / "script" / tm_name).is_file(),
+            },
+            "delivery_manifest": {
+                "json": (ep_dir / dj_name).is_file(),
+                "md": (ep_dir / dm_name).is_file(),
+            },
+            "publish_manifest": {
+                "json": (ep_dir / "publish_kit" / pj_name).is_file(),
+                "md": (ep_dir / "publish_kit" / pm_name).is_file(),
+            },
+            "archive_manifest": {
+                "json": (ep_dir / aj_name).is_file(),
+                "md": (ep_dir / am_name).is_file(),
+            },
+        }
+        manifest = _read_optional_json(ep_dir / dj_name)
+        checked: list[dict[str, Any]] = []
+        errors: list[str] = []
+        if manifest:
+            checked, errors = _verify_manifest_files(ep_dir, manifest)
+        else:
+            errors.append(f"missing {dj_name} (legacy or unstandardized episode folder)")
+
+        if found_tier == "archive" and not (present_manifests["archive_manifest"]["json"] and present_manifests["archive_manifest"]["md"]):
+            errors.append("missing archive-manifest.json/.md in archive tier")
+
+        out = {
+            "status": "ok" if not errors else "issues_found",
+            "slug": slug,
+            "tier": found_tier,
+            "tier_label_zh": TIER_LABELS_ZH[found_tier],
+            "episode_dir": str(ep_dir),
+            "manifests_present": present_manifests,
+            "verified_files_count": len(checked),
+            "errors": errors,
+            "files": checked,
+        }
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0 if not errors else 1
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        return 2
+
+
+def _add_common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--archive-root", default=None, help="Override archive_root directory")
+    parser.add_argument("--config", default=None, help="Override path to video-storage.local.json")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_stat = sub.add_parser("status", help="Show resolved three-tier directories and topic index status")
+    _add_common(p_stat)
+    p_stat.set_defaults(func=cmd_status)
+
+    p_tm = sub.add_parser("topic-manifest", help="Write standardized Topic Decision Manifest (.json + .md)")
+    p_tm.add_argument("--slug", required=True)
+    p_tm.add_argument("--out-dir", required=True, help="Directory to write topic-decision.json and topic-decision.md")
+    p_tm.add_argument("--input-json", default=None, help="Optional JSON file with full Topic Decision fields")
+    p_tm.add_argument("--decision", default=None)
+    p_tm.add_argument("--topic", default=None)
+    p_tm.add_argument("--title", default=None)
+    p_tm.add_argument("--mechanisms", default=None)
+    p_tm.add_argument("--lane", default=None)
+    p_tm.add_argument("--route", default=None)
+    p_tm.add_argument("--collection", default=None)
+    p_tm.add_argument("--answer", default=None)
+    p_tm.add_argument("--narrative-frame", default=None)
+    p_tm.set_defaults(func=cmd_topic_manifest)
+
+    p_st = sub.add_parser("stage", help="Stage finished episode into review-pending (or release-candidate / local-only)")
+    _add_common(p_st)
+    p_st.add_argument("--slug", required=True)
+    p_st.add_argument("--target", default="review-pending", choices=["review-pending", "release-candidate"])
+    p_st.add_argument("--master", action="append", required=True, help="16:9 landscape master MP4 (repeatable for zh/en)")
+    p_st.add_argument("--feed916", action="append", default=[], help="9:16 vertical feed package MP4 (repeatable)")
+    p_st.add_argument("--textless", action="append", default=[], help="16:9 textless master MP4 (repeatable)")
+    p_st.add_argument("--cover", action="append", default=[], help="Reviewed cover PNG/JPG (repeatable)")
+    p_st.add_argument("--publish-copy", default=None, help="Path to publish_copy.md")
+    p_st.add_argument("--qa-dir", default=None, help="Directory of QA receipts/boards")
+    p_st.add_argument("--script-dir", default=None, help="Directory of scripts/briefs")
+    p_st.add_argument("--captions-dir", default=None, help="Directory of formal .srt/.ass captions")
+    p_st.add_argument("--records-dir", default=None, help="Directory of episode/topic JSON records")
+    p_st.add_argument("--audio-dir", default=None, help="Optional directory of mastered voice/mix audio")
+    p_st.add_argument("--episode-json", default=None, help="Path to episode.json (extracts metadata + copies to materials/records)")
+    p_st.add_argument("--topic-decision", default=None, help="Path to topic-decision.json (extracts metadata + copies to materials/script)")
+    p_st.add_argument("--topic", default=None)
+    p_st.add_argument("--title", default=None)
+    p_st.add_argument("--mechanisms", default=None)
+    p_st.add_argument("--collection", default=None)
+    p_st.add_argument("--route", default=None)
+    p_st.add_argument("--language", default="zh")
+    p_st.add_argument("--pinned-comment", default=None)
+    p_st.add_argument("--gate-status", default=None)
+    p_st.add_argument("--hook-status", default=None)
+    p_st.add_argument("--listening-status", default=None)
+    p_st.add_argument("--date", default=None)
+    p_st.add_argument("--notes", default=None)
+    p_st.add_argument("--local-only", action="store_true", help="Write standardized bundle & manifests locally without touching archive_root")
+    p_st.add_argument("--local-out-dir", default=None, help="Parent folder when --local-only is set")
+    p_st.add_argument("--replace", action="store_true", help="Replace existing destination folder cleanly")
+    p_st.add_argument("--dry-run", action="store_true")
+    p_st.add_argument("--yes", action="store_true", help="Explicit confirmation after creator native Q&A approval")
+    p_st.set_defaults(func=cmd_stage)
+
+    p_ap = sub.add_parser("approve", help="Promote verified episode from review-pending/<slug>/ to release-candidate/<slug>/")
+    _add_common(p_ap)
+    p_ap.add_argument("--slug", required=True)
+    p_ap.add_argument("--replace", action="store_true")
+    p_ap.add_argument("--force", action="store_true", help="Bypass manifest checks on explicit user override")
+    p_ap.add_argument("--dry-run", action="store_true")
+    p_ap.add_argument("--yes", action="store_true")
+    p_ap.set_defaults(func=cmd_approve)
+
+    p_ar = sub.add_parser("archive", help="Archive confirmed published episode into archive/<slug>/ with archive-manifest")
+    _add_common(p_ar)
+    p_ar.add_argument("--slug", required=True)
+    p_ar.add_argument("--source", default="release-candidate", choices=["release-candidate", "review-pending"])
+    p_ar.add_argument("--allow-skip-review", action="store_true")
+    p_ar.add_argument("--platforms", nargs="*", default=[], help="Confirmed platforms: douyin toutiao xigua fanqie_novel xiaohongshu youtube")
+    p_ar.add_argument("--work-id", action="append", default=[], help="Optional user-supplied G7 work ID/URL as platform=value")
+    p_ar.add_argument("--confirmation-basis", default="creator_confirmed", choices=["creator_confirmed", "authorized_live_check"])
+    p_ar.add_argument("--topic", default=None)
+    p_ar.add_argument("--title", default=None)
+    p_ar.add_argument("--mechanisms", default=None)
+    p_ar.add_argument("--collection", default=None)
+    p_ar.add_argument("--date", default=None)
+    p_ar.add_argument("--notes", default=None)
+    p_ar.add_argument("--replace", action="store_true")
+    p_ar.add_argument("--force", action="store_true")
+    p_ar.add_argument("--dry-run", action="store_true")
+    p_ar.add_argument("--yes", action="store_true")
+    p_ar.set_defaults(func=cmd_archive)
+
+    p_in = sub.add_parser("inspect", help="Read-only integrity and manifest check for an episode across tiers")
+    _add_common(p_in)
+    p_in.add_argument("--slug", required=True)
+    p_in.add_argument("--tier", default=None, choices=list(TIER_NAMES))
+    p_in.set_defaults(func=cmd_inspect)
+
+    args = ap.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -99,12 +99,21 @@ Keep public copy focused on the episode: strip production credits, render notes,
 
 ### Move accepted and published videos
 
-Use `archive_root` in trusted local `config/video-storage.local.json` (`release-candidate` for G5-accepted videos awaiting publish; `archive` for user-confirmed published videos):
-- **After G5 acceptance:** Move each G5-bound final video (both `zh` and `en` for complete Google Flow deliveries) to `release-candidate`, placing any checked `-feed916` derivative and `-textless` master alongside with recorded SHA-256 values. Keep project records, covers, captions, and drafts at project paths.
-- **After user confirms publication:** Move the confirmed published version/edition to `archive` (user confirmation suffices; no separate G7 request needed). Keep scheduled/moderation-pending works in `release-candidate`.
-- **Keep `已制作科普选题索引.md` in sync:** Update `<archive_root>/已制作科普选题索引.md` via `scripts/topic_index.py index-add` (or `init-index`) whenever a G5-accepted episode enters `release-candidate/` or a confirmed published work moves into `archive/`.
-- **Verify every move:** Never overwrite an existing work/version. Across volumes, copy to a temporary partial file, read back size + SHA-256, rename atomically, and remove source only after verifying destination integrity. Keep original review records intact and pass moved paths explicitly via `--stored-video`:
+Follow the full directory, manifest, and confirmation contract in [Delivery, Directory Layout, Manifests & Interactive Confirmation](delivery-and-manifests.md). Use `<archive_root>` from gitignored `config/video-storage.local.json` with three lifecycle tiers:
+- **`review-pending/<slug>/` (`待评审`):** default destination immediately after G5 acceptance while awaiting creator review.
+- **`release-candidate/<slug>/` (`待发布`):** creator-approved episodes ready for multi-platform publishing (scheduled or moderation-pending works stay here).
+- **`archive/<slug>/` (`已发布`):** publication-confirmed episodes with verified read-back archive receipts.
 
+Mandatory rules for every lifecycle move:
+- **Mandatory native interactive Q&A confirmation (NEVER move silently):** After EVERY finished G5 episode — and before promoting to `release-candidate/` or archiving to `archive/` — present clickable local preview links + QA summary, then invoke the host's native interactive multiple-choice Q&A (`ask_question` / `request_user_input`) so the creator chooses the target directory (`review-pending/<slug>/`, `release-candidate/<slug>/`, `archive/<slug>/`, or local-only). `scripts/deliver_episode.py` enforces this via `--yes` (exits `2` with `status="confirmation_required"` and a `native_qa_prompt` payload if omitted).
+- **Single-command staging, promotion & archival with 4 standard dual-format manifests (`.json` + `.md`):** Run all moves exclusively through `scripts/deliver_episode.py` (never ad-hoc manual copies):
+  1. `topic-manifest` → `topic-decision.json` + `topic-decision.md` (选题立项清单)
+  2. `stage` → copies 16:9 master(s), `-feed916`, `-textless`, `publish_kit/` covers & copy, `qa/` receipts, and `materials/{script,captions,records,audio}` into `<tier>/<slug>/` via SMB-safe temp sibling + SHA-256 read-back, emitting `delivery-manifest.{json,md}` (审核交付清单) + `publish_kit/publish-manifest.{json,md}` (发布包清单) and syncing `已制作科普选题索引.md`.
+  3. `approve` → verifies every tracked SHA-256 and promotes `review-pending/<slug>/` → `release-candidate/<slug>/`, updating `delivery-manifest.{json,md}` and `已制作科普选题索引.md` (`待发布`).
+  4. `archive` → verifies SHA-256, moves `release-candidate/<slug>/` → `archive/<slug>/`, emits `archive-manifest.{json,md}` (归档回执清单), updates `已制作科普选题索引.md` (`已发布`), and deletes source ONLY after verified integrity.
+- **Offline verification across all three tiers:** Keep original review records intact and pass any moved final (standardized `<tier>/<slug>/<video.mp4>` or legacy `<tier>/<video.mp4>`) explicitly via `--stored-video`:
+
+    python -X utf8 scripts/deliver_episode.py inspect --slug <slug>
     python -X utf8 scripts/check_episode.py <episode.json> --stage publish_ready --stored-video <absolute-stored-video> --report <new-receipt.json>
 
 ### Manual clicks and publication review handoff

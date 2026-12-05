@@ -11,7 +11,7 @@ Subcommands:
   status           Show archive root, index counts, and unindexed folders
   init-index       Create 已制作科普选题索引.md if missing and import unindexed folders
   index-add        Add or update an entry in 已制作科普选题索引.md under file lock
-  check-duplicate  Check index + archive/release-candidate folders before pitching/starting
+  check-duplicate  Check index + archive/release-candidate/review-pending folders before pitching/starting
 """
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ INDEX_HEADERS = [
 STORAGE_BUCKETS = (
     ("archive", "已发布"),
     ("release-candidate", "待发布"),
+    ("review-pending", "待评审"),
 )
 
 _STRIP_RE = re.compile(
@@ -109,6 +110,8 @@ def _status_bucket(status: str) -> str:
         return "published"
     if s.startswith("待发布") or s.startswith("已投稿"):
         return "release_candidate"
+    if s.startswith("待评审"):
+        return "review_pending"
     return "local_or_wip"
 
 
@@ -276,6 +279,7 @@ def write_topic_index(index_path: Path, rows: list[dict[str, str]]) -> dict[str,
     grouped: dict[str, list[dict[str, str]]] = {
         "published": [],
         "release_candidate": [],
+        "review_pending": [],
         "local_or_wip": [],
     }
     for row in rows:
@@ -285,15 +289,16 @@ def write_topic_index(index_path: Path, rows: list[dict[str, str]]) -> dict[str,
 
     n1 = len(grouped["published"])
     n2 = len(grouped["release_candidate"])
-    n3 = len(grouped["local_or_wip"])
-    total = n1 + n2 + n3
+    n3 = len(grouped["review_pending"])
+    n4 = len(grouped["local_or_wip"])
+    total = n1 + n2 + n3 + n4
 
     lines = [
         "# 已制作科普选题索引",
         "",
-        "> 本文件位于科普归档根目录（`config/video-storage.local.json` 中配置的 `archive_root`），用于记录已发布、待发布及本地已制作/已启动的科普选题。",
-        "> 每次策划或启动新选题前须先运行 `scripts/topic_index.py check-duplicate` 检索本表（同时核对 `archive/` 与 `release-candidate/` 目录），避免重复选题；剧集进入待发布或确认归档后通过 `index-add` / `init-index` 更新。",
-        f"> 统计：已发布 {n1} 条 · 待发布成片 {n2} 条 · 本地成片/制作中 {n3} 条 · 合计 {total} 条（不含私密非科普视频及已撤稿删除条目）。",
+        "> 本文件位于科普归档根目录（`config/video-storage.local.json` 中配置的 `archive_root`），用于记录已发布、待发布、待评审及本地已制作/已启动的科普选题。",
+        "> 每次策划或启动新选题前须先运行 `scripts/topic_index.py check-duplicate` 检索本表（同时核对 `archive/`、`release-candidate/` 与 `review-pending/` 目录），避免重复选题；剧集交付、放行或归档时通过 `scripts/deliver_episode.py` 或 `index-add` / `init-index` 自动同步。",
+        f"> 统计：已发布 {n1} 条 · 待发布成片 {n2} 条 · 待评审成片 {n3} 条 · 本地成片/制作中 {n4} 条 · 合计 {total} 条（不含私密非科普视频及已撤稿删除条目）。",
         "",
         "## 一、已发布作品",
         "",
@@ -303,13 +308,23 @@ def write_topic_index(index_path: Path, rows: list[dict[str, str]]) -> dict[str,
         "",
         *_format_table(grouped["release_candidate"]),
         "",
-        "## 三、本地已完成或已启动选题（本地成片 / 制作中）",
+        "## 三、待评审成片（review-pending）",
+        "",
+        *_format_table(grouped["review_pending"]),
+        "",
+        "## 四、本地已完成或已启动选题（本地成片 / 制作中）",
         "",
         *_format_table(grouped["local_or_wip"]),
         "",
     ]
     write_text_atomic(index_path, "\n".join(lines))
-    return {"published": n1, "release_candidate": n2, "local_or_wip": n3, "total": total}
+    return {
+        "published": n1,
+        "release_candidate": n2,
+        "review_pending": n3,
+        "local_or_wip": n4,
+        "total": total,
+    }
 
 
 def indexed_slug_set(rows: list[dict[str, str]]) -> set[str]:
@@ -328,8 +343,20 @@ def indexed_slug_set(rows: list[dict[str, str]]) -> set[str]:
 def _extract_folder_metadata(ep_dir: Path) -> dict[str, str]:
     title = ""
     topic = ""
+    mechanisms = ""
     collection = ""
-    for candidate in ("topic-anchor.json", "episode.zh.json", "episode.json"):
+    candidates = (
+        "delivery-manifest.json",
+        "publish_kit/publish-manifest.json",
+        "materials/script/topic-decision.json",
+        "materials/records/topic-anchor.json",
+        "materials/records/episode.zh.json",
+        "materials/records/episode.json",
+        "topic-anchor.json",
+        "episode.zh.json",
+        "episode.json",
+    )
+    for candidate in candidates:
         fp = ep_dir / candidate
         if not fp.is_file():
             continue
@@ -349,18 +376,37 @@ def _extract_folder_metadata(ep_dir: Path) -> dict[str, str]:
             ct = data.get("cover_topic")
             if isinstance(ct, str) and ct.strip():
                 topic = ct.strip()
-        if not collection and isinstance(data.get("douyin_collection"), dict):
-            col = data["douyin_collection"].get("title")
-            if isinstance(col, str) and col.strip():
-                collection = col.strip()
-    return {"topic": topic, "title": title, "collection": collection}
+            elif isinstance(data.get("topic"), str) and data["topic"].strip():
+                topic = data["topic"].strip()
+        if not mechanisms:
+            mechs = data.get("mechanisms")
+            if isinstance(mechs, list):
+                joined = "、".join(str(m).strip() for m in mechs if str(m).strip())
+                if joined:
+                    mechanisms = joined
+            elif isinstance(mechs, str) and mechs.strip():
+                mechanisms = mechs.strip()
+        if not collection:
+            col_val = data.get("collection")
+            if isinstance(col_val, str) and col_val.strip():
+                collection = col_val.strip()
+            elif isinstance(data.get("douyin_collection"), dict):
+                col = data["douyin_collection"].get("title")
+                if isinstance(col, str) and col.strip():
+                    collection = col.strip()
+    return {
+        "topic": topic,
+        "title": title,
+        "mechanisms": mechanisms,
+        "collection": collection,
+    }
 
 
 def scan_storage_folders(
     archive_root: Path,
     local_episodes: Path | None = None,
 ) -> list[dict[str, str]]:
-    """Scan archive/, release-candidate/, and optional local episodes dir."""
+    """Scan archive/, release-candidate/, review-pending/, and optional local episodes dir."""
     dirs: list[tuple[str, str, Path]] = []
     for folder_name, status_label in STORAGE_BUCKETS:
         dirs.append((folder_name, status_label, archive_root / folder_name))
@@ -381,7 +427,7 @@ def scan_storage_folders(
                 "slug": sub.name,
                 "topic": meta["topic"] or sub.name,
                 "title": meta["title"],
-                "mechanisms": "",
+                "mechanisms": meta["mechanisms"],
                 "collection": meta["collection"],
                 "status": status_label,
                 "date": dt,
@@ -541,6 +587,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     counts = {
         "published": sum(1 for r in rows if _status_bucket(r.get("status", "")) == "published"),
         "release_candidate": sum(1 for r in rows if _status_bucket(r.get("status", "")) == "release_candidate"),
+        "review_pending": sum(1 for r in rows if _status_bucket(r.get("status", "")) == "review_pending"),
         "local_or_wip": sum(1 for r in rows if _status_bucket(r.get("status", "")) == "local_or_wip"),
         "total": len(rows),
     }
@@ -556,6 +603,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     archive_dir = root / "archive"
     rc_dir = root / "release-candidate"
+    rp_dir = root / "review-pending"
     out = {
         "status": "ok",
         "archive_root": str(root),
@@ -566,6 +614,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         "status_counts": counts,
         "archive_folder_count": sum(1 for p in archive_dir.iterdir() if p.is_dir() and not p.name.startswith(".")) if archive_dir.is_dir() else 0,
         "release_candidate_folder_count": sum(1 for p in rc_dir.iterdir() if p.is_dir() and not p.name.startswith(".") and not p.name.startswith("batch_")) if rc_dir.is_dir() else 0,
+        "review_pending_folder_count": sum(1 for p in rp_dir.iterdir() if p.is_dir() and not p.name.startswith(".") and not p.name.startswith("batch_")) if rp_dir.is_dir() else 0,
         "unindexed_folders": unindexed,
     }
     print(json.dumps(out, ensure_ascii=False, indent=2))
@@ -611,6 +660,7 @@ def cmd_init_index(args: argparse.Namespace) -> int:
             counts = {
                 "published": sum(1 for r in rows if _status_bucket(r.get("status", "")) == "published"),
                 "release_candidate": sum(1 for r in rows if _status_bucket(r.get("status", "")) == "release_candidate"),
+                "review_pending": sum(1 for r in rows if _status_bucket(r.get("status", "")) == "review_pending"),
                 "local_or_wip": sum(1 for r in rows if _status_bucket(r.get("status", "")) == "local_or_wip"),
                 "total": len(rows),
             }
@@ -764,13 +814,13 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("--mechanisms", default="", help="Core physical/scientific mechanism keywords")
     p_add.add_argument("--collection", default="", help="Douyin standing collection title")
     p_add.add_argument("--slug", default="", help="Episode folder slug/ID")
-    p_add.add_argument("--status", default="已发布", help="Status (已发布, 待发布, 已投稿待归档, 本地成片, 制作中/试样)")
+    p_add.add_argument("--status", default="已发布", help="Status (已发布, 待发布, 待评审, 已投稿待归档, 本地成片, 制作中/试样)")
     p_add.add_argument("--date", default="", help="Date (YYYY-MM-DD; defaults to today)")
     p_add.add_argument("--notes", default="", help="Platform/archive notes and superseded alias slugs")
     p_add.add_argument("--aliases", nargs="*", default=None, help="Additional folder slugs covered by this entry")
     p_add.set_defaults(func=cmd_index_add)
 
-    p_dup = sub.add_parser("check-duplicate", help="Check 已制作科普选题索引.md and archive/release-candidate folders")
+    p_dup = sub.add_parser("check-duplicate", help="Check 已制作科普选题索引.md and archive/release-candidate/review-pending folders")
     _add_common_args(p_dup)
     p_dup.add_argument("--topic", default="", help="Candidate object/phenomenon name")
     p_dup.add_argument("--title", default="", help="Candidate question/title")

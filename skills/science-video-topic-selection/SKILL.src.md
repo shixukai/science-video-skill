@@ -32,7 +32,7 @@ Novelty and accuracy do not make people watch. Before selecting, answer each in 
 
 ## 2. Check closest existing works & primary science
 
-1. **Check the series made-topics index first (`已制作科普选题索引.md`):** Run `python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" check-duplicate --topic "<object>" --title "<question>" --mechanisms "<keywords>"` (or `--list` / `--query "<keyword>"`) to inspect `<archive_root>/已制作科普选题索引.md` plus `archive/` and `release-candidate/` (configured in `<CODEX_HOME>/skills/science-video-production/config/video-storage.local.json`). Stop and report any `duplicate` match unless the user explicitly commissions a remake or a distinct follow-up angle; for `possible_overlap`, state the concrete difference in question, mechanism, and visual demonstration before selecting.
+1. **Check the series made-topics index first (`已制作科普选题索引.md`):** Run `python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" check-duplicate --topic "<object>" --title "<question>" --mechanisms "<keywords>"` (or `--list` / `--query "<keyword>"`) to inspect `<archive_root>/已制作科普选题索引.md` plus `archive/`, `release-candidate/`, and `review-pending/` (configured in `<CODEX_HOME>/skills/science-video-production/config/video-storage.local.json`). Stop and report any `duplicate` match unless the user explicitly commissions a remake or a distinct follow-up angle; for `possible_overlap`, state the concrete difference in question, mechanism, and visual demonstration before selecting.
 2. **Form genuinely rival questions** (re-titling the same question and demonstration is not a rival).
 3. **Search beyond exact phrasing:** check everyday phrasings, mechanism names, key demonstrations, and prior series episodes by what they actually answered and showed.
 4. **Inspect the closest competing works substantively** (link/ID, timestamp/passage checked, what they actually asked, answered, and showed). A title or unread search hit never proves omission; mark uninspected comparisons pending.
@@ -61,4 +61,8 @@ Use plain-language decisions without numerical scorecards:
 - **Revise / pending:** sharper angle needed, closest comparison unread, or science/feasibility unresolved.
 - **Reject:** closest work already delivers the same question, answer, and visible evidence, or no concrete payoff (never reject an explicit user-commissioned topic — improve treatment and flag factual/feasibility gaps instead).
 
-Deliver a compact **[Topic Decision Card](assets/topic-decision-template.md)** ready to hand straight into `science-video-production` (`topic-anchor.json` / `episode.json` G1). Selection does not authorize synthesis, rendering, or publishing.
+Deliver a compact **[Topic Decision Card](assets/topic-decision-template.md)** AND emit standardized **Manifest #1 (`topic-decision.json` + `topic-decision.md`)** via `scripts/deliver_episode.py topic-manifest` ready to hand straight into `science-video-production` (`topic-anchor.json` / `episode.json` G1 and archived into `materials/script/` on delivery):
+
+    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/deliver_episode.py" topic-manifest --slug <YYYYMMDD-topic-slug> --out-dir <episode-dir> --input-json <topic-decision-input.json>
+
+Selection does not authorize synthesis, rendering, or publishing.

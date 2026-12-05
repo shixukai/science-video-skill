@@ -70,6 +70,7 @@
         "platform-procedure",
         "publication-receipts",
         "accepted-and-published-video-storage",
+        "standardized-delivery-manifests-and-interactive-confirmation",
         "explanation-structure",
         "expression-card-design",
         "typed-explanation-path",
@@ -85,7 +86,8 @@
         "two-part-mental-model-and-referent-lock"
       ],
       "supporting_files": [
-        "references/viewer-retention-design.md"
+        "references/viewer-retention-design.md",
+        "references/delivery-and-manifests.md"
       ]
     },
     {

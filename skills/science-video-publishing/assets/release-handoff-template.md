@@ -27,8 +27,10 @@
 - **YouTube**:
   - `made_for_kids = false` applied & 16:9 master handed off: `yes / n/a`
 
-## 3. Storage & Archive Move (`config/video-storage.local.json`)
-- **Pre-publish (`release-candidate/`) verified path**:
-- **User publication confirmation received (`yes/pending`)**:
-- **Post-confirmation `archive/` destination path & read-back SHA-256**:
+## 3. Storage, Standard Manifests & Archive Move (`config/video-storage.local.json`)
+- **Pre-publish verified folder (`release-candidate/<slug>/`) & `deliver_episode.py inspect` result**:
+- **Publish-Kit Manifest (`publish_kit/publish-manifest.json` + `.md`) SHA-256**:
+- **Creator publication & archival confirmation received (via native Q&A / explicit authorization)**: `yes` / `pending`
+- **Post-confirmation `archive/<slug>/` path & `archive-manifest.json` + `.md` receipt**:
+- **Topic Index (`已制作科普选题索引.md`) sync status**: `updated` / `pending`
 - **User-supplied G7 work ID / URL (recorded ONLY when user supplies evidence)**:
