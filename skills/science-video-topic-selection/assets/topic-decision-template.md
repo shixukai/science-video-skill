@@ -16,6 +16,7 @@
 - **Search words** (everyday terms people actually type):
 
 ## 2. Originality & Closest Comparisons
+- **Series Made-Topics Index Check (`已制作科普选题索引.md`)**: `clear` | `possible_overlap` | `remake_commissioned` (exact `topic_index.py check-duplicate` result / distinction)
 - **Queries / Surfaces Checked & Date**:
 - **Closest Existing Work(s)** (link/ID, inspected passage/time, what it actually shows, what remains unexplained):
 - **Strongest Rival Topic & Why Winner Won** (editorial selection only):

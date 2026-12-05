@@ -1,6 +1,6 @@
 ---
 name: science-video-publishing
-description: Package accepted science videos for vertical feeds (9:16 dark band), prepare and submit authorized releases to Douyin (with Xigua/Toutiao/Fanqie cross-posts and standing collections), Xiaohongshu, and YouTube, archive confirmed published files, and run post-publish platform data retrospectives. Do not use for topic discovery, scripting, voice synthesis, or video rendering.
+description: Package accepted science videos for vertical feeds (9:16 dark band), prepare and submit authorized releases to Douyin (with native cross-posts and standing collections), standalone Toutiao backfills, Xiaohongshu, and YouTube, archive confirmed published files, and run post-publish platform data retrospectives. Do not use for topic discovery, scripting, voice synthesis, or video rendering.
 ---
 
 # Science Video Publishing
@@ -11,7 +11,9 @@ Own everything **after** a finished video exists: vertical-feed derivative packa
 
 ## 1. Entry & scope
 
-- **Direct release of an existing finished file:** When the user names an existing finished video for authorized publication, proceed directly with the platform handoff rules below — no G1–G6 production records, `publish_ready` ceremony, or new production QA required. Record known concerns or missing reviews accurately.
+**Browser tabs (all platforms):** Do not create browser tab groups at any point in a video publishing task. Publish from ungrouped tabs only. In Chrome extension sessions, opening links from a managed tab, including Ctrl-click, can auto-group the new tab after it loads. Use an existing ungrouped publishing tab or a browser interface that opens plain tabs. Check the group state after the composer loads and before uploading; if the current interface can only create grouped tabs, switch interfaces. If a publishing tab was grouped, remove only that tab from the group and verify it before continuing.
+
+- **Direct release of an existing finished file:** When the user names an existing finished video for authorized publication, apply the platform handoff rules directly. Skip G1–G6 production records and the `publish_ready` ceremony. For the first release of a vertical export or a changed vertical edition, verify the Section 2 release checks against the exact export before uploading. For a destination-only backfill of an already-published edition, use Section 3.2.
 - **Production-managed release (`release_package`):** Expect accepted exports in `release-candidate/` (16:9 master, optional `-textless` master, `.srt` captions, independently composed `3:4` and `4:3` covers, post copy, and SHA-256).
 - **Authorization & duplicate guard:** Verify existing specific authorization covers the exact account, version, and destinations (reuse still-valid authorization; never ask repeatedly for standing defaults in [publishing-profile.json](config/publishing-profile.json)). Check local release records or user-supplied evidence for duplicate/pending submissions before uploading.
 - **Public copy hygiene, anti-spoiler rule & off-video engagement CTA (mandatory):** Keep title (`<= 30` codepoints), description (`<= 1000` codepoints, zero `@` friend mentions), tags, and pinned comments strictly audience-focused. Strip software/render credits or generic “原理示意” disclaimers from public copy; use platform AI disclosure controls instead. **Never spoil the complete mechanism answer in the first two lines of a vertical-feed post description** (mobile players overlay those lines over the playing video, letting viewers read the answer and swipe away); write the opening lines as curiosity-preserving everyday resonance + observation cues. To protect in-video completion rate (`<= 3.5 s` clean ending with zero video-tail questions or CTAs), **every public feed release MUST package one ready-to-use engagement / continuation prompt inside the pinned comment (`置顶评论`) and/or description closing line (below line 2)** using one concrete, natural move:
@@ -27,7 +29,7 @@ Own everything **after** a finished video exists: vertical-feed derivative packa
 
     python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/feed_package.py" compose <textless-master.mp4> --captions <captions.srt> --topic <concrete-object-noun> --question <line1\nline2> --output <episode-feed916.mp4> --report <new-feed-report.json>
 
-- **Pre-publish feed checks (mandatory even for batch renders):** (1) `--topic` MUST name the **concrete everyday object or visible event** matching the cover (`钢化玻璃`, `饮料瓶盖`), never an abstract textbook discipline label (`材料力学`, `磁性物理`, `流体气压`); (2) verify exact **three-way alignment** across Douyin title, `-feed916` header question, and the film's actual `0–10 s` opening; (3) confirm the film ends cleanly (`<= 3.5 s` after the core mechanism answer, zero post-answer life-tip tail); (4) confirm `opening_hook.py` cold test is completed (never `pending`) and skim the rendered `-feed916.mp4` at phone scale for header legibility, caption line breaks, visible `0–1.5 s` action, zero mid-video black/blank clip-through frames, and safe `--zoom` framing (up to `1.333` when center-safe). This derivative does NOT reopen G5 video acceptance. Place the verified `-feed916.mp4` beside the master in `release-candidate/` and record its SHA-256.
+- **Pre-publish feed checks for first releases and changed editions (mandatory even for batch renders):** (1) `--topic` MUST name the **concrete everyday object or visible event** matching the cover (`钢化玻璃`, `饮料瓶盖`), never an abstract textbook discipline label (`材料力学`, `磁性物理`, `流体气压`); (2) verify exact **three-way alignment** across Douyin title, `-feed916` header question, and the film's actual `0–10 s` opening; (3) confirm the film ends cleanly (`<= 3.5 s` after the core mechanism answer, zero post-answer life-tip tail); (4) confirm `opening_hook.py` cold test is completed (never `pending`) and skim the rendered `-feed916.mp4` at phone scale for header legibility, caption line breaks, visible `0–1.5 s` action, zero mid-video black/blank clip-through frames, and safe `--zoom` framing (up to `1.333` when center-safe). This derivative does NOT reopen G5 video acceptance. Place the verified `-feed916.mp4` beside the master in `release-candidate/` and record its SHA-256.
 
 ## 3. Platform submission & handoff rules
 
@@ -52,22 +54,28 @@ Use ONE authenticated Douyin Creator Center form for Douyin and all authorized n
 6. **Monetization & originality:** Enable eligible per-work revenue controls (`广告分成` on Toutiao, Xigua options) and select **`原创`** where provenance qualifies.
 7. **Standing no-download preference:** Select **`不允许`** for Douyin save permission and disable download/save on every cross-post destination that exposes the control.
 8. **AI-generated content declaration:** Enable **`内容由 AI 生成`** / **`AI 创作`** (or current equivalent) while keeping separate optional creation categories OFF per [publishing-profile.json](config/publishing-profile.json).
-9. **Release spacing & scheduler:** Respect `publication_spacing.recommended_min_gap_hours` (`>= 6 h`, avoiding burst posting) unless explicitly overridden. If scheduling, read back the exact local date/time before submitting once.
+9. **Release timing:** Apply the creator's authorized timing. Use `publication_spacing.recommended_min_gap_hours` as editorial guidance. Create a scheduled post only when the creator explicitly authorizes the date and time. Read back the exact local date and time before submitting a scheduled post once.
 
-### 3.2 Xiaohongshu (user-operated composer handoff, 16:9 landscape video)
+### 3.2 Standalone Toutiao backfill
+- When the creator authorizes a standalone backfill, confirm the exact account, work, and destination. Check Toutiao's Works list (all statuses) and drafts for that work before uploading. Verify the original publication and match the local file to its release record by SHA-256. Use that exact vertical edition and the corresponding 3:4 cover. Check title and cover text in Toutiao's crop preview.
+- Reuse existing evidence for an exact-edition backfill. Record known review gaps without requiring a repeat cold test for the same already-published file. Apply Section 2 to any changed or previously unpublished vertical export.
+- Use the Toutiao creator center's video composer. Verify `今日头条` is the only destination, select `AI生成` when applicable, and leave `生成图文` off unless requested. Apply the standing download and revenue defaults where the form exposes those controls. Record any unavailable controls and prepare the pinned-comment copy as a handoff.
+- Submit once using the authorized timing. Use immediate publication when requested. Apply the submission stop in Section 3.6.
+
+### 3.3 Xiaohongshu (user-operated composer handoff, 16:9 landscape video)
 - Open the official publish page when requested.
 - Deliver ONE combined handoff containing: (a) adapted title, (b) adapted description including `#科普`, supported tags, and an experience-based extension question or next-episode teaser below the opening curiosity lines (plus an optional pinned-comment draft), and (c) **paste-ready native directory and file paths** (in separate code blocks, e.g. `C:\...`) for the accepted **`1920×1080` 16:9 landscape video master** (NOT `-feed916.mp4`) and finished **`4:3` landscape cover** (`cover_4_3`).
 - Paste plain text ONLY into a title or body field already focused by the creator, then wait. The creator operates upload, cover selection, `科普` topic picker, declarations, settings, and submission.
 
-### 3.3 YouTube Studio
+### 3.4 YouTube Studio
 - Hand off the `1920×1080` 16:9 master (and `16:9` cover if commissioned).
 - Apply standing `youtube_made_for_kids = false` unless explicitly overridden for that video.
 
-### 3.4 File chooser handoff & local review links
-- For any file picker, output the verified absolute directory in one standalone code block and exact filename/full path in a second code block using native OS separators (`C:\...`).
+### 3.5 File chooser handoff & local review links
+- Before operating any file picker, output the verified absolute directory in one standalone code block and exact filename/full path in a second code block using native OS separators (`C:\...`).
 - For user preview of local files, return verified clickable Markdown links (`[label](file:///...)`) — never bare unclickable paths or redundant uploads.
 
-### 3.5 HARD STOP after submission (ALL platforms)
+### 3.6 HARD STOP after submission (ALL platforms)
 Once an authorized submit/schedule click is dispatched — or a ready composer is handed to the creator — **STOP interacting with that destination for the submitted work immediately**:
 - **Do NOT** reload result pages, browse published posts to verify them, poll creator dashboards, take post-publish screenshots, or retry an uncertain submission.
 - Record status as `submitted, creator review pending` or `ready for user submission` (or report uncertainty for the creator to decide).
@@ -82,6 +90,12 @@ Read `archive_root` from `<CODEX_HOME>/skills/science-video-production/config/vi
 - To validate a moved final offline against an episode record, pass `--stored-video`:
 
     python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/check_episode.py" <episode.json> --stage publish_ready --stored-video <absolute-stored-video> --report <new-receipt.json>
+
+- **Made-topics index (`<archive_root>/已制作科普选题索引.md`):** Update the index whenever an episode enters `release-candidate/` or moves into `archive/` after user confirmation:
+
+    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" status
+    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" index-add --topic "<object>" --title "<title>" --mechanisms "<keywords>" --collection "<collection>" --slug "<slug>" --status 已发布 --date <YYYY-MM-DD> --notes "<platforms>"
+    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" init-index
 
 Record release settings and moves in [release-handoff-template.md](assets/release-handoff-template.md).
 

@@ -7,7 +7,7 @@
     {
       "owner_id": "topic",
       "file": "references/topic-contract.md",
-      "sha256": "e686065b9df365386b635cfbdf3617f2d18fda37d3f00c6a623f5bf9579feba0",
+      "sha256": "7f735c534f0446ad85d71f33ad341d88b3e7e544ccfbf4c7a770ecbaed0cd1b9",
       "anchors": [
         "preserve-the-original-topic-question-type-and-delivery-scope-during-local-revisions",
         "preserve-the-original-anchor",
@@ -105,7 +105,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "789672cb38bece09d75f593657c4789cbd31d83225b5f64765b8111195f8ffe2",
+      "sha256": "c03b8ce37e08f6884d5843e9928b6448630e8d5ca2cf43ca565b5de1538d4ab4",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",

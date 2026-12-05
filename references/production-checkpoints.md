@@ -102,6 +102,7 @@ Keep public copy focused on the episode: strip production credits, render notes,
 Use `archive_root` in trusted local `config/video-storage.local.json` (`release-candidate` for G5-accepted videos awaiting publish; `archive` for user-confirmed published videos):
 - **After G5 acceptance:** Move each G5-bound final video (both `zh` and `en` for complete Google Flow deliveries) to `release-candidate`, placing any checked `-feed916` derivative and `-textless` master alongside with recorded SHA-256 values. Keep project records, covers, captions, and drafts at project paths.
 - **After user confirms publication:** Move the confirmed published version/edition to `archive` (user confirmation suffices; no separate G7 request needed). Keep scheduled/moderation-pending works in `release-candidate`.
+- **Keep `已制作科普选题索引.md` in sync:** Update `<archive_root>/已制作科普选题索引.md` via `scripts/topic_index.py index-add` (or `init-index`) whenever a G5-accepted episode enters `release-candidate/` or a confirmed published work moves into `archive/`.
 - **Verify every move:** Never overwrite an existing work/version. Across volumes, copy to a temporary partial file, read back size + SHA-256, rename atomically, and remove source only after verifying destination integrity. Keep original review records intact and pass moved paths explicitly via `--stored-video`:
 
     python -X utf8 scripts/check_episode.py <episode.json> --stage publish_ready --stored-video <absolute-stored-video> --report <new-receipt.json>

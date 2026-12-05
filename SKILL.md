@@ -94,6 +94,9 @@ Load ONLY the files relevant to your active route and current stage:
 Use [brief-template.md](assets/brief-template.md), [episode-template.json](assets/episode-template.json), and [art-direction-template.md](assets/art-direction-template.md) only to the commissioned depth. Run scripts with a verified working Python interpreter:
 
     python -X utf8 scripts/check_reference_system.py .
+    python -X utf8 scripts/topic_index.py check-duplicate --topic <topic> --query <keyword>
+    python -X utf8 scripts/topic_index.py status
+    python -X utf8 scripts/topic_index.py index-add --topic <topic> --title <title> --slug <slug> --status <status>
     python -X utf8 scripts/colab_cli.py audit-blend --blend <packed.blend> --shards 2 --strict --report <new-audit.json>
     python -X utf8 scripts/colab_cli.py blender-stills -s <session> --blend <packed.blend> --frames <spec> --out-dir <stills-dir> --receipt <new-stills.json>
     python -X utf8 scripts/build_visual_review.py beat-board --stills-dir <preflight-stills-dir> --captions <captions.srt> --fps 30 --output <new-beat-board-dir>
