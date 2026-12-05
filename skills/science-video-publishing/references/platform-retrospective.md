@@ -10,6 +10,16 @@ Load this file ONLY when the user commissions platform analytics review or suppl
 
 ## 2. Diagnose entry, promise, and payoff separately
 
+First place the weakest signal on the five-stage viewer path, then use the table below to inspect the actual video. Treat each stage as a separate owner so one fix is never credited for another stage's gain:
+
+| Stage | What it asks | Typical native signals (use exact platform field names) | Production owner |
+| --- | --- | --- | --- |
+| **Stop** | Did the feed viewer stop at all? | 2 s bounce / `2s跳出率`, play-through of the opening interval, cover/title click-through on search and profile surfaces | `hook.format` shell recognition, Frame 0 motion, trust cue, cover |
+| **Stay** | Did the opened question hold past the promise? | `5s完播率`, the retention curve from ~3 s to the first body payoff | first line, ~8 s viewing promise, opening-to-body handoff |
+| **Feel** | Did the body keep the viewer inside the story? | mid-film retention slope, rewatch spikes, comment sentiment | picturable narration, "Therefore / But" beats, breathing points, false summit |
+| **Finish** | Did every setup pay off before the viewer left? | completion rate, late-curve drop location versus `answer_time_s` | setup–payoff ledger, late answer, `<= 3.5 s` clean ending |
+| **Send** | Was it worth forwarding or saving? | shares, saves/favorites, comments mentioning friends, per-view ratios | share motive and sharer line, aha frame, retell, pinned comment |
+
 | Observed signal | Inspect next on the actual published video | Do NOT infer |
 | --- | --- | --- |
 | High search traffic share | Compare actual search queries to title, cover, first line, and answer; keep separate from feed cohorts | Aggregate retention equals search retention; stuff unrelated trending keywords |
@@ -23,7 +33,7 @@ Load this file ONLY when the user commissions platform analytics review or suppl
 
 ## 2b. Compare creative patterns across episodes
 
-Tag every release with its creative choices (recorded in the release handoff): `hook.pattern`, `narrative_frame`, dominant emotional payoff, timing tie-in, and title search words. Across several episodes, compare matched windows on the same metric for episodes that differ mainly in one tag, so the account learns which hook types and emotions work for its audience. Treat fewer than three comparable episodes per tag as a hypothesis, not a finding, and never credit a pattern for a gain that topic, timing, or traffic source explains better.
+Tag every release with its creative choices (recorded in the release handoff): `hook.pattern`, `hook.format.id`, `narrative_frame`, dominant emotional payoff, `share_motive`, trust-cue type, timing tie-in, and title search words. Across several episodes, compare matched windows on the same metric for episodes that differ mainly in one tag, so the account learns which hook types and emotions work for its audience. Treat fewer than three comparable episodes per tag as a hypothesis, not a finding, and never credit a pattern for a gain that topic, timing, or traffic source explains better.
 
 ## 3. Reconcile platform advice & comments against media evidence
 
@@ -35,6 +45,7 @@ Tag every release with its creative choices (recorded in the release handoff): `
 
 End every retrospective with ONE concrete next-episode handoff (feeding back into `science-video-topic-selection` and `science-video-production`), changing **one main creative variable per round**:
 - **Observed pattern & competing explanations:**
+- **Weakest viewer-path stage (`stop` | `stay` | `feel` | `finish` | `send`) & evidence:**
 - **Single creative change for next episode:**
 - **Owner (`topic` | `script/hook` | `visual/pacing` | `audio/captions`) & continuous review segment:**
 - **Original-name metric & matched comparison window to evaluate later:**

@@ -161,6 +161,37 @@ class HookPlanTests(unittest.TestCase):
         bad_pct["voiceover"] = bad_pct["hook"]["first_line"]
         self.assertTrue(any("clickbait contrast slogans" in e for e in check_hook_plan(bad_pct, POLICY)))
 
+    def test_format_shell_requires_known_id_shell_and_unpredictable_variable(self):
+        opening = good_opening()
+        opening["hook"]["format"] = {"id": "", "familiar_shell": "", "unpredictable_variable": ""}
+        self.assertEqual(check_hook_plan(opening, POLICY), [], "unfilled template format stays optional")
+        opening["hook"]["format"] = {"id": "controlled_ab_test", "familiar_shell": "两杯水并排放，只改一个变量",
+                                     "unpredictable_variable": "冰块是浮起还是沉底"}
+        self.assertEqual(check_hook_plan(opening, POLICY), [])
+        opening["hook"]["format"] = {"id": "random_new_format", "familiar_shell": "x", "unpredictable_variable": ""}
+        errors = check_hook_plan(opening, POLICY)
+        self.assertTrue(any("hook.format.id" in e for e in errors), errors)
+        self.assertTrue(any("unpredictable_variable" in e for e in errors), errors)
+        opening["hook"]["format"] = "prediction_duel"
+        self.assertTrue(any("must be an object" in e for e in check_hook_plan(opening, POLICY)))
+
+    def test_fabricated_authority_is_rejected_in_first_line_and_trust_cue(self):
+        opening = good_opening()
+        opening["hook"]["trust_cue"] = "真实冷饮店操作台，温度计读数清晰可见"
+        self.assertEqual(check_hook_plan(opening, POLICY), [])
+        opening["hook"]["trust_cue"] = "哈佛教授亲自示范"
+        self.assertTrue(any("hook.trust_cue" in e for e in check_hook_plan(opening, POLICY)))
+        bad = good_opening()
+        bad["hook"]["first_line"] = "工程师告诉你，冰是固体却浮在水上。"
+        bad["hook"]["payload_clause"] = "冰是固体却浮在水上"
+        bad["voiceover"] = bad["hook"]["first_line"]
+        self.assertTrue(any("fabricated or unverifiable authority" in e for e in check_hook_plan(bad, POLICY)))
+        honest = good_opening()
+        honest["hook"]["first_line"] = "修车师傅手里这根扭力扳手，咔哒一声就停了。"
+        honest["hook"]["payload_clause"] = "咔哒一声就停了"
+        honest["voiceover"] = honest["hook"]["first_line"]
+        self.assertFalse(any("authority" in e for e in check_hook_plan(honest, POLICY)))
+
 
 class FakeChecks:
     def __init__(self, root, qa):

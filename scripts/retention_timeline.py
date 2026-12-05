@@ -12,6 +12,9 @@ intervals worth rewatching at normal speed:
   answer, no recorded question is open.
 - ``final_answer_early``: the main question closes early in the runtime.
 - ``long_tail_after_answer``: the film continues long after the final answer.
+- ``unpaid_setup``: a timed ``topic_alignment.opening.setups[]`` element (a
+  prominently shown detail, part or sound) has no payoff time, pays off before it
+  is shown, or pays off after the film ends (Chekhov's gun).
 - ``long_low_change_shot``: one shot runs long with little visual change.
 - ``mid_video_black_or_blank_frame``: pitch-black camera clip-through frames or
   sustained low-detail blank/off-subject background stretches inside the body.
@@ -37,7 +40,7 @@ import sys
 SCHEMA_VERSION = 1
 FLAGS = (
     "late_viewing_promise", "payoff_gap_over_review", "no_open_question_interval",
-    "final_answer_early", "long_tail_after_answer", "long_low_change_shot",
+    "final_answer_early", "long_tail_after_answer", "unpaid_setup", "long_low_change_shot",
     "mid_video_black_or_blank_frame", "low_cut_density", "silent_mix_interval",
 )
 MAIN = "main"
@@ -103,7 +106,20 @@ def ledger_from_episode(data):
     if not finite(answer):
         answer = None
         missing.append("topic_alignment.ending.answer_time_s")
-    return {"promise_time_s": promise_time, "steps": steps, "answer_time_s": answer,
+    setups = []
+    raw_setups = opening.get("setups") if isinstance(opening.get("setups"), list) else []
+    for index, setup in enumerate(raw_setups):
+        setup = obj(setup)
+        element = setup.get("element")
+        if not (isinstance(element, str) and element.strip()):
+            continue  # unfilled template row
+        if not finite(setup.get("shown_at_s")):
+            missing.append("setups[%d].shown_at_s (%s)" % (index, element.strip()))
+            continue
+        paid = setup.get("paid_off_at_s")
+        setups.append({"element": element.strip(), "shown_at_s": float(setup["shown_at_s"]),
+                       "paid_off_at_s": float(paid) if finite(paid) else None})
+    return {"promise_time_s": promise_time, "steps": steps, "answer_time_s": answer, "setups": setups,
             "missing": missing, "ledger_recorded": any(s["opens"] or s["closes"] for s in steps)}
 
 
@@ -175,6 +191,17 @@ def open_question_intervals(ledger, window_start, min_len):
     return result
 
 
+def unpaid_setups(ledger, duration):
+    """Timed setups whose payoff is absent, precedes the setup or falls after the film ends."""
+    found = []
+    for setup in ledger.get("setups", []):
+        shown, paid = setup["shown_at_s"], setup["paid_off_at_s"]
+        if paid is None or paid < shown or (duration > 0 and paid > duration):
+            end = paid if paid is not None and paid >= shown else shown
+            found.append({"element": setup["element"], "interval": [round(shown, 3), round(end, 3)]})
+    return found
+
+
 def ledger_flags(ledger, duration, policy):
     flags, intervals = [], {}
     promise_end = policy["promise_window_s"][1]
@@ -196,6 +223,10 @@ def ledger_flags(ledger, duration, policy):
     if ledger["answer_time_s"] is not None and duration - ledger["answer_time_s"] > policy["answer_to_end_review_s"]:
         flags.append("long_tail_after_answer")
         intervals["long_tail_after_answer"] = [[round(ledger["answer_time_s"], 3), round(duration, 3)]]
+    unpaid = unpaid_setups(ledger, duration)
+    if unpaid:
+        flags.append("unpaid_setup")
+        intervals["unpaid_setup"] = unpaid
     return flags, intervals, empty
 
 
@@ -334,7 +365,8 @@ def _timeline_png(out, duration, motion, fps, cuts, silences, ledger, intervals,
     d = ImageDraw.Draw(img)
     x = lambda t: L + (W - L - R) * max(0.0, min(duration, t)) / duration
     shade = {"payoff_gap_over_review": (255, 214, 153), "no_open_question_interval": (255, 179, 179),
-             "long_tail_after_answer": (220, 200, 255), "long_low_change_shot": (210, 225, 255)}
+             "long_tail_after_answer": (220, 200, 255), "long_low_change_shot": (210, 225, 255),
+             "unpaid_setup": (200, 235, 200)}
     for name, color in shade.items():
         for item in intervals.get(name, []):
             a, b = item["interval"] if isinstance(item, dict) else item
@@ -426,6 +458,7 @@ def measure(video, episode, policy, preview_dir=None, report_path=None):
             "main_answer_ratio": round(main_close_time(ledger) / duration, 3) if main_close_time(ledger) is not None else None,
             "answer_to_end_s": round(duration - ledger["answer_time_s"], 3) if ledger["answer_time_s"] is not None else None,
             "open_loop_ledger_recorded": ledger["ledger_recorded"],
+            "timed_setup_count": len(ledger["setups"]),
             "silences_s": silences,
         },
         "flags": flags,

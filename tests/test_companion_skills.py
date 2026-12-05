@@ -84,6 +84,19 @@ class CompanionSkillsContractTests(unittest.TestCase):
         self.assertIn("## Engineer the emotional payoff, aha frame and share triggers", viral)
         self.assertIn("Loop-friendly last frame", viral)
         self.assertIn("<= 3.5 s", viral)
+        # Story-mechanics coverage (format shell, trust cue, setups, share motive, viewer-path diagnosis)
+        for token in ("hook.format", "hook.trust_cue", "Viewer stake (why-ladder)", "Share motive & sharer line",
+                      "Never fabricate authority"):
+            self.assertIn(token, topic_md)
+        for token in ("### Familiar format shell, unpredictable variable", "### Honest trust cue",
+                      "### Pay off every setup; every shot adds information", "Share motive (social currency)"):
+            self.assertIn(token, viral)
+        self.assertIn("eyes-closed picture test", (ROOT / "references/voice-reference.md").read_text(encoding="utf-8"))
+        self.assertIn("five-stage viewer path", retro)
+        self.assertIn("sharer line", pub_md)
+        card = (ROOT / "skills/science-video-topic-selection/assets/topic-decision-template.md").read_text(encoding="utf-8")
+        for token in ("Format shell (`hook.format`)", "Trust cue (`hook.trust_cue`)", "Share motive", "why-ladder"):
+            self.assertIn(token, card)
 
     def test_sync_install_check_and_backup_in_temp_home(self):
         with tempfile.TemporaryDirectory() as tmp:

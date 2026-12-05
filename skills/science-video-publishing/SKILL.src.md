@@ -20,7 +20,8 @@ Own everything **after** a finished video exists: vertical-feed derivative packa
   1. **Experience-based extension question:** invite viewers to share a real observation or related everyday snag (`你平时有没有遇到过……？评论区聊聊你的观察`),
   2. **Same-collection next-episode teaser:** create anticipation tied to the video's standing collection (`下一条拆解……，想先看哪一个可以在评论区点题`), or
   3. **Bonus everyday takeaway / observation tip** (strictly in the pinned comment, never tacked onto the video tail).
-- **Search findability & creative tags:** Put the everyday object words people actually search early in the title and again in the description and tags (never stuff unrelated trending words). Record the episode's creative tags (`hook.pattern`, `narrative_frame`, dominant emotional payoff, timing tie-in, search words) in the release handoff so later retrospectives can compare patterns.
+  The pinned comment may also carry the episode's **sharer line** from the Topic Decision Card — the one sentence a viewer would send a friend with the link — so forwarding takes no effort; phrase it to name the surprise without spelling out the full mechanism, since comments are often opened mid-video.
+- **Search findability & creative tags:** Put the everyday object words people actually search early in the title and again in the description and tags (never stuff unrelated trending words). Record the episode's creative tags (`hook.pattern`, `hook.format.id`, `narrative_frame`, dominant emotional payoff, `share_motive`, trust-cue type, timing tie-in, search words) in the release handoff so later retrospectives can compare patterns.
 
 ## 2. Video format routing & vertical feed packaging
 
@@ -85,7 +86,7 @@ Once an authorized submit/schedule click is dispatched — or a ready composer i
 
 Read `archive_root` from `<CODEX_HOME>/skills/science-video-production/config/video-storage.local.json`:
 - **Pending publication:** G5-accepted finals stay in `<archive_root>/release-candidate/` (including `-feed916` and `-textless` variants with SHA-256). Scheduled or moderation-pending works stay in `release-candidate/`.
-- **After user confirms publication:** Move the confirmed published version/edition into `<archive_root>/archive/` (archive confirmed editions independently of pending ones; user confirmation suffices without a separate G7 request).
+- **Confirmed publication.** Move each confirmed published edition into `<archive_root>/archive/`. Creator confirmation suffices without a separate G7 request. If the creator has enabled `archive_on_verified_publication` in the publishing profile, a separate authorized check that confirms the edition is live also suffices. The submission stop in Section 3.6 still applies.
 - **Verify every move:** Never overwrite another work/version. Across volumes, copy to a temporary partial file in the destination directory, read back size and SHA-256, rename to the final filename, and delete the source only after confirming both destination integrity and unchanged source identity. If storage is unavailable or verification fails, keep the source and log a pending move.
 - To validate a moved final offline against an episode record, pass `--stored-video`:
 

@@ -97,6 +97,9 @@
           "time_s": null
         }
       ],
+      "setups": [
+        { "element": "", "shot_id": "", "shown_at_s": null, "paid_off_at_s": null, "payoff_scope_id": "" }
+      ],
       "hook": {
         "pattern": "",
         "host_relation": "",
@@ -112,6 +115,8 @@
         "phone_read": "",
         "source_shot_id": "",
         "return_in_body": "",
+        "format": { "id": "", "familiar_shell": "", "unpredictable_variable": "" },
+        "trust_cue": "",
         "candidates": [
           { "pattern": "", "first_frame": "", "first_line": "", "tension": "", "selected": false, "lost_because": "" }
         ]

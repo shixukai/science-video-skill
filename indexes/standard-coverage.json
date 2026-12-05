@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "b171b90fef6f2479e36ab0ac20abc40350379d577f0b13693ceacbcdb3c2af94",
+      "sha256": "4fa647a9cdc60d9d7373ff00ccf5e98bc064e56b440612a2974dc507602b94d6",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -32,6 +32,8 @@
         "why-openings-lose-viewers",
         "the-opening-beat-sheet",
         "anchor-a-part-inside-its-host",
+        "familiar-format-shell-unpredictable-variable",
+        "honest-trust-cue",
         "find-the-hook-in-this-films-material",
         "run-the-hook-lab-at-g1",
         "produce-and-test-the-hook-first",
@@ -40,6 +42,7 @@
         "keep-a-reason-to-stay",
         "keep-one-question-open-until-the-final-answer",
         "payoff-cadence-causal-pivots-and-re-hooks",
+        "pay-off-every-setup-every-shot-adds-information",
         "locate-retention-risks-on-the-actual-cut",
         "engineer-the-emotional-payoff-aha-frame-and-share-triggers",
         "end-fast-after-explaining-the-mechanism",
@@ -307,7 +310,7 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "d2f9576412b05722b8146752ec5f937acf202301daf1ba1d53e289d1bdf5eb9f",
+      "sha256": "5b844190278f825ed6fa55a21579ff5b30373833b4cc42f44a5616d96f4bec99",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-confirmation",

@@ -74,9 +74,34 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("topic_alignment.ending.answer_time_s", ledger["missing"])
         self.assertTrue(any(m.startswith("payoff_steps[0].time_s") for m in ledger["missing"]))
 
+    def test_setup_payoff_ledger_flags_unpaid_and_ignores_unfilled_rows(self):
+        data = episode(GOOD_STEPS)
+        data["topic_alignment"]["opening"]["setups"] = [
+            {"element": "", "shown_at_s": None, "paid_off_at_s": None},
+            {"element": "枪嘴旁的小圆孔", "shown_at_s": 2.0, "paid_off_at_s": 44.0},
+        ]
+        flags, _, _ = self.flags(data)
+        self.assertEqual(flags, [])
+        data["topic_alignment"]["opening"]["setups"] += [
+            {"element": "旁边的压力表", "shown_at_s": 9.0, "paid_off_at_s": None},
+            {"element": "第二个杯子", "shown_at_s": 20.0, "paid_off_at_s": 12.0},
+            {"element": "咔哒声", "shown_at_s": 30.0, "paid_off_at_s": 80.0},
+            {"element": "未计时的零件", "shown_at_s": None},
+        ]
+        flags, intervals, _ = self.flags(data)
+        self.assertIn("unpaid_setup", flags)
+        self.assertEqual([i["element"] for i in intervals["unpaid_setup"]], ["旁边的压力表", "第二个杯子", "咔哒声"])
+        ledger = rt.ledger_from_episode(data)
+        self.assertTrue(any(m.startswith("setups[5].shown_at_s") for m in ledger["missing"]))
+
     def test_template_carries_ledger_fields(self):
         template = json.loads((ROOT / "assets/episode-template.json").read_text(encoding="utf-8"))
         opening = template["topic_alignment"]["opening"]
+        for field in ("element", "shot_id", "shown_at_s", "paid_off_at_s", "payoff_scope_id"):
+            self.assertIn(field, opening["setups"][0])
+        for field in ("id", "familiar_shell", "unpredictable_variable"):
+            self.assertIn(field, opening["hook"]["format"])
+        self.assertIn("trust_cue", opening["hook"])
         for field in RETENTION["ledger_fields"]:
             self.assertIn(field, opening["payoff_steps"][0])
         self.assertIn("viewing_promise", opening)

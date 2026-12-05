@@ -35,6 +35,21 @@ PATTERNS = (
     "everyday_pain_point", "overlooked_detail",
 )
 HOST_RELATIONS = ("standalone", "part_of_host")
+FORMATS = (
+    "prediction_duel", "controlled_ab_test", "limit_challenge", "scale_zoom",
+    "object_life_journey", "what_if_boundary", "everyday_fix_quest", "common_claim_check",
+    "inside_reveal",
+)
+# Fabricated or unverifiable authority shortcuts are forbidden in the hook line and trust cue.
+FAKE_AUTHORITY_RE = re.compile(
+    r"(?:(?:专家|教授|工程师|博士|院士|科学家|老师傅|医生|权威人士)(?:都|们)?"
+    r"(?:说|表示|告诉(?:你|我们|大家)|提醒|透露|建议|认证|推荐)|"
+    r"(?:哈佛|斯坦福|麻省理工|牛津|剑桥|清华|北大|NASA)(?:的)?(?:专家|教授|研究员|科学家|学霸|学生|实验室)|"
+    r"据(?:专家|权威|内部人士)(?:称|说|表示|透露)|"
+    r"\b(?:experts?|scientists?|engineers?|doctors?)\s+(?:say|says|said|warn|reveal|recommend)\b|"
+    r"\b(?:harvard|stanford|mit|nasa|oxford)\s+(?:experts?|professors?|scientists?|researchers?)\b)",
+    re.IGNORECASE,
+)
 COLD_METHODS = ("normal_speed_continuous_av",)
 CLICKBAIT_HOOK_RE = re.compile(
     r"(?:竟能?[^，。！？\n]{1,12}[，,][^，。！？\n]{0,14}怎么(?:做到的|回事)|"
@@ -124,6 +139,22 @@ def check_hook_plan(opening, policy):
              "avoid throat-clearing, empty suspense, or premature answer spoilers in hook.first_line; open on the concrete physical contradiction")
         need(not NO_POWER_SENSOR_CLICHE_RE.search(line),
              "banned cliché ('既没插电也没装传感器/电机/芯片') is forbidden in hook.first_line; state the real physical contradiction directly")
+        need(not FAKE_AUTHORITY_RE.search(line),
+             "fabricated or unverifiable authority ('专家说'/'工程师告诉你'/'哈佛教授') is forbidden in hook.first_line; "
+             "earn trust through a real setting, readable instrument or genuine hardware in hook.trust_cue")
+    fmt = hook.get("format")
+    if isinstance(fmt, dict) and any(concrete(fmt.get(k)) for k in ("id", "familiar_shell", "unpredictable_variable")):
+        need(fmt.get("id") in FORMATS, "hook.format.id must be one of " + "/".join(FORMATS))
+        need(concrete(fmt.get("familiar_shell")),
+             "hook.format.familiar_shell must state what viewers already expect from this format")
+        need(concrete(fmt.get("unpredictable_variable")),
+             "hook.format.unpredictable_variable must state what viewers cannot predict inside the familiar shell")
+    elif fmt is not None and not isinstance(fmt, dict):
+        need(False, "hook.format must be an object with id/familiar_shell/unpredictable_variable")
+    cue = hook.get("trust_cue")
+    if concrete(cue):
+        need(not FAKE_AUTHORITY_RE.search(cue),
+             "hook.trust_cue must be an honest visible cue (real setting, instrument or hardware), never a fabricated authority claim")
     promise_line = obj(opening.get("viewing_promise")).get("line")
     if concrete(promise_line):
         need(not OPENING_FILLER_RE.search(promise_line),

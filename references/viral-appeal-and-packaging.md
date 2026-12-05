@@ -39,7 +39,7 @@ The anti-preamble rule rejects delaying background, **not necessary subject nami
 
 | Time | Picture | Sound | Caption |
 | --- | --- | --- | --- |
-| Frame 0 | Subject already in motion, phone-readable (for `part_of_host`, recognizable host/bay acting); no fade/logo/black | Event sound or narration onset, zero fade-in | First caption on screen |
+| Frame 0 | Subject already in motion, phone-readable (for `part_of_host`, recognizable host/bay acting); honest trust cue visible (real setting, instrument, or hardware); no fade/logo/black | Event sound or narration onset, zero fade-in | First caption on screen |
 | `<= 0.35 s` | Continuous action | First syllable started | Synced |
 | `2.0–3.5 s` | Clear visible change/contrast | Natural **payload clause** finished (`<= 20` spoken units, `<= 3.5 s`, warm everyday grammar, zero AI compression) | Matches payload |
 | `3.5–8 s` | Stay with subject / finish host-to-part bridge by 5 s | Concrete [viewing promise](#lock-a-concrete-viewing-promise-by-about-8-seconds) | Matches promise |
@@ -48,7 +48,18 @@ The anti-preamble rule rejects delaying background, **not necessary subject nami
 
 For an internal component inside a larger host (`host_relation=part_of_host`, recording `host_system` and `whole_to_part_bridge`), open on the recognizable complete host or working cabin/bay in real action and bridge in one unbroken 0–5 s push-in or simultaneous cutaway into the real mounting site — never a distant empty shell or floating studio box.
 
-At **2 s**, check what the film is about, **what visible clue makes it worth watching**, and what question stays open ([orientation](viewer-retention-design.md#orient-the-viewer-before-introducing-a-detail)). The full sentence need not end at 2 s; the natural payload deadline is **3.5 s** (`<= 20` spoken units) at unhurried series pace — never speed up speech.
+At **2 s**, check what the film is about, **what visible clue makes it worth watching**, **why the picture deserves trust**, and what question stays open ([orientation](viewer-retention-design.md#orient-the-viewer-before-introducing-a-detail)). The full sentence need not end at 2 s; the natural payload deadline is **3.5 s** (`<= 20` spoken units) at unhurried series pace — never speed up speech.
+
+### Familiar format shell, unpredictable variable
+
+A scrolling brain stops faster for a shape it already recognizes (mere-exposure effect) and keeps attending only while the next beat cannot be predicted (predictive processing). Record `hook.format` = `{id, familiar_shell, unpredictable_variable}` using one shell from the Topic Decision Card: `prediction_duel`, `controlled_ab_test`, `limit_challenge`, `scale_zoom`, `object_life_journey`, `what_if_boundary`, `everyday_fix_quest`, `common_claim_check` (a genuinely circulating, sourced claim tested on screen — never a strawman), or `inside_reveal`.
+- **Familiar shell:** the viewer must recognize the game within ~1 s (two cups side by side = a duel; a load creeping up = a limit test). An invented, unfamiliar structure confuses instead of intriguing.
+- **Unpredictable variable:** name what the viewer cannot guess (which side wins, at what load it fails, which hidden part decides). If a cold reviewer can predict the next beat, compress or cut it; restore attention with a visible result that breaks the prediction.
+- Borrow the shell, never another creator's content, footage, or script. Reusing one shell across a standing collection is encouraged: series familiarity compounds.
+
+### Honest trust cue
+
+The opening frame also answers "why should I believe this?" through a shortcut viewers accept instantly. A faceless AI-produced channel earns it honestly: a real professional setting (production line, repair bay, test bench, kitchen in use), a real instrument whose reading is legible at phone scale, or genuine industrial hardware. Record it in `hook.trust_cue`. **Never fabricate authority**: no invented experts, credentials, institutions or lab branding, and no `专家说`/`工程师告诉你`/`哈佛教授` lines (`opening_hook.py` rejects these in `hook.first_line` and `hook.trust_cue`); platform AI disclosure stays on.
 
 ### Find the hook in this film's material
 
@@ -69,7 +80,7 @@ List the film's 3–5 strongest visual moments (climax reveal, cutaway, breakage
 ### Run the hook lab at G1
 
 1. Record >= `min_candidates` genuinely distinct candidates across >= 2 patterns in `topic_alignment.opening.hook.candidates` (comparing different visual events, not reworded lines on one image) with concrete `lost_because`.
-2. Fill the winning hook's `pattern`, `host_relation` (+ `host_system`/`whole_to_part_bridge`), `first_frame`, `frame0_motion`, `first_sound`, `first_line`, `payload_clause`, `tension`, `muted_read`, `phone_read`, `source_shot_id`, and `return_in_body`.
+2. Fill the winning hook's `pattern`, `host_relation` (+ `host_system`/`whole_to_part_bridge`), `first_frame`, `frame0_motion`, `first_sound`, `first_line`, `payload_clause`, `tension`, `muted_read`, `phone_read`, `source_shot_id`, `return_in_body`, `format` (`id`, `familiar_shell`, `unpredictable_variable`), and `trust_cue`.
 3. Time `first_line` aloud at warm conversational pace (`<= 20` spoken units / `~3.5 s`, no harsh/blunt phrasing or telegraphese); revise text rather than warping TTS rate.
 
 ### Produce and test the hook first
@@ -109,9 +120,16 @@ Track `opens_question`, `closes_question`, and `time_s` inside `payoff_steps[]`:
   - *EN example:* “That seals the hole — but it immediately creates a new problem: what stops the valve from tripping before the tank is actually full?”
 - Trim dead air without losing warm conversational connectors, introduce **visible physical behavior before technical terms**, let **visuals replace prose** wherever animation or experiment can carry the explanation directly, and plan at least one crisp shareable visual moment or felt-scale comparison where supported.
 
+### Pay off every setup; every shot adds information
+
+When a film prominently shows something, viewers assume it matters (Chekhov's gun); when every shown detail pays off, they trust the film and lean in.
+- **Setup–payoff ledger (`topic_alignment.opening.setups[]`):** record each deliberately featured element — the hook's overlooked detail, a sound, a part, a gauge, a second sample in a comparison — with `element`, `shot_id`, `shown_at_s`, `paid_off_at_s`, and `payoff_scope_id`. Anything prominently shown that never pays off gets cut or demoted to background; any payoff that arrives without a setup gets an earlier visible plant. `retention_timeline.py` flags `unpaid_setup` for timed setups without a valid payoff time.
+- **New information per shot:** a shot that only re-shows an already understood state is dead space; cut or merge it. Deliberate exceptions are the held aha frame (`>= 1.5 s`), breathing-point foley pauses, and the loop-friendly last frame.
+- **Story before polish:** a beautifully rendered film with a weak shape still loses the feed. Prove format, hook, open loop and payoffs on the beat-board and 0–5 s sample before investing in final-quality renders.
+
 ### Locate retention risks on the actual cut
 
-Run `python -X utf8 scripts/retention_timeline.py measure <export.mp4> --episode <episode.json> --report <new.json>` on G2/G5 cuts to pinpoint payoff gaps, closed-loop stretches, early answers, long post-answer tails (`> 3.5 s`), mid-video black/blank clip-through frames, low shot-cut density (`< 1.2 cuts/10 s` on `>= 25 s` films), or static/silent holes (locator only, never a gate).
+Run `python -X utf8 scripts/retention_timeline.py measure <export.mp4> --episode <episode.json> --report <new.json>` on G2/G5 cuts to pinpoint payoff gaps, closed-loop stretches, early answers, long post-answer tails (`> 3.5 s`), mid-video black/blank clip-through frames, low shot-cut density (`< 1.2 cuts/10 s` on `>= 25 s` films), unpaid setups (`unpaid_setup` from `setups[]`), or static/silent holes (locator only, never a gate).
 
 ## Engineer the emotional payoff, aha frame and share triggers
 
@@ -119,6 +137,7 @@ Retention keeps people watching; an emotional payoff and a usable insight make t
 - **One dominant emotional payoff:** choose from the topic's honest material: `awe` (scale or limit reveal via a felt comparison or slow pull-back), `surprise` (expectation reversal confirmed by a visible test), `satisfaction` (a precise mechanism clicking into place with clean foley), or `relief_or_usefulness` (a daily snag finally makes sense). Shape the arc as curiosity → rising tension (false summit) → release at the aha frame. Do not average four emotions into flat neutrality, and never manufacture fear or danger.
 - **Aha frame (~60–85% of runtime):** one screenshot-worthy image where the hidden mechanism becomes readable at a single glance (cutaway, split-screen, force or flow path, scale overlay). Hold it long enough to read at phone scale (`>= 1.5 s`), give it the strongest foley beat and the shortest spoken line, and never bury it under narration. This is the moment viewers rewatch, screenshot, and screen-record.
 - **Retell test (share trigger):** after the aha frame, a cold viewer should be able to pass the insight on in one plain sentence (`原来加油枪是靠一股被油面封住的小气流自己跳停的`). If the retell needs jargon or three clauses, simplify the causal chain. The final reframing line should be the quotable version of that retell.
+- **Share motive (social currency):** people forward what makes *them* look good, not merely what they liked. Carry the Topic Decision Card's `share_motive` (`in_the_know`, `helpful_tip`, `thats_us`, `wow_together`) and its sharer line, and ask: what does the person who forwards this get to say about themselves? High-energy payoffs (`awe`, `surprise`, honest light humor in pain-point formats) travel furthest; `relief_or_usefulness` mostly earns saves. Shape the aha frame and closing line so the sharer's sentence is easy to say.
 - **Save trigger:** if the mechanism implies a genuinely useful everyday judgment (choosing, using, or staying safe), put it as a one-line tip in the pinned comment or post copy. People save practical content; keep it off the video tail.
 - **Sensory signature:** let the object's own characteristic sound (click, crack, sizzle, hiss) carry Frame 0 and return at the aha frame, so the sound becomes the episode's memory anchor.
 - **Loop-friendly last frame:** within the `<= 3.5 s` tail, end on a shot that echoes Frame 0's subject and composition in its now-understood state (the same nozzle clicking off, the same ice cube bobbing). Autoplay replays then feel continuous, and the opening reads differently the second time. Never clip the final answer or fake a seamless loop that hides the resolution.
@@ -143,7 +162,7 @@ For the Douyin composer group (Douyin and native cross-posts), compose a `1080×
 
 ## Scroll-viewer appeal check
 
-On G2 rough cuts and G5 finals, an independent reviewer watches from frame 0 with no context and records in `qa.expression_plan` / `qa.expression_review`: (1) frame 0–1 s stop power (zero opening definitions/formulas or clickbait percentages), (2) 2 s named object + intuition-vs-evidence / everyday-friction / overlooked-detail tension (muted & voiced) with visual-verbal counterpoint (picture replaces prose; no pixel-narrating voiceover), (3) ~8 s concrete **non-spoiling** viewing promise flowing straight into a story/problem-solving or active test beat with zero 5–15 s structure-dump dip, (4) exact swipe-risk timestamps & causes (lecture-like info walls `> 20–30 s` without a visual/experiment/question breathing point, talk-over stretches where words explain what the picture fails to show, flat "and then" transitions, working-memory overload, anti-spoiler caption leaks, or monotone stretches), and (5) zero premature ending signals + crisp reframing closing line (`<= 3.5 s` tail) + promise honesty (with extension question / next-episode teaser routed to pinned comment / post copy), and (6) [emotional payoff](#engineer-the-emotional-payoff-aha-frame-and-share-triggers): which single emotion actually landed, whether the aha frame was readable at phone scale and held long enough, the reviewer's own one-sentence retell, and whether the last frame echoes Frame 0.
+On G2 rough cuts and G5 finals, an independent reviewer watches from frame 0 with no context and records in `qa.expression_plan` / `qa.expression_review`: (1) frame 0–1 s stop power (zero opening definitions/formulas or clickbait percentages), (2) 2 s named object + intuition-vs-evidence / everyday-friction / overlooked-detail tension (muted & voiced) with visual-verbal counterpoint (picture replaces prose; no pixel-narrating voiceover), (3) ~8 s concrete **non-spoiling** viewing promise flowing straight into a story/problem-solving or active test beat with zero 5–15 s structure-dump dip, (4) exact swipe-risk timestamps & causes (lecture-like info walls `> 20–30 s` without a visual/experiment/question breathing point, talk-over stretches where words explain what the picture fails to show, flat "and then" transitions, working-memory overload, anti-spoiler caption leaks, or monotone stretches), and (5) zero premature ending signals + crisp reframing closing line (`<= 3.5 s` tail) + promise honesty (with extension question / next-episode teaser routed to pinned comment / post copy), and (6) [emotional payoff](#engineer-the-emotional-payoff-aha-frame-and-share-triggers): which single emotion actually landed, whether the aha frame was readable at phone scale and held long enough, the reviewer's own one-sentence retell, and whether the last frame echoes Frame 0, and (7) story mechanics: whether the format shell was recognized within ~1 s and its outcome stayed unpredictable, whether the trust cue read without words, which prominently shown setups never paid off, which shots added no new information, and whether the reviewer would forward it (and with what sentence).
 
 ## Learn from what actually performs
 

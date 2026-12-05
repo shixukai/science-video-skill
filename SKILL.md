@@ -7,13 +7,14 @@ description: Plan, produce, review or repair science videos, covers and 3D asset
 
 **We make visual science videos — NOT illustrated audiobooks.** Start from a concrete physical question and prove its answer through **continuous, real-world visible causality** that a muted viewer can follow at `1.0×` speed.
 
-## Five Non-Negotiable Visual-First Laws (Read Before Anything Else)
+## Six Non-Negotiable Laws: Visual-First + Story-First (Read Before Anything Else)
 
 1. **Silent Visual Causality First (`先用画面讲懂原理，绝不做配图小说`):** Design the 4–6 continuous visual cause-and-effect beats BEFORE locking narration. If muting the audio makes the mechanism unreadable, fix the visuals — never write prose to explain what the picture fails to show.
 2. **Real-World Scene Persistence (`真实场景全程在场，严禁灰墙/黑棚虚空`):** Every episode lives inside a complete, bright, believable real-world environment and true physical host (real vehicle, room, workshop, or machine). **NEVER hide the real environment (`env.hide_render = True`) and substitute a flat gray/black backdrop (`Stage_MacroBackdrop`) during body cutaways.** Keep the cutaway **in-situ** with the real host and space softly visible in depth of field.
 3. **True High-Poly Industrial Silhouettes (`真高面工业风，严禁方块积木冒充`):** On 3D routes, check local/open-licensed high-poly CAD/glTF host models (`CarConcept.glb`, Poly Haven CC0, real teardown references) FIRST. **NEVER fake curved, cast, or sculpted industrial hardware with rectangular boxes or plain cylinders** (e.g., a disc brake caliper is a ~65° curved cast body hugging the rotor, never a red brick). Pass `scripts/colab_cli.py audit-blend --strict` across **Frame 0 + body frames** before Colab GPU rendering.
 4. **Causal Context-Preserving Framing (`因果同框，严禁盲人摸象局部切片`):** Keep **driver/actuator + active mechanism + physical result + recognizable host anchor** readable together in frame (`28–60 mm` storytelling lenses or in-situ translucent/cutaway shells). **NEVER crop into a blind `85–105 mm` 2 cm corner sliver** where the viewer loses where the part sits or what is driving it.
 5. **Zero Legacy Template Reuse (`严禁复刻旧视频烂模板`):** Never copy old episode scene builders, dark-void `camera_strength <= 0.4` lighting presets, flat backdrop cardboard cards, or primitive `create_box` hero builders from earlier batches.
+6. **Story Mechanics Before Polish (`先过故事关，再拼画面精度`):** A gorgeous render with a weak shape still loses the feed. Prove the story mechanics on the beat-board and the 0–5 s hook sample BEFORE final-quality renders: a familiar format shell with an unpredictable variable (`hook.format`), an honest wordless trust cue (`hook.trust_cue`, never fabricated authority), one question held open to the end, every prominently shown setup paid off (`setups[]`), narration that passes the eyes-closed picture test, and a share motive with a sayable sharer line ([story mechanics](references/viral-appeal-and-packaging.md#familiar-format-shell-unpredictable-variable)).
 
 ## Three-skill workflow suite
 

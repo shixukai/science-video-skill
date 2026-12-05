@@ -68,6 +68,10 @@
       }
     ]
   },
+  "archive_on_verified_publication": {
+    "enabled": true,
+    "scope": "Each confirmed published science-video edition. Creator confirmation or an independently authorized check showing it is live is sufficient. Update the NAS topic index after a verified archive copy."
+  },
   "platform_sync": {
     "primary": "douyin",
     "enabled": true,
