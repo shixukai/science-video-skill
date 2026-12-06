@@ -700,15 +700,16 @@ def cmd_index_add(args: argparse.Namespace) -> int:
 def cmd_check_duplicate(args: argparse.Namespace) -> int:
     try:
         root = resolve_archive_root(args.archive_root, args.config)
+        if not root.is_dir():
+            raise ValueError(f"Archive root is missing, not a directory, or inaccessible: {root}")
+        index_path = root / TOPIC_INDEX_FILENAME
+        rows = read_topic_index(index_path)
+        covered = indexed_slug_set(rows)
+        local_dir = Path(args.local_episodes) if args.local_episodes else None
+        scanned = scan_storage_folders(root, local_episodes=local_dir)
     except (OSError, ValueError) as exc:
         print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
         return 2
-
-    index_path = root / TOPIC_INDEX_FILENAME
-    rows = read_topic_index(index_path)
-    covered = indexed_slug_set(rows)
-    local_dir = Path(args.local_episodes) if args.local_episodes else None
-    scanned = scan_storage_folders(root, local_episodes=local_dir)
     unindexed = [e for e in scanned if normalize_text(e["slug"]) not in covered]
 
     if args.list_all:

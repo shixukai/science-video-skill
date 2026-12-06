@@ -23,6 +23,30 @@ def _run_cli(argv):
 
 
 class TopicIndexTests(unittest.TestCase):
+    def test_duplicate_check_rejects_missing_or_non_directory_archive_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            missing = base / "missing"
+            regular_file = base / "not-an-archive"
+            regular_file.write_text("not a directory", encoding="utf-8")
+            empty = base / "empty"
+            empty.mkdir()
+
+            for root in (missing, regular_file):
+                for flags in (["--topic", "合成核对题"], ["--list"]):
+                    with self.subTest(root=root.name, flags=flags):
+                        rc, result = _run_cli(["check-duplicate", "--archive-root", str(root), *flags])
+                        self.assertEqual((rc, result["status"]), (2, "error"))
+                        self.assertIn(str(root), result["message"])
+            self.assertFalse(missing.exists())
+            self.assertEqual(regular_file.read_text(encoding="utf-8"), "not a directory")
+
+            rc, result = _run_cli([
+                "check-duplicate", "--archive-root", str(empty), "--topic", "合成核对题",
+            ])
+            self.assertEqual((rc, result["status"]), (0, "clear"))
+            self.assertEqual(list(empty.iterdir()), [])
+
     def test_init_index_imports_unindexed_and_skips_aliases(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
