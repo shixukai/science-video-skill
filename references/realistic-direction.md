@@ -43,7 +43,7 @@ Frame-step the key physical event at G3 and repair failures at the source (capti
 - **Liquids:** crisp sheets/droplets, volume conserved, flat settling, matching viscosity (reject syrupy water or refilling glasses).
 - **Steam/smoke/flames:** steam forms above hot water and vanishes into dry air; smoke persists; flames flicker at size-appropriate rates.
 - **Light:** consistent shadow direction, parallax reflections, real glass refraction/caustics.
-- **Rigid mechanics:** external gears counter-rotate, meshing teeth/contacts match (use controlled 3D for precision gearing).
+- **Rigid mechanics & exploded assemblies:** external gears counter-rotate, meshing teeth/contacts match, and internal parts never materialize out of thin air — **never** rely on AI video generation for precision exploded disassembly or complex multi-gear meshing (route those strictly to controlled 3D).
 - **Heat/phase & bodies:** boiling nucleates on hot surfaces; ice melts from surfaces; accurate finger/limb counts and joints.
 
 ### Keep numbers, instruments and readable surfaces honest
@@ -115,7 +115,8 @@ Fix **job/register/time_scale**, **subject (size/material)**, **single start→e
 ### Word prompts physically
 
 - Replace AI-look buzzwords (`cinematic`, `8K`, `hyperrealistic`, `dramatic lighting`) with concrete light sources, lens equivalent, materials, and physics.
-- Reuse one **verbatim scene preamble** per scene (fixed key light direction and color temperature); assign **one primary action per clip** with an explicit start state, timed turn, settled end state, and named camera support/trajectory (`smooth 30 cm slider push-in ending close on the latch`, `macro-rail track following the rising bubble`, or `locked-off on a tripod` for controlled A/B proof). Do not stack dampening modifiers (`very slow, calm, subtle, gentle, steady locked`) that flatten video-model output into near-static frames.
+- Reuse one **verbatim scene preamble** per scene (fixed key light direction and color temperature); assign **one primary action and at most ONE dominant camera move per clip** with an explicit start state, timed turn, settled end state, and named camera support/trajectory (`smooth 30 cm slider push-in ending close on the latch`, `macro-rail track following the rising bubble`, or `locked-off on a tripod` for controlled A/B proof). Do not stack dampening modifiers (`very slow, calm, subtle, gentle, steady locked`) that flatten video-model output into near-static frames.
+- **Physics-decoupling & framing preconditions:** Keep vessels/containers grounded while simulating liquid splashes, pours, or boiling; lock the camera on time-lapse shots (`time_lapse_xN`) and omit close-up moving crowds; cap blind horizontal sweeps at `<= 90°` and arcs at `<= 30°–45°`; stage hands already near the contact point with simple single-axis gestures (avoid tight close-up multi-finger manipulation); pinpoint the exact physical contact moment for fast-to-slow speed ramps (`slowed_xN`); and ensure every locked-off shot contains unmistakable internal subject motion rather than a motionless still.
 - State exclusions positively in main prompts (“clear air above the pan”) since negative words often summon unwanted objects.
 
 ### Generate and select in the right order
@@ -161,7 +162,7 @@ Match timeline fps to native source cadence (e.g., `24 fps` CFR on pure Google F
 
 ### Move the camera as a real crew could
 
-Reserve **locked-off tripod** framing strictly for controlled side-by-side A/B evidence or precision measurement comparisons (never lock an entire film passively). For causal discovery beats, choose ONE motivated, crew-plausible move with an explicit start framing, eased trajectory, and settled end framing: **slider/dolly push-in** synced to a trigger reveal, **macro-rail track** following fluid or actuator travel, **controlled `15°–30°` dolly arc** revealing depth parallax, **rack focus** shifting sharply from external driver to internal mechanism, or **restrained handheld** strictly for human presence — zero aimless floating AI orbits.
+Reserve **locked-off tripod** framing strictly for controlled side-by-side A/B evidence, time-lapse observation, or precision measurement comparisons (never lock an entire film passively, and ensure visible internal motion inside every locked frame). For causal discovery beats, choose ONE motivated, crew-plausible move with an explicit start framing, eased trajectory, and settled end framing: **slider/dolly push-in** synced to a trigger reveal (including clean pass-throughs across a wide well-lit doorway/housing aperture or low macro-rail pass-throughs along real component depth), **macro-rail track** following fluid or actuator travel, **controlled `15°–30°` dolly arc** revealing depth parallax, **rack focus** shifting sharply from external driver to internal mechanism, **clear-interface plunge** across a reflective water/glass surface into submerged action, or **restrained handheld** strictly for human presence — zero aimless floating AI orbits, stacked competing moves, or `> 90°` blind sweeps.
 
 ### Diagnose the AI-look signature
 

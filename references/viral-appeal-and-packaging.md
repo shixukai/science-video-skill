@@ -46,7 +46,11 @@ The anti-preamble rule rejects delaying background, **not necessary subject nami
 
 ### Anchor a part inside its host
 
-For an internal component inside a larger host (`host_relation=part_of_host`, recording `host_system` and `whole_to_part_bridge`), open on the recognizable complete host or working cabin/bay in real action and bridge in one unbroken 0–5 s push-in or simultaneous cutaway into the real mounting site — never a distant empty shell or floating studio box.
+For an internal component inside a larger host (`host_relation=part_of_host`, recording `host_system` and `whole_to_part_bridge`), open on the recognizable complete host or working cabin/bay in real action and bridge in one unbroken 0–5 s push-in or simultaneous cutaway into the real mounting site — never a distant empty shell or floating studio box. Four reliable, environment-preserving `whole_to_part_bridge` camera patterns:
+- **Aperture / housing pass-through:** Glide from the bright real-world host cleanly through a wide, well-lit doorway, window, or open service aperture straight into the working interior (keep the opening wide and lit on Frame 0 so video models never stall at the threshold).
+- **Clear-interface liquid/glass entry:** Pass across a visibly reflective water or glass boundary into submerged convection, cavitation, or fluid flow (Frame 0 must establish clean surface reflection for continuity).
+- **Low-angle component-corridor rail glide:** Track low along real foreground components on a workbench, chassis, or engine bay straight to the governing latch, valve, or sensor while preserving spatial depth.
+- **Detail-to-host pull-back (`result_first` / `overlooked_detail`):** Start on the active physical anomaly or governing detail already moving at Frame 0, then pull smoothly back within `0–5 s` (keeping outer borders uncluttered) to reveal the full everyday machine hosting it.
 
 At **2 s**, check what the film is about, **what visible clue makes it worth watching**, **why the picture deserves trust**, and what question stays open ([orientation](viewer-retention-design.md#orient-the-viewer-before-introducing-a-detail)). The full sentence need not end at 2 s; the natural payload deadline is **3.5 s** (`<= 20` spoken units) at unhurried series pace — never speed up speech.
 

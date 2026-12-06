@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "4fa647a9cdc60d9d7373ff00ccf5e98bc064e56b440612a2974dc507602b94d6",
+      "sha256": "ce869b21e86379f5cf52695bcf8cbbef03023d9e7502db53a5ca6532b19f2aaa",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -92,7 +92,7 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "312f234a09f9ad852066f0d113d075d61efd3bf48e4d563585ac5bcadf53ed23",
+      "sha256": "ded649d09c9e6ba6dc2b6c4c33fc15e7e0560e9e3c32a9ae6c8d7efd7d8311e4",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
@@ -409,7 +409,7 @@
     {
       "owner_id": "realism",
       "file": "references/realistic-direction.md",
-      "sha256": "657465fd4808834934421ba7076c70367db18acd66399d050934e8226a86d3cb",
+      "sha256": "69e8dc0de4b289168011baa80fabb504a07d09d4e72a08abb30bf0ad875503e2",
       "anchors": [
         "realistic-direction-honest-clear-told-heard-paced-and-finished",
         "use-this-page-by-stage",
@@ -459,7 +459,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "4f4318a2545c1a3bdb924434da1d5912b1e64b660595f717d854cb3db7eedd6f",
+      "sha256": "4180d4e3beafda8d9b14d34f6118d4fa990f7f7796bee9b9e3356919b72f4c8b",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft-v20",
         "five-iron-laws-of-controlled-3d-zero-exceptions",
@@ -502,7 +502,7 @@
     {
       "owner_id": "tools",
       "file": "references/tool-routing.md",
-      "sha256": "743e47f5bac32ac8a57d42bc01a50c1ab40ebb6dfef9fb8b9b59243ba8b36128",
+      "sha256": "0481daa1702295a821d417cc33d7f7b6211ad5753977bc7c038a8b6c07a83005",
       "anchors": [
         "invoke-tools-by-production-scenario",
         "lock-the-primary-tool-by-final-film-style",
