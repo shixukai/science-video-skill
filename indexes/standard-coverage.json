@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "ce869b21e86379f5cf52695bcf8cbbef03023d9e7502db53a5ca6532b19f2aaa",
+      "sha256": "c98fe36274fa1f03c2fc2f8e7e73e8f352a830bc233c0403059d16c806852d1f",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -92,7 +92,7 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "ded649d09c9e6ba6dc2b6c4c33fc15e7e0560e9e3c32a9ae6c8d7efd7d8311e4",
+      "sha256": "8159603ee2eb321fcd8daecdb980834a7c30f729a5398b1ec16916d223ad9432",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
