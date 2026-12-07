@@ -39,18 +39,18 @@ The anti-preamble rule rejects delaying background, **not necessary subject nami
 
 | Time | Picture | Sound | Caption |
 | --- | --- | --- | --- |
-| Frame 0 | Subject already in motion, phone-readable (for `part_of_host`, recognizable host/bay acting); honest trust cue visible (real setting, instrument, or hardware); no fade/logo/black | Event sound or narration onset, zero fade-in | First caption on screen |
+| Frame 0 | Subject already in motion, phone-readable (for `part_of_host`, the active part or effect is visibly tied to a recognizable host, cabin/bay, or mounting context); honest trust cue visible (real setting, instrument, or hardware); no fade/logo/black | Event sound or narration onset, zero fade-in | First caption on screen |
 | `<= 0.35 s` | Continuous action | First syllable started | Synced |
 | `2.0–3.5 s` | Clear visible change/contrast | Natural **payload clause** finished (`<= 20` spoken units, `<= 3.5 s`, warm everyday grammar, zero AI compression) | Matches payload |
-| `3.5–8 s` | Stay with subject / finish host-to-part bridge by 5 s | Concrete [viewing promise](#lock-a-concrete-viewing-promise-by-about-8-seconds) | Matches promise |
+| `3.5–8 s` | Stay with subject / finish the host/part bridge by 5 s | Concrete [viewing promise](#lock-a-concrete-viewing-promise-by-about-8-seconds) | Matches promise |
 
 ### Anchor a part inside its host
 
-For an internal component inside a larger host (`host_relation=part_of_host`, recording `host_system` and `whole_to_part_bridge`), open on the recognizable complete host or working cabin/bay in real action and bridge in one unbroken 0–5 s push-in or simultaneous cutaway into the real mounting site — never a distant empty shell or floating studio box. Four reliable, environment-preserving `whole_to_part_bridge` camera patterns:
+For an internal component inside a larger host (`host_relation=part_of_host`, recording `host_system` and `whole_to_part_bridge`), show real action with recognizable host or mounting context from Frame 0. The cold two-second check must still identify what is acting and why it matters. For host-first shots, bridge into the mounting site within 0–5 s in one continuous move or a simultaneous cutaway; a detail-first pull-back may reveal the complete host by 5 s, but never start on an isolated part. Four environment-preserving `whole_to_part_bridge` camera patterns:
 - **Aperture / housing pass-through:** Glide from the bright real-world host cleanly through a wide, well-lit doorway, window, or open service aperture straight into the working interior (keep the opening wide and lit on Frame 0 so video models never stall at the threshold).
 - **Clear-interface liquid/glass entry:** Pass across a visibly reflective water or glass boundary into submerged convection, cavitation, or fluid flow (Frame 0 must establish clean surface reflection for continuity).
 - **Low-angle component-corridor rail glide:** Track low along real foreground components on a workbench, chassis, or engine bay straight to the governing latch, valve, or sensor while preserving spatial depth.
-- **Detail-to-host pull-back (`result_first` / `overlooked_detail`):** Start on the active physical anomaly or governing detail already moving at Frame 0, then pull smoothly back within `0–5 s` (keeping outer borders uncluttered) to reveal the full everyday machine hosting it.
+- **Detail-to-host pull-back (`result_first` / `overlooked_detail`):** Start with the anomaly or governing part already moving in a recognizable mounting area at Frame 0. Pull back to reveal the complete everyday host by 5 s; the pull-back must not be the first clue to what the part is attached to.
 
 At **2 s**, check what the film is about, **what visible clue makes it worth watching**, **why the picture deserves trust**, and what question stays open ([orientation](viewer-retention-design.md#orient-the-viewer-before-introducing-a-detail)). The full sentence need not end at 2 s; the natural payload deadline is **3.5 s** (`<= 20` spoken units) at unhurried series pace — never speed up speech.
 
