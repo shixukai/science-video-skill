@@ -40,9 +40,9 @@
         "margin_y": 68,
         "tier_gap_px": 24,
         "line_gap_px": 16,
-        "palette": "daylight_terracotta",
-        "main_color_hex": "#994B37",
-        "subtitle_color_hex": "#193E4B",
+        "palette": "dark_terracotta",
+        "main_color_hex": "#E39B78",
+        "subtitle_color_hex": "#EAE4D8",
         "main_lines": 1,
         "subtitle_lines": 2,
         "stroke_shadow_or_backing": false
@@ -51,6 +51,7 @@
       "title": "",
       "question": "",
       "prohibited_elements": null,
+      "depicted_state": "question_state",
       "mobile_preview": {
         "file": "",
         "sha256": "",
@@ -120,9 +121,9 @@
         "margin_y": 62,
         "tier_gap_px": 22,
         "line_gap_px": 14,
-        "palette": "daylight_terracotta",
-        "main_color_hex": "#994B37",
-        "subtitle_color_hex": "#193E4B",
+        "palette": "dark_terracotta",
+        "main_color_hex": "#E39B78",
+        "subtitle_color_hex": "#EAE4D8",
         "main_lines": 1,
         "subtitle_lines": 2,
         "stroke_shadow_or_backing": false
@@ -131,6 +132,7 @@
       "title": "",
       "question": "",
       "prohibited_elements": null,
+      "depicted_state": "question_state",
       "mobile_preview": {
         "file": "",
         "sha256": "",

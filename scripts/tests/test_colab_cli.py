@@ -631,7 +631,7 @@ class ColabCliTests(unittest.TestCase):
         )
         self.assertIn("extreme_blind_macro_lens", warning_codes)
 
-        # Clean real-world persistent scene with 45 mm lens passes strictly
+        # Clean real-world or dark-studio cutaway scene with 45 mm lens passes strictly
         clean = dict(
             stats,
             fake_backdrop_objects=[],
@@ -650,6 +650,18 @@ class ColabCliTests(unittest.TestCase):
         res_clean = colab_cli.evaluate_industrial_audit(clean)
         self.assertTrue(res_clean["passed"])
         self.assertTrue(res_clean["strict_passed"])
+
+        # Solid plastic wave/airflow noodles and primitive mannequin egg-heads are blocked
+        bad_toys = dict(
+            clean,
+            solid_field_noodle_objects=[{"name": "SoundWave_Noodle_01", "frame": 0, "triangle_count": 4096}],
+            toy_mannequin_objects=[{"name": "Mannequin_EggHead", "frame": 0, "triangle_count": 1024}],
+        )
+        res_toys = colab_cli.evaluate_industrial_audit(bad_toys)
+        self.assertFalse(res_toys["passed"])
+        self.assertFalse(res_toys["strict_passed"])
+        toy_codes = {item["code"] for item in res_toys["blocking_issues"]}
+        self.assertEqual(toy_codes, {"solid_field_noodle_detected", "toy_mannequin_standin_detected"})
 
     def test_industrial_audit_flags_mostly_static_and_mechanical_linear_cameras(self):
         # Also guarantee the embedded Blender audit snippet compiles cleanly.

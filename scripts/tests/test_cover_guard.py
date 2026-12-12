@@ -130,15 +130,28 @@ class CoverGuardTests(unittest.TestCase):
         # Unregistered palette or freestyle hex color fails
         self.row()["typography"]["palette"] = "custom_yellow"
         self.assertTrue(any("palette" in e for e in self.errors()))
-        self.row()["typography"]["palette"] = "daylight_terracotta"
+        self.row()["typography"]["palette"] = "dark_terracotta"
         self.row()["typography"]["main_color_hex"] = "#FFCE54"
         self.assertTrue(any("main_color_hex" in e for e in self.errors()))
+        self.row()["typography"]["main_color_hex"] = "#E39B78"
+        # Light palette blocked by unified dark series baseline unless explicitly authorized
+        self.row()["typography"]["palette"] = "daylight_terracotta"
         self.row()["typography"]["main_color_hex"] = "#994B37"
+        self.row()["typography"]["subtitle_color_hex"] = "#193E4B"
+        self.assertTrue(any("unified dark series cover baseline" in e for e in self.errors()))
+        self.row()["light_palette_override_authorized"] = True
+        self.row()["light_palette_override_ref"] = "Creator explicit override message 2026-12-10"
+        self.assertEqual(self.errors(), [])
+        self.row().pop("light_palette_override_authorized", None)
+        self.row().pop("light_palette_override_ref", None)
+        self.row()["typography"]["palette"] = "dark_terracotta"
+        self.row()["typography"]["main_color_hex"] = "#E39B78"
+        self.row()["typography"]["subtitle_color_hex"] = "#EAE4D8"
         # Stroke/shadow/backing box forbidden
         self.row()["typography"]["stroke_shadow_or_backing"] = True
         self.assertTrue(any("stroke_shadow_or_backing" in e for e in self.errors()))
         self.row()["typography"]["stroke_shadow_or_backing"] = False
-        # Valid dark preset passes cleanly
+        # Valid cool-dark preset also passes cleanly
         self.row()["typography"]["palette"] = "dark_ocean_gold"
         self.row()["typography"]["main_color_hex"] = "#F2C14E"
         self.row()["typography"]["subtitle_color_hex"] = "#E6F1F5"
@@ -148,6 +161,15 @@ class CoverGuardTests(unittest.TestCase):
         for value in (None, ["mechanism_arrows"], ["small_labels"], "none"):
             self.row()["prohibited_elements"] = value
             self.assertTrue(self.errors())
+
+    def test_cover_must_not_depict_the_solved_answer_state(self):
+        self.row()["depicted_state"] = "answer_state"
+        self.assertTrue(any("answer_state" in e for e in self.errors()))
+        for state in ("question_state", "contrast_state"):
+            self.row()["depicted_state"] = state
+            self.assertEqual(self.errors(), [])
+        self.row().pop("depicted_state")
+        self.assertEqual(self.errors(), [])
 
     def test_missing_title_question_or_subject_fails(self):
         for field in ("title", "question", "subject"):

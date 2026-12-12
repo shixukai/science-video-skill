@@ -2,6 +2,45 @@
 from topic_selection_guard import selection_context_sha256
 
 
+def synthetic_editorial_screen(question="Synthetic topic question"):
+    """Synthetic structural test data only. Never a real editorial claim."""
+    return {
+        'everyday_incident':'Synthetic observation of a repeated jam',
+        'incident_source':'evidence:synthetic-incident',
+        'daily_reach':{
+            'audience':'general_public', 'frequency':'most_days',
+            'routine':'Synthetic shared routine',
+            'basis':'Synthetic recurrence across different households',
+            'source':'evidence:synthetic-daily-observations', 'inspected_at':'Synthetic record B'},
+        'expected_result':'Synthetic expectation of uniform behavior',
+        'visible_test':'Synthetic one-variable trial changes the outcome',
+        'first_explanation':'Synthetic initial cause',
+        'unresolved_result':'Synthetic counterexample at identical load',
+        'causal_link':'Synthetic geometry alters the resulting moment',
+        'single_reveal_sufficient':False,
+        'depth_review':{
+            'question':question, 'disqualifiers':[],
+            'everyday_change':'Synthetic change of normal operating conditions',
+            'dependencies':[
+                {'mechanism':'Synthetic feed synchronization','loss_if_removed':'Synthetic overlap at entry',
+                 'source':'evidence:synthetic-test','inspected_at':'Figure A'},
+                {'mechanism':'Synthetic load compensation','loss_if_removed':'Synthetic stall under load',
+                 'source':'evidence:synthetic-test','inspected_at':'Figure B'}]},
+        'new_judgment':'Synthetic discriminating prediction',
+        'strongest_objection':'Synthetic familiar subject',
+        'why_it_survives':'Synthetic contrary outcome inspected',
+        'checked_on':'2025-01-02',
+        'queries':['synthetic symptom','synthetic mechanism'],
+        'surfaces':['synthetic board','synthetic archive'],
+        'coverage_limits':'Synthetic, no actual platform data',
+        'comparisons':[
+            {'source':f'https://example.org/work-{k}', 'inspected_at':f'00:0{k}',
+             'answer':f'Synthetic answer {k}', 'visible_proof':f'Synthetic control {k}',
+             'remaining_gap':f'Synthetic unanswered condition {k}', 'same_payoff':False}
+            for k in (1,2)]
+    }
+
+
 def attach_topic_selection_fixture(data):
     brief=data.setdefault('brief',{});brief.setdefault('audience','Synthetic ordinary adult fixture')
     prior=brief.setdefault('audience_start',{})
@@ -22,6 +61,8 @@ def attach_topic_selection_fixture(data):
         'feasibility':{'materials_and_rights_plan':'Synthetic original drawing plan','method':'Synthetic layered 2D',
                        'constraints':'Synthetic scope limits; no real production','blocking_gaps':[]},
         'alternatives':[{'question':'A different synthetic question','not_selected_reason':'Synthetic comparison of audience entry and visible payoff, not actual interest evidence'}],
+        'editorial_screen':synthetic_editorial_screen(data['topic']['current']['question']),
+        'duplicate_check':{'status':'clear', 'index_exists':True, 'index_count':1},
         'interest_basis':'editorial_hypothesis','audience_evidence':[],'disqualifiers':[],
         'review':{'status':'selected','reviewer':'synthetic editor, not a real review','reason':'Synthetic test of selection structure only'}}
     refresh_topic_selection_fixture(data)

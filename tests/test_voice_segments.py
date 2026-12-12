@@ -69,6 +69,11 @@ class VoiceSegmentTests(unittest.TestCase):
                                 "parameters": {"action": "append complete PCM frames"}}]}
         self.narration = {
             "status": "ready", "voice_type": "synthetic", "language": "zh-CN", "asset_id": "VOICE",
+            "voice_override": {
+                "authorized_non_clone_mandarin": True,
+                "reason": "legacy non-clone fixture contract",
+                "user_authorization_reference": "fixture explicit override",
+            },
             "disclosure": "Synthetic test declarations only", "execution": self.execution,
             "script_file": "script.txt", "script_sha256": self.ref("script.txt")["sha256"],
             "audio_sha256": self.ref("assembled.wav")["sha256"], "generation_record": {"file": "", "sha256": ""},
@@ -526,6 +531,87 @@ class VoiceSegmentTests(unittest.TestCase):
         self.save()
         self.assertEqual(checks.check_voice_segments(self.narration, self.root, cloud=False), [])
         self.assertEqual(checks.check_voice_segments(self.narration, self.root, cloud=True, cloud_language="Chinese"), [])
+
+    def test_silent_non_clone_chinese_voice_rejected_without_override(self):
+        # Standard & Google Flow Mandarin episodes MUST reject edge-tts / Gemini TTS when voice_override is absent
+        packet, record = self.cloud_single_packet("Chinese")
+        packet["narration"].pop("voice_override", None)
+        packet["narration"]["execution"]["location"] = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
+        record["execution"]["location"] = packet["narration"]["execution"]["location"]
+        record.update(provider="Microsoft Edge", backend="edge-tts", model_id="edge-tts")
+        record["voice"] = {"speaker": "zh-CN-YunxiNeural", "language": "Chinese", "rate": "+4%"}
+        packet["narration"]["generation_record"] = self.write_json("edge-silent-fallback.json", record)
+        errors, _ = checks.check(packet, self.root, "plan")
+        self.assertTrue(any("IndexTTS-2.5 cloned voice" in e for e in errors), errors)
+
+        # Generic/placeholder override is also rejected
+        packet["narration"]["voice_override"] = {
+            "authorized_chinese_fallback": True,
+            "reason": "fallback",
+            "user_authorization_reference": "series default",
+        }
+        errors_ph, _ = checks.check(packet, self.root, "plan")
+        self.assertTrue(any("IndexTTS-2.5 cloned voice" in e for e in errors_ph), errors_ph)
+
+        # English edge-tts needs zero voice_override
+        (self.root / "script.txt").write_text("English voice needs no Chinese override.\n", encoding="utf-8")
+        self.narration.pop("voice_override", None)
+        self.narration.update(language="en-US", script_sha256=self.ref("script.txt")["sha256"])
+        en_packet, en_rec = self.cloud_single_packet("English")
+        en_packet["narration"].pop("voice_override", None)
+        en_packet["narration"]["execution"]["location"] = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
+        en_rec["execution"]["location"] = en_packet["narration"]["execution"]["location"]
+        en_rec.update(provider="Microsoft Edge", backend="edge-tts", model_id="edge-tts")
+        en_rec["voice"] = {"speaker": "en-US-AndrewMultilingualNeural", "language": "English", "rate": "+4%"}
+        en_packet["narration"]["generation_record"] = self.write_json("edge-en-clean.json", en_rec)
+        errors_en, _ = checks.check(en_packet, self.root, "plan")
+        self.assertFalse(any(e.startswith("narration:") for e in errors_en), errors_en)
+
+    def test_qwen3_base_clone_single_and_flow_pass_and_require_prompt_hash(self):
+        for flow in (False, True):
+            stage = "plan" if flow else "delivery"
+            with self.subTest(flow=flow, stage=stage):
+                packet, gen_rec, _ = self._indextts2_single_packet(flow=flow)
+                packet["narration"].pop("voice_override", None)
+                exec_cfg = {
+                    "status": "confirmed",
+                    "mode": "local_project",
+                    "location": "/fixture-only/qwen3-tts-base",
+                    "confirmation_reference": "recovered #5 Option 3",
+                }
+                q3_gen = {
+                    "schema_version": 1,
+                    "status": "generated",
+                    "provider": "Qwen3-TTS",
+                    "backend": "local_qwen3_tts_clone",
+                    "model_id": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+                    "model_fingerprint_sha256": "c" * 64,
+                    "model_version_reference": "Qwen3-TTS-12Hz-1.7B-Base synthetic fixture",
+                    "execution": copy.deepcopy(exec_cfg),
+                    "voice": {
+                        "speaker": "user_clone",
+                        "voice_preset_id": "mandarin-qwen3-base-clone-polished-v1",
+                        "language": "Chinese",
+                        "reference_prompt_sha256": "f" * 64,
+                    },
+                    "load_parameters": {"device_map": "cuda:0", "dtype": "bfloat16"},
+                    "effective_generation_params": {"language": "Chinese", "temperature": 0.72},
+                    "input": copy.deepcopy(gen_rec["input"]),
+                    "output": copy.deepcopy(gen_rec["output"]),
+                }
+                packet["narration"]["execution"] = copy.deepcopy(exec_cfg)
+                packet["narration"]["generation_record"] = self.write_json(f"q3-gen-{stage}.json", q3_gen)
+                post_rec = json.loads((self.root / packet["narration"]["postprocess_record"]["file"]).read_text(encoding="utf-8"))
+                post_rec["steps"][0]["tool"] = "scripts/prepare_voice_master.py"
+                packet["narration"]["postprocess_record"] = self.write_json(f"q3-polish-{stage}.json", post_rec)
+                errors, _ = checks.check(packet, self.root, stage)
+                self.assertFalse(any(e.startswith("narration") for e in errors), errors)
+
+                bad_q3 = copy.deepcopy(q3_gen)
+                bad_q3["voice"].pop("reference_prompt_sha256")
+                packet["narration"]["generation_record"] = self.write_json(f"q3-gen-bad-{stage}.json", bad_q3)
+                errors_bad, _ = checks.check(packet, self.root, stage)
+                self.assertTrue(any("reference_prompt_sha256" in e for e in errors_bad), errors_bad)
 
     def test_reason_needs_supported_kind_and_bound_evidence(self):
         self.manifest["reason"] = {"kind": "one_shot_per_scene", "note": "Convenient segmentation"}

@@ -372,14 +372,35 @@ class GoogleFlowAuditTests(unittest.TestCase):
         ep_en_data["narration"]["postprocess_record"] = {"file": "flow_post_en.json"}
         write_json(ep_en, ep_en_data)
 
+        # Silent Microsoft Edge edge-tts Chinese fallback WITHOUT voice_override MUST fail
+        rep_silent = self.root / "report_silent_edge_zh.json"
+        code_silent, data_silent, _ = run_audit([
+            str(zh_vid), "--en-video", str(en_vid),
+            "--episode-zh", str(ep_zh), "--episode-en", str(ep_en),
+            "--clips-dir", str(self.clips_dir), "--report", str(rep_silent),
+        ])
+        self.assertEqual(code_silent, 1)
+        silent_flags = [f for f in data_silent["flags"] if f.get("code") == "non_flow_voice_or_local_resource"]
+        self.assertEqual(len(silent_flags), 1)
+        self.assertIn("silent_chinese_voice_fallback_forbidden", silent_flags[0]["reasons"])
+
+        # With explicit creator voice_override authorization, edge-tts Chinese fallback + EN passes cleanly
+        ep_zh_data["narration"]["voice_override"] = {
+            "authorized_chinese_fallback": True,
+            "reason": "explicit creator override for test",
+            "user_authorization_reference": "creator explicit override #1",
+        }
+        write_json(ep_zh, ep_zh_data)
+
         rep_ok = self.root / "report_flow_ok.json"
         code_ok, data_ok, err_ok = run_audit([
             str(zh_vid), "--en-video", str(en_vid),
             "--episode-zh", str(ep_zh), "--episode-en", str(ep_en),
             "--clips-dir", str(self.clips_dir), "--report", str(rep_ok),
         ])
-        self.assertEqual(code_ok, 0, f"Default edge-tts Yunxi +4% + Flow metadata should pass: {err_ok} {data_ok}")
+        self.assertEqual(code_ok, 0, f"Authorized edge-tts Yunxi +4% + Flow metadata should pass: {err_ok} {data_ok}")
         self.assertEqual(data_ok["flags"], [])
+        ep_zh_data["narration"].pop("voice_override", None)
 
         # Local Qwen / OS TTS resources on ZH (local_project + local_qwen + flow_postproduction_gaps + synthesize_voice.py) must flag
         bad_gen_zh = self.root / "bad_gen_zh.json"
@@ -472,6 +493,67 @@ class GoogleFlowAuditTests(unittest.TestCase):
             "--clips-dir", str(self.clips_dir), "--report", str(rep_ok),
         ])
         self.assertEqual(code_ok, 0, f"Default IndexTTS-2.5 #5 zh + edge-tts en should pass: {err_ok} {data_ok}")
+        self.assertEqual(data_ok["flags"], [])
+
+    def test_allows_qwen3_base_zh_clone_paired_with_edge_en(self) -> None:
+        zh_vid, en_vid, ep_zh, ep_en, _, _ = self._build_clean_project()
+        ep_zh_data = json.loads(ep_zh.read_text(encoding="utf-8"))
+        ep_en_data = json.loads(ep_en.read_text(encoding="utf-8"))
+
+        q3_gen_zh = self.root / "q3_gen_zh.json"
+        write_json(
+            q3_gen_zh,
+            {
+                "provider": "Qwen3-TTS",
+                "backend": "local_qwen3_tts_clone",
+                "model_id": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+                "voice": {"speaker": "user_clone", "language": "Chinese", "reference_prompt_sha256": "a" * 64},
+            },
+        )
+        q3_post_zh = self.root / "q3_polish_zh.json"
+        write_json(
+            q3_post_zh,
+            {"steps": [{"tool": "scripts/synthesize_qwen3_clone.py"}, {"tool": "prepare_voice_master.py"}, {"tool": "ffmpeg"}]},
+        )
+        ep_zh_data["narration"]["execution"] = {
+            "status": "confirmed",
+            "mode": "local_project",
+            "location": "/fixture-only/qwen3-tts-base",
+            "confirmation_reference": "recovered #5 Option 3",
+        }
+        ep_zh_data["narration"].pop("voice_override", None)
+        ep_zh_data["narration"]["generation_record"] = {"file": "q3_gen_zh.json"}
+        ep_zh_data["narration"]["postprocess_record"] = {"file": "q3_polish_zh.json"}
+        write_json(ep_zh, ep_zh_data)
+
+        edge_gen_en = self.root / "edge_gen_en2.json"
+        write_json(
+            edge_gen_en,
+            {
+                "provider": "Microsoft Edge",
+                "backend": "edge-tts",
+                "model_id": "edge-tts",
+                "voice": {"speaker": "en-US-AndrewMultilingualNeural", "language": "English", "rate": "+4%"},
+            },
+        )
+        edge_post_en = self.root / "edge_post_en2.json"
+        write_json(edge_post_en, {"steps": [{"tool": "synthesize_edge_tts.py"}, {"tool": "prepare_voice_master.py"}]})
+        ep_en_data["narration"]["execution"] = {
+            "status": "confirmed",
+            "mode": "service",
+            "location": "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1",
+        }
+        ep_en_data["narration"]["generation_record"] = {"file": "edge_gen_en2.json"}
+        ep_en_data["narration"]["postprocess_record"] = {"file": "edge_post_en2.json"}
+        write_json(ep_en, ep_en_data)
+
+        rep_ok = self.root / "report_q3_clone_ok.json"
+        code_ok, data_ok, err_ok = run_audit([
+            str(zh_vid), "--en-video", str(en_vid),
+            "--episode-zh", str(ep_zh), "--episode-en", str(ep_en),
+            "--clips-dir", str(self.clips_dir), "--report", str(rep_ok),
+        ])
+        self.assertEqual(code_ok, 0, f"Sanctioned Qwen3-Base #5 zh + edge-tts en should pass: {err_ok} {data_ok}")
         self.assertEqual(data_ok["flags"], [])
 
     def test_catches_clickbait_telegraphese_and_ping_pong_cuts_without_duration_floor(self) -> None:
@@ -629,6 +711,11 @@ class GoogleFlowAuditTests(unittest.TestCase):
             "status": "confirmed",
             "mode": "service",
             "location": "https://generativelanguage.googleapis.com/v1beta/interactions",
+        }
+        ep_zh_data["narration"]["voice_override"] = {
+            "authorized_chinese_fallback": True,
+            "reason": "explicit creator override for gemini-api tts",
+            "user_authorization_reference": "creator explicit override #2",
         }
         ep_zh_data["narration"]["generation_record"] = {"file": "gemini_cli_gen_zh.json"}
         ep_zh_data["narration"]["postprocess_record"] = {"file": "gemini_cli_post_zh.json"}

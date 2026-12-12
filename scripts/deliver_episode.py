@@ -21,6 +21,7 @@ Four standardized dual-format (.json + .md) manifest artifacts:
 
 Subcommands:
   status          Show resolved directories, queue counts, and index sync state
+  topic-outline   Check each proposed question before showing an outline or pitch
   topic-manifest  Emit standardized Topic Decision Manifest (.json + .md)
   stage           Package finished episode into review-pending/<slug>/ (or release-candidate / local-only),
                   emitting delivery-manifest + publish-manifest and updating topic index
@@ -53,6 +54,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import topic_index  # noqa: E402
+from topic_selection_guard import editorial_screen_errors, editorial_subject_fields, meaningful, series_check_issue
 
 SCHEMA_VERSION = 1
 TIER_NAMES = ("review-pending", "release-candidate", "archive")
@@ -225,6 +227,145 @@ def _classify_cover_ratio(path: Path) -> str:
     return "unspecified"
 
 
+def _validate_release_candidate_qa(qa_files: list[Path], *, force: bool = False) -> None:
+    """Block release-candidate promotion when G5 check receipts failed/blocked or covers violate dark series baseline."""
+    if force or not qa_files:
+        return
+    policy_path = Path(__file__).resolve().parents[1] / "config" / "production-policy.json"
+    allowed_palettes: list[str] = []
+    require_dark_override = False
+    if policy_path.is_file():
+        try:
+            pol = json.loads(policy_path.read_text(encoding="utf-8"))
+            cov_spec = pol.get("cover_typography") or {}
+            allowed_palettes = list(cov_spec.get("series_allowed_palettes") or [])
+            require_dark_override = bool(cov_spec.get("require_explicit_light_override", False))
+        except Exception:
+            pass
+
+    g5_receipts: list[tuple[str, str, dict[str, Any]]] = []
+    cover_receipts: dict[str, tuple[str, dict[str, Any]]] = {}
+    for qf in sorted(qa_files, key=lambda p: p.name):
+        if qf.suffix.lower() != ".json" or not qf.is_file():
+            continue
+        data = _read_optional_json(qf)
+        if not isinstance(data, dict):
+            continue
+        if data.get("kind") == "local_check_receipt" and data.get("stage") in ("G5", "delivery", "publish_ready"):
+            stamp = str(data.get("completed_at") or "")
+            g5_receipts.append((stamp, qf.name, data))
+        elif data.get("tool") == "scripts/compose_cover.py" and isinstance(data.get("ratio_key"), str):
+            rk = data["ratio_key"]
+            cover_receipts[rk] = (qf.name, data)
+
+    if g5_receipts:
+        g5_receipts.sort(key=lambda item: (item[0], item[1]))
+        _, latest_name, latest_g5 = g5_receipts[-1]
+        res = latest_g5.get("result")
+        ec = latest_g5.get("exit_code")
+        if res == "blocked" or (ec is not None and ec != 0):
+            raise ValueError(
+                f"Refusing promotion to release-candidate: latest G5/delivery check receipt ({latest_name}) "
+                f"reported result={res!r}, exit_code={ec}. Repair G5 blockers first or stage into review-pending."
+            )
+
+    if require_dark_override and allowed_palettes and cover_receipts:
+        for rk, (cname, cdata) in sorted(cover_receipts.items()):
+            typo = cdata.get("typography") if isinstance(cdata.get("typography"), dict) else {}
+            pal = typo.get("palette")
+            if isinstance(pal, str) and pal and pal not in allowed_palettes:
+                raise ValueError(
+                    f"Refusing promotion to release-candidate: cover receipt ({cname}, {rk}) uses light palette "
+                    f"{pal!r}, violating unified dark series cover baseline ({allowed_palettes}). "
+                    f"Re-compose dark covers ('dark_terracotta' / 'dark_ocean_gold') or pass --force on explicit creator override."
+                )
+
+
+def _has_explicit_voice_override(nar: dict[str, Any], gen: dict[str, Any] | None) -> bool:
+    placeholders = {"", "pending", "not_reviewed", "blocked", "auto", "fallback", "default", "n/a", "none", "待审", "待验"}
+    for obj in (nar, gen):
+        ov = obj.get("voice_override") if isinstance(obj, dict) else None
+        if not isinstance(ov, dict):
+            continue
+        if not (ov.get("authorized_chinese_fallback") is True or ov.get("authorized_non_clone_mandarin") is True):
+            continue
+        auth_ref = ov.get("user_authorization_reference") or ov.get("confirmation_reference")
+        ref_s = str(auth_ref or "").strip().lower()
+        if ref_s and ref_s not in placeholders and "series default" not in ref_s:
+            return True
+    return False
+
+
+def _validate_release_candidate_voice(
+    episode_json: Path | None,
+    *,
+    force: bool = False,
+    extra_roots: list[Path] | None = None,
+) -> None:
+    """Block release-candidate promotion when a Mandarin episode uses non-clone TTS without explicit voice_override."""
+    if force or episode_json is None or not episode_json.is_file():
+        return
+    ep = _read_optional_json(episode_json)
+    if not isinstance(ep, dict):
+        return
+    nar = ep.get("narration")
+    if not isinstance(nar, dict):
+        return
+    lang_raw = str(nar.get("language") or "zh-CN").strip().lower()
+    if not (lang_raw.startswith("zh") or lang_raw == "chinese"):
+        return
+    if nar.get("voice_type") != "synthetic":
+        return
+    reuse = nar.get("reuse_record")
+    if isinstance(reuse, dict) and str(reuse.get("reference") or "").strip():
+        return
+
+    gen_data: dict[str, Any] | None = None
+    gen_ref = nar.get("generation_record")
+    if isinstance(gen_ref, dict) and isinstance(gen_ref.get("file"), str) and gen_ref["file"].strip():
+        rel_f = gen_ref["file"].strip()
+        roots = [episode_json.parent, episode_json.parent.parent, episode_json.parent.parent.parent]
+        if extra_roots:
+            roots.extend(r for r in extra_roots if r is not None)
+        for base in roots:
+            cand = (base / rel_f)
+            if cand.is_file():
+                loaded = _read_optional_json(cand)
+                if isinstance(loaded, dict):
+                    gen_data = loaded
+                break
+
+    if _has_explicit_voice_override(nar, gen_data):
+        return
+
+    if isinstance(gen_data, dict):
+        is_clone = (
+            (gen_data.get("provider") == "IndexTTS" and gen_data.get("backend") == "local_indextts2")
+            or (gen_data.get("provider") == "Qwen3-TTS" and gen_data.get("backend") == "local_qwen3_tts_clone")
+        )
+    else:
+        exc = nar.get("execution") if isinstance(nar.get("execution"), dict) else {}
+        loc_s = str(exc.get("location") or "").lower()
+        is_clone = (
+            exc.get("mode") == "local_project"
+            and (
+                "indextts" in loc_s
+                or "qwen3-tts-12hz-1.7b-base" in loc_s
+                or nar.get("voice_preset_id") in (
+                    "mandarin-indextts25-clone-polished-v1",
+                    "mandarin-qwen3-base-clone-polished-v1",
+                )
+            )
+        )
+
+    if not is_clone:
+        raise ValueError(
+            "Refusing promotion to release-candidate: Mandarin episode uses non-clone voice without explicit "
+            "creator voice_override authorization. Synthesize with local IndexTTS-2.5 cloned voice "
+            "(scripts/synthesize_indextts2.py) or pass --force on explicit creator override."
+        )
+
+
 def _list_clean_files(directory: Path | None, exts: set[str] | None = None) -> list[Path]:
     if directory is None or not directory.is_dir():
         return []
@@ -243,6 +384,8 @@ def _list_clean_files(directory: Path | None, exts: set[str] | None = None) -> l
 # ---------------------------------------------------------------------------
 
 def render_topic_decision_md(manifest: dict[str, Any]) -> str:
+    screen = manifest.get("editorial_screen")
+    screen = screen if isinstance(screen, dict) else {}
     pull = manifest.get("audience_pull") or {}
     hook = manifest.get("hook_lab") or {}
     fmt = hook.get("format") or {}
@@ -266,6 +409,16 @@ def render_topic_decision_md(manifest: dict[str, Any]) -> str:
         f"- **选题索引查重 (`topic_index.py check-duplicate`)**: `{dup.get('status', 'pending')}` {dup.get('note', '')}".rstrip(),
         f"- **最强竞品与差异**: {manifest.get('closest_comparison', '')}",
         "",
+        *([
+            "## 生活场景与新意核查",
+            "",
+            f"- {screen.get('everyday_incident', '')}（{screen.get('incident_source', '')}）",
+            f"- 观众原先可能以为{screen.get('expected_result', '')}",
+            f"- 验证方法　{screen.get('visible_test', '')}",
+            f"- 看完能判断什么　{screen.get('new_judgment', '')}",
+            f"- 同题检索范围　{screen.get('checked_on', '')}　{screen.get('coverage_limits', '')}",
+            "",
+        ] if screen else []),
         "## 2. 观众拉力与转发设计",
         f"- **生活半径**: {pull.get('relevance_radius', '')}",
         f"- **三层为什么（Viewer Stake）**: {pull.get('viewer_stake_ladder', '')}",
@@ -417,7 +570,7 @@ def render_publish_manifest_md(manifest: dict[str, Any]) -> str:
         "",
         "## 4. 各平台发前核对清单",
         f"- **抖音创作者中心**: 合集=`{dy.get('collection', '')}` ｜ 必选标签=`科普` ｜ 同步=`{', '.join(dy.get('cross_posts') or [])}` ｜ 禁止下载=`{dy.get('allow_download', False)}` ｜ AI 声明=`{dy.get('ai_disclosure', True)}`",
-        f"- **小红书（用户自操作交付）**: 使用 16:9 横屏主视频 + 4:3 横屏封面（禁用 `-feed916.mp4`） ｜ 状态=`{xhs.get('status', 'pending')}`",
+        f"- **小红书（Agent 协同发布）** ｜ 16:9 横屏主视频 + 4:3 横屏封面 ｜ 状态=`{xhs.get('status', 'pending')}`",
         f"- **YouTube**: `made_for_kids={yt.get('made_for_kids', False)}` ｜ 状态=`{yt.get('status', 'optional')}`",
         "",
     ]
@@ -689,6 +842,65 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pitch_errors(item: dict[str, Any]) -> list[str]:
+    """Check one question before showing it or selecting it. No asset or score override."""
+    errors = []
+    mechanisms = item.get("mechanisms", [])
+    if not isinstance(mechanisms, list) or not all(isinstance(x, str) for x in mechanisms):
+        return ["Expected a list of mechanisms"]
+    screen = item.get("editorial_screen")
+    question = item.get("title")
+    if not meaningful(item.get("topic")) or item["topic"].strip().startswith("<"):
+        errors.append("An editorial pitch needs its real subject")
+    if not meaningful(question) or question.strip().startswith("<"):
+        errors.append("An editorial pitch needs its actual question")
+    exclusion = topic_index.editorial_exclusion(
+        item.get("topic"), question, item.get("slug"), *mechanisms,
+        *editorial_subject_fields(screen)
+    )
+    if exclusion:
+        errors.append(f"Creator excluded this automatic topic ({exclusion}). Choose a different question.")
+    errors.extend(editorial_screen_errors(screen, question))
+    issue = series_check_issue(item.get("duplicate_check"))
+    if issue:
+        errors.append(issue)
+    return errors
+
+
+def cmd_topic_outline(args: argparse.Namespace) -> int:
+    """Private, read-only batch check. No title is released by a failed batch."""
+    rows = _read_optional_json(Path(args.input_json)).get("items")
+    if not isinstance(rows, list) or not rows:
+        print(json.dumps({"status": "blocked", "message": "Expected nonempty items[]"}))
+        return 2
+    failed = []
+    seen = set()
+    reviewed = set()
+    for i, item in enumerate(rows, 1):
+        if not isinstance(item, dict) or item.get("decision", "select") != "select":
+            issues = ["Only reviewed editorial questions can enter an outline"]
+        else:
+            issues = _pitch_errors(item)
+            title = item.get("title")
+            if isinstance(title, str):
+                key = "".join(c for c in title.casefold() if c.isalnum())
+                if key in seen:
+                    issues.append("Repeated outline question")
+                seen.add(key)
+            if not issues:
+                links = item["editorial_screen"]["depth_review"]["dependencies"]
+                proof = frozenset("".join(c for c in link[field].casefold() if c.isalnum())
+                                  for link in links for field in ("mechanism", "loss_if_removed"))
+                if proof in reviewed:
+                    issues.append("Reused depth evidence under a different title")
+                reviewed.add(proof)
+        if issues:
+            failed.append({"row": i, "issues": issues})
+    print(json.dumps({"status": "blocked" if failed else "checked", "checked": len(rows),
+                      "failed": failed}, ensure_ascii=False))
+    return 2 if failed else 0
+
+
 def cmd_topic_manifest(args: argparse.Namespace) -> int:
     try:
         slug = validate_slug(args.slug)
@@ -715,7 +927,7 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
             "collection": args.collection or base_data.get("collection") or "",
             "one_sentence_answer": args.answer or base_data.get("one_sentence_answer") or "",
             "closest_comparison": base_data.get("closest_comparison") or "",
-            "duplicate_check": base_data.get("duplicate_check") or {"status": "clear", "note": ""},
+            "duplicate_check": base_data.get("duplicate_check") or {"status": "unchecked", "note": ""},
             "primary_sources": base_data.get("primary_sources") or [],
             "narrative_frame": args.narrative_frame or base_data.get("narrative_frame") or "everyday_problem_solving",
             "audience_pull": base_data.get("audience_pull") or {
@@ -738,8 +950,27 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
                 "first_line": "",
                 "viewing_promise": "",
             },
+            "editorial_screen": base_data.get("editorial_screen"),
             "engagement_seed": base_data.get("engagement_seed") or "",
         }
+        if manifest["decision"] not in ("select", "reject", "revise", "pending", "user_commissioned"):
+            raise ValueError("Unsupported topic decision")
+        if manifest["decision"] == "select":
+            issues = _pitch_errors(manifest)
+            if issues:
+                raise ValueError("Open topic not selected. " + " / ".join(issues))
+        elif manifest["decision"] == "user_commissioned":
+            # An open pilot cannot acquire a depth exemption through a CLI flag.
+            from stage_checks import Checks
+            proof = base_data.get("user_request_evidence")
+            ref = base_data.get("user_request_reference")
+            reason = base_data.get("scope_reason")
+            check = Checks({}, out_dir)
+            original = check.evidence(proof, "original commission")
+            if (check.errors or not original or not original.stat().st_size
+                    or not all(meaningful(v) and not v.strip().startswith("<") for v in (ref, reason))):
+                raise ValueError("Explicit commission requires verified original request evidence and scope")
+            manifest.update(user_request_evidence=proof, user_request_reference=ref, scope_reason=reason)
         j_name, m_name = MANIFEST_FILENAMES["topic_decision"]
         j_path, m_path = out_dir / j_name, out_dir / m_name
         j_info = write_json_atomic(j_path, manifest)
@@ -812,6 +1043,16 @@ def cmd_stage(args: argparse.Namespace) -> int:
         # Gather optional companion artifacts
         copy_file = Path(args.publish_copy).resolve() if args.publish_copy else None
         qa_inputs = _list_clean_files(Path(args.qa_dir).resolve(), QA_EXTS) if args.qa_dir else []
+        if target_tier == "release-candidate" and not args.local_only:
+            _validate_release_candidate_qa(qa_inputs, force=bool(getattr(args, "force", False)))
+            _validate_release_candidate_voice(
+                ep_json,
+                force=bool(getattr(args, "force", False)),
+                extra_roots=[
+                    Path(args.qa_dir).resolve() if args.qa_dir else None,
+                    Path(args.records_dir).resolve() if args.records_dir else None,
+                ],
+            )
         script_inputs = _list_clean_files(Path(args.script_dir).resolve(), SCRIPT_EXTS) if args.script_dir else []
         caption_inputs = _list_clean_files(Path(args.captions_dir).resolve(), CAPTION_EXTS) if args.captions_dir else []
         audio_inputs = _list_clean_files(Path(args.audio_dir).resolve(), AUDIO_EXTS) if args.audio_dir else []
@@ -919,7 +1160,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                     "xiaohongshu": {
                         "video_role": "landscape_16_9",
                         "cover_ratio": "4:3",
-                        "status": "ready_for_user_handoff" if any(c.get("ratio") == "4:3" for c in cover_rows) else "needs_4_3_cover",
+                        "status": "ready_for_agent_submission" if any(c.get("ratio") == "4:3" for c in cover_rows) else "needs_4_3_cover",
                     },
                     "youtube": {
                         "video_role": "landscape_16_9",
@@ -1053,6 +1294,12 @@ def cmd_approve(args: argparse.Namespace) -> int:
             if errors and not args.force:
                 print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
                 return 1
+        _validate_release_candidate_qa(_list_clean_files(src_dir / "qa", {".json"}), force=bool(args.force))
+        _validate_release_candidate_voice(
+            src_dir / "materials" / "records" / "episode.json",
+            force=bool(args.force),
+            extra_roots=[src_dir, src_dir / "qa", src_dir / "materials" / "records"],
+        )
 
         if args.dry_run:
             print(json.dumps({
@@ -1135,6 +1382,12 @@ def cmd_archive(args: argparse.Namespace) -> int:
             if errors and not args.force:
                 print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
                 return 1
+        _validate_release_candidate_qa(_list_clean_files(src_dir / "qa", {".json"}), force=bool(args.force))
+        _validate_release_candidate_voice(
+            src_dir / "materials" / "records" / "episode.json",
+            force=bool(args.force),
+            extra_roots=[src_dir, src_dir / "qa", src_dir / "materials" / "records"],
+        )
 
         if args.dry_run:
             print(json.dumps({
@@ -1305,6 +1558,10 @@ def main(argv: list[str] | None = None) -> int:
     _add_common(p_stat)
     p_stat.set_defaults(func=cmd_status)
 
+    p_outline = sub.add_parser("topic-outline", help="Check all proposed questions before sharing any")
+    p_outline.add_argument("--input-json", required=True, help="JSON object with items[] of topic inputs")
+    p_outline.set_defaults(func=cmd_topic_outline)
+
     p_tm = sub.add_parser("topic-manifest", help="Write standardized Topic Decision Manifest (.json + .md)")
     p_tm.add_argument("--slug", required=True)
     p_tm.add_argument("--out-dir", required=True, help="Directory to write topic-decision.json and topic-decision.md")
@@ -1351,6 +1608,7 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--local-only", action="store_true", help="Write standardized bundle & manifests locally without touching archive_root")
     p_st.add_argument("--local-out-dir", default=None, help="Parent folder when --local-only is set")
     p_st.add_argument("--replace", action="store_true", help="Replace existing destination folder cleanly")
+    p_st.add_argument("--force", action="store_true", help="Bypass G5/dark-cover release-candidate checks only on explicit creator override")
     p_st.add_argument("--dry-run", action="store_true")
     p_st.add_argument("--yes", action="store_true", help="Explicit confirmation after creator native Q&A approval")
     p_st.set_defaults(func=cmd_stage)

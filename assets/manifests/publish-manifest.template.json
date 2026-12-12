@@ -77,7 +77,7 @@
     "xiaohongshu": {
       "video_role": "landscape_16_9",
       "cover_ratio": "4:3",
-      "status": "ready_for_user_handoff"
+      "status": "ready_for_agent_submission"
     },
     "youtube": {
       "video_role": "landscape_16_9",

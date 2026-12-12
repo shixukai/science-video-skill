@@ -21,6 +21,14 @@ intervals worth rewatching at normal speed:
 - ``low_cut_density``: a >= 25 s film averages very few scene cuts per 10 s,
   flagging risk of single-shot orbiting monotony.
 - ``silent_mix_interval``: the mixed soundtrack is silent for a while.
+- ``abrupt_ending_tail``: measured from the actual audio (narration stem when
+  ``--narration`` is given, otherwise the mix), the last spoken/sounding moment
+  leaves less than ``ending_tail_min_s`` before the picture ends. Hand-filled
+  ``answer_time_s`` cannot satisfy this check.
+- ``indistinct_adjacent_shots``: a cut planned in ``design.planned_cut_times_s``
+  is invisible to scene detection, i.e. the two adjacent shots look alike.
+- ``counterexample_overweight``: timed ``topic_alignment.opening.counterexample_spans``
+  (failure / wrong-case demonstrations) exceed ``counterexample_max_ratio`` of the runtime.
 
 Untimed ledger fields are reported under ``missing``, never as passed. The
 numbers locate intervals only; they are not a gate, a score or an audience
@@ -42,6 +50,7 @@ FLAGS = (
     "late_viewing_promise", "payoff_gap_over_review", "no_open_question_interval",
     "final_answer_early", "long_tail_after_answer", "unpaid_setup", "long_low_change_shot",
     "mid_video_black_or_blank_frame", "low_cut_density", "silent_mix_interval",
+    "abrupt_ending_tail", "indistinct_adjacent_shots", "counterexample_overweight",
 )
 MAIN = "main"
 
@@ -119,7 +128,24 @@ def ledger_from_episode(data):
         paid = setup.get("paid_off_at_s")
         setups.append({"element": element.strip(), "shown_at_s": float(setup["shown_at_s"]),
                        "paid_off_at_s": float(paid) if finite(paid) else None})
+    counterexamples = []
+    raw_ce = opening.get("counterexample_spans") if isinstance(opening.get("counterexample_spans"), list) else []
+    for index, span in enumerate(raw_ce):
+        span = obj(span)
+        label = str(span.get("label") or "").strip()
+        a, b = span.get("start_s"), span.get("end_s")
+        if not (finite(a) and finite(b)):
+            if label:
+                missing.append("counterexample_spans[%d].start_s/end_s (%s)" % (index, label))
+            continue
+        if b > a:
+            counterexamples.append({"label": label or "counterexample%d" % (index + 1),
+                                    "interval": [round(float(a), 3), round(float(b), 3)]})
+    design = obj(data.get("design"))
+    raw_cuts = design.get("planned_cut_times_s") if isinstance(design.get("planned_cut_times_s"), list) else []
+    planned_cuts = sorted({round(float(t), 3) for t in raw_cuts if finite(t) and t > 0})
     return {"promise_time_s": promise_time, "steps": steps, "answer_time_s": answer, "setups": setups,
+            "counterexamples": counterexamples, "planned_cuts": planned_cuts,
             "missing": missing, "ledger_recorded": any(s["opens"] or s["closes"] for s in steps)}
 
 
@@ -202,6 +228,28 @@ def unpaid_setups(ledger, duration):
     return found
 
 
+def merged_length(spans):
+    """Total covered length of possibly overlapping [a, b] spans."""
+    total, cur = 0.0, None
+    for a, b in sorted(spans):
+        if cur is None or a > cur[1]:
+            if cur is not None:
+                total += cur[1] - cur[0]
+            cur = [a, b]
+        else:
+            cur[1] = max(cur[1], b)
+    if cur is not None:
+        total += cur[1] - cur[0]
+    return total
+
+
+def counterexample_ratio(ledger, duration):
+    spans = [c["interval"] for c in ledger.get("counterexamples", [])]
+    if not spans or duration <= 0:
+        return None
+    return round(merged_length(spans) / duration, 3)
+
+
 def ledger_flags(ledger, duration, policy):
     flags, intervals = [], {}
     promise_end = policy["promise_window_s"][1]
@@ -227,6 +275,11 @@ def ledger_flags(ledger, duration, policy):
     if unpaid:
         flags.append("unpaid_setup")
         intervals["unpaid_setup"] = unpaid
+    ratio = counterexample_ratio(ledger, duration)
+    max_ratio = policy.get("counterexample_max_ratio")
+    if ratio is not None and finite(max_ratio) and ratio > max_ratio:
+        flags.append("counterexample_overweight")
+        intervals["counterexample_overweight"] = ledger["counterexamples"]
     return flags, intervals, empty
 
 
@@ -340,6 +393,38 @@ def _silences(path, dbfs, min_s):
     return out
 
 
+def last_speech_end(silences, media_duration, tail_eps=0.05):
+    """Last moment the audio was above the gate.
+
+    ``silences`` are ``[start, end_or_None]`` pairs from silencedetect. If the final
+    silence runs to the end of the media, sound stopped at its start; otherwise the
+    audio was still sounding when the media ended.
+    """
+    if not silences:
+        return round(media_duration, 3)
+    start, end = silences[-1]
+    if end is None or end >= media_duration - tail_eps:
+        return round(start, 3)
+    return round(media_duration, 3)
+
+
+def indistinct_planned_cuts(planned, detected, tolerance):
+    """Planned cuts with no detected scene change nearby: the adjacent shots look alike."""
+    found = []
+    for t in planned:
+        if not any(abs(t - c) <= tolerance for c in detected):
+            found.append({"planned_s": t, "interval": [round(max(0.0, t - tolerance), 3), round(t + tolerance, 3)]})
+    return found
+
+
+def _media_duration(path):
+    run = _run(["ffprobe", "-v", "error", "-show_format", "-of", "json", str(path)], 60)
+    duration = float(json.loads(run.stdout.decode("utf-8", "replace"))["format"]["duration"])
+    if not finite(duration) or duration <= 0:
+        raise ValueError("narration stem needs a valid duration")
+    return duration
+
+
 def shot_spans(cuts, duration):
     edges = [0.0] + [c for c in cuts if 0 < c < duration] + [duration]
     return [[round(a, 3), round(b, 3)] for a, b in zip(edges, edges[1:]) if b > a]
@@ -366,7 +451,8 @@ def _timeline_png(out, duration, motion, fps, cuts, silences, ledger, intervals,
     x = lambda t: L + (W - L - R) * max(0.0, min(duration, t)) / duration
     shade = {"payoff_gap_over_review": (255, 214, 153), "no_open_question_interval": (255, 179, 179),
              "long_tail_after_answer": (220, 200, 255), "long_low_change_shot": (210, 225, 255),
-             "unpaid_setup": (200, 235, 200)}
+             "unpaid_setup": (200, 235, 200), "abrupt_ending_tail": (255, 150, 200),
+             "indistinct_adjacent_shots": (255, 240, 150), "counterexample_overweight": (230, 190, 160)}
     for name, color in shade.items():
         for item in intervals.get(name, []):
             a, b = item["interval"] if isinstance(item, dict) else item
@@ -397,7 +483,7 @@ def _timeline_png(out, duration, motion, fps, cuts, silences, ledger, intervals,
     img.save(out)
 
 
-def measure(video, episode, policy, preview_dir=None, report_path=None):
+def measure(video, episode, policy, preview_dir=None, report_path=None, narration=None):
     video, episode = Path(video), Path(episode)
     base = Path(report_path).resolve().parent if report_path else video.resolve().parent
 
@@ -433,6 +519,23 @@ def measure(video, episode, policy, preview_dir=None, report_path=None):
     if audible_silences:
         flags.append("silent_mix_interval")
         intervals["silent_mix_interval"] = audible_silences
+    # Measured ending tail: the declared answer time cannot stand in for the actual last sound.
+    tail_basis, last_end, tail = None, None, None
+    tail_source = Path(narration) if narration else (video if astream else None)
+    if tail_source is not None:
+        tail_basis = "narration_stem" if narration else "final_mix"
+        media_duration = _media_duration(tail_source) if narration else duration
+        speech_gaps = _silences(tail_source, policy.get("speech_gate_dbfs", -42), policy.get("speech_gap_min_s", 0.15))
+        last_end = last_speech_end(speech_gaps, media_duration)
+        tail = round(max(0.0, duration - last_end), 3)
+        min_tail = policy.get("ending_tail_min_s")
+        if finite(min_tail) and tail < min_tail:
+            flags.append("abrupt_ending_tail")
+            intervals["abrupt_ending_tail"] = [[round(min(last_end, duration), 3), round(duration, 3)]]
+    indistinct = indistinct_planned_cuts(ledger["planned_cuts"], cuts, policy.get("planned_cut_match_tolerance_s", 0.25))
+    if indistinct:
+        flags.append("indistinct_adjacent_shots")
+        intervals["indistinct_adjacent_shots"] = indistinct
     lengths = sorted(b - a for a, b in spans)
     report = {
         "schema_version": SCHEMA_VERSION,
@@ -444,7 +547,9 @@ def measure(video, episode, policy, preview_dir=None, report_path=None):
             "promise_window_s", "payoff_gap_review_s", "no_open_question_min_s", "final_answer_min_ratio",
             "answer_to_end_review_s", "long_shot_review_s", "long_shot_low_change_mae",
             "blank_frame_luma_max", "low_detail_std_max", "low_detail_min_s", "min_cuts_per_10s_review",
-            "scene_cut_threshold", "silence_dbfs", "silence_min_s", "sample_fps", "sample_size") if k in policy},
+            "scene_cut_threshold", "silence_dbfs", "silence_min_s", "sample_fps", "sample_size",
+            "ending_tail_min_s", "speech_gate_dbfs", "speech_gap_min_s", "planned_cut_match_tolerance_s",
+            "counterexample_max_ratio") if k in policy},
         "measurements": {
             "audio_stream": astream is not None,
             "cut_times_s": cuts,
@@ -460,6 +565,12 @@ def measure(video, episode, policy, preview_dir=None, report_path=None):
             "open_loop_ledger_recorded": ledger["ledger_recorded"],
             "timed_setup_count": len(ledger["setups"]),
             "silences_s": silences,
+            "tail_basis": tail_basis,
+            "last_sound_end_s": last_end,
+            "post_sound_tail_s": tail,
+            "planned_cut_count": len(ledger["planned_cuts"]),
+            "planned_cuts_detected": len(ledger["planned_cuts"]) - len(indistinct),
+            "counterexample_ratio": counterexample_ratio(ledger, duration),
         },
         "flags": flags,
         "intervals": intervals,
@@ -485,6 +596,8 @@ def main(argv=None):
     m.add_argument("video", type=Path)
     m.add_argument("--episode", type=Path, required=True, help="episode.json with the timed open-loop ledger")
     m.add_argument("--preview-dir", type=Path, help="write a local timeline PNG here")
+    m.add_argument("--narration", type=Path,
+                   help="dry narration stem aligned to t=0; measures the ending tail without music/foley masking")
     m.add_argument("--report", type=Path, required=True, help="new JSON report path inside the episode directory")
     p = sub.add_parser("ledger", help="check the open-loop ledger in an episode.json without media")
     p.add_argument("episode", type=Path)
@@ -496,12 +609,13 @@ def main(argv=None):
             data = json.loads(args.episode.read_text(encoding="utf-8"))
             ledger = ledger_from_episode(data)
             flags, intervals, _ = ledger_flags(ledger, args.duration, policy)
-            print(json.dumps({"flags": flags, "intervals": intervals, "missing": ledger["missing"]},
+            print(json.dumps({"flags": flags, "intervals": intervals, "missing": ledger["missing"],
+                              "counterexample_ratio": counterexample_ratio(ledger, args.duration)},
                              ensure_ascii=False, indent=2))
             return 1 if flags else 0
         if args.report.exists():
             raise ValueError("report exists; use a new receipt filename")
-        report = measure(args.video, args.episode, policy, args.preview_dir, args.report)
+        report = measure(args.video, args.episode, policy, args.preview_dir, args.report, narration=args.narration)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"report": str(args.report), "flags": report["flags"], "missing": report["missing"]},
                          ensure_ascii=False, indent=2))

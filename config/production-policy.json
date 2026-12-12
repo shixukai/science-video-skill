@@ -260,6 +260,12 @@
     "silence_min_s": 2.0,
     "sample_fps": 4,
     "sample_size": [64, 36],
+    "ending_tail_min_s": 1.0,
+    "speech_gate_dbfs": -42,
+    "speech_gap_min_s": 0.15,
+    "planned_cut_match_tolerance_s": 0.25,
+    "counterexample_max_ratio": 0.15,
+    "ending_tail_note": "Measured from the actual audio (pass the dry narration stem when music or foley runs to the end). A hand-filled ending.answer_time_s can never prove the ending breathes: the 20261210 pin-tumbler film passed answer_to_end with 3.4 s while the last word ended 0.21 s before the cut.",
     "ledger_fields": ["opens_question", "closes_question", "time_s"],
     "measurement_tool": "scripts/retention_timeline.py",
     "required_stages": [],
@@ -339,6 +345,13 @@
     "experiments_not_default": ["dynamic_open_question_header", "chapter_progress_strip"],
     "default_zoom": 1.0,
     "max_zoom": 1.333,
+    "min_picture_screen_ratio": 0.5,
+    "native_vertical": {
+      "text_region_luma_max": 0.22,
+      "luma_percentile": 0.9,
+      "sample_fps": 2,
+      "note": "A 16:9 letterbox fills ~32% of the phone screen (20261210 pin-tumbler: 608 of 1920 px), shrinking the mechanism to fingernail size. Douyin-primary films render a native 9:16 camera pass whose top title zone and bottom caption zone stay dark, then compose it full-bleed here."
+    },
     "header": {
       "left_x": 72,
       "max_width": 936,
@@ -481,7 +494,17 @@
         }
       }
     },
-    "default_palette": "daylight_terracotta",
+    "default_palette": "dark_terracotta",
+    "series_baseline_tone": "dark",
+    "series_allowed_palettes": [
+      "dark_terracotta",
+      "dark_ocean_gold"
+    ],
+    "light_override_palettes": [
+      "daylight_terracotta",
+      "daylight_navy"
+    ],
+    "require_explicit_light_override": true,
     "contrast": {
       "main_min": 3.2,
       "subtitle_min": 4.5,
@@ -489,29 +512,29 @@
       "dark_bg_max_luma": 0.22
     },
     "color_presets": {
-      "daylight_terracotta": {
-        "background_tone": "light",
-        "main_hex": "#994B37",
-        "subtitle_hex": "#193E4B",
-        "note": "Default series pairing for bright sky, daylight wall, mist, snow and clean light upper-left settings."
-      },
-      "daylight_navy": {
-        "background_tone": "light",
-        "main_hex": "#1E3246",
-        "subtitle_hex": "#243F4D",
-        "note": "For bright warm, ochre, terracotta, copper or sunset upper-left daylight backgrounds where terracotta loses hue separation."
-      },
       "dark_terracotta": {
         "background_tone": "dark",
         "main_hex": "#E39B78",
         "subtitle_hex": "#EAE4D8",
-        "note": "Dark-scene twin of daylight_terracotta (matching vertical feed slate/night headers) for night skies, space, storms and dark industrial settings."
+        "note": "Default unified series cover pairing (matching vertical feed slate/night headers) for dark-toned realistic/industrial cover scenes with an uncluttered darkened upper-left title zone (luma <= 0.22)."
       },
       "dark_ocean_gold": {
         "background_tone": "dark",
         "main_hex": "#F2C14E",
         "subtitle_hex": "#E6F1F5",
-        "note": "For deep cool blue/teal/cyan physical backgrounds such as deep ocean, underwater trenches, dark ice or bioluminescence."
+        "note": "Cool-dark series baseline twin for deep ocean, underwater trenches, ice, night skies, storms or cool blue/teal dark cover scenes (luma <= 0.22)."
+      },
+      "daylight_terracotta": {
+        "background_tone": "light",
+        "main_hex": "#994B37",
+        "subtitle_hex": "#193E4B",
+        "note": "Restricted light-background override ONLY (disabled by default to prevent series style drift; requires explicit creator authorization and --allow-light-override)."
+      },
+      "daylight_navy": {
+        "background_tone": "light",
+        "main_hex": "#1E3246",
+        "subtitle_hex": "#243F4D",
+        "note": "Restricted warm-light override ONLY (disabled by default to prevent series style drift; requires explicit creator authorization and --allow-light-override)."
       }
     }
   },

@@ -550,6 +550,122 @@ def _package_versions() -> dict[str, str]:
     return versions
 
 
+def check_indextts2_readiness(
+    *,
+    project_dir: Path | None = None,
+    reference_prompt: Path | None = None,
+    checkpoints_dir: Path | None = None,
+    cfg_path: Path | None = None,
+    profile_path: Path = DEFAULT_PROFILE,
+    baseline_path: Path | None = None,
+    use_baseline: bool = True,
+    use_qwen_emo: bool | None = None,
+    allow_model_download: bool = False,
+) -> dict[str, Any]:
+    """Verify local IndexTTS-2.5 runtime, checkpoints, and private reference prompt without mutating state."""
+    target_baseline = Path(baseline_path) if baseline_path is not None else default_baseline_path()
+    defaults = load_profile_defaults(Path(profile_path).expanduser().resolve())
+    missing: list[str] = []
+    warnings: list[str] = []
+
+    baseline: dict[str, Any] = {}
+    if use_baseline:
+        if not target_baseline.is_file():
+            missing.append(f"voice_baseline_missing: {target_baseline}")
+        else:
+            try:
+                raw_base = json.loads(target_baseline.read_text(encoding="utf-8"))
+                if isinstance(raw_base, dict) and raw_base.get("backend") == "local_qwen3_tts_clone":
+                    warnings.append(
+                        "Active voice-baseline.json is configured for local_qwen3_tts_clone; run scripts/synthesize_qwen3_clone.py --check-only instead."
+                    )
+                baseline = resolve_baseline(target_baseline, True)
+            except (OSError, ValueError, SynthesisError) as exc:
+                missing.append(f"voice_baseline_unreadable: {exc}")
+
+    base_exec = baseline.get("execution", {}) if isinstance(baseline.get("execution"), dict) else {}
+    base_voice = baseline.get("voice", {}) if isinstance(baseline.get("voice"), dict) else {}
+    base_prompt = base_voice.get("reference_prompt", {}) if isinstance(base_voice.get("reference_prompt"), dict) else {}
+    base_load = baseline.get("load_parameters", {}) if isinstance(baseline.get("load_parameters"), dict) else {}
+
+    eff_project = project_dir if project_dir is not None else base_exec.get("location")
+    eff_prompt = reference_prompt if reference_prompt is not None else base_prompt.get("file")
+    eff_py = base_exec.get("python_executable")
+    eff_use_qwen_emo = bool(use_qwen_emo if use_qwen_emo is not None else base_load.get("use_qwen_emo", defaults["use_qwen_emo"]))
+
+    proj_resolved: str | None = None
+    ckpt_resolved: str | None = None
+    cfg_resolved: str | None = None
+    prompt_resolved: str | None = None
+    py_resolved: str | None = str(Path(str(eff_py)).expanduser()) if eff_py else None
+
+    if not eff_project or not str(eff_project).strip():
+        missing.append("project_dir: unconfigured (no --project-dir and no baseline execution.location)")
+    else:
+        proj_path = Path(str(eff_project)).expanduser()
+        proj_resolved = str(proj_path)
+        if not proj_path.is_dir():
+            missing.append(f"project_dir_missing: {proj_path}")
+        eff_ckpt_raw = checkpoints_dir if checkpoints_dir is not None else base_exec.get("checkpoints_dir")
+        ckpt_path = Path(str(eff_ckpt_raw)).expanduser() if eff_ckpt_raw else (proj_path / "checkpoints")
+        ckpt_resolved = str(ckpt_path)
+        eff_cfg_raw = cfg_path if cfg_path is not None else base_exec.get("cfg_path")
+        cfg_file = Path(str(eff_cfg_raw)).expanduser() if eff_cfg_raw else (ckpt_path / "config.yaml")
+        cfg_resolved = str(cfg_file)
+        try:
+            validate_local_checkpoints(
+                ckpt_path,
+                cfg_file,
+                use_qwen_emo=eff_use_qwen_emo,
+                allow_model_download=allow_model_download,
+            )
+        except SynthesisError as exc:
+            missing.append(f"checkpoints_missing: {exc}")
+
+    if eff_py and not Path(str(eff_py)).expanduser().is_file():
+        missing.append(f"python_executable_missing: {eff_py}")
+
+    if not eff_prompt or not str(eff_prompt).strip():
+        missing.append("reference_prompt: unconfigured (no --reference-prompt and no baseline voice.reference_prompt.file)")
+    else:
+        prompt_path = Path(str(eff_prompt)).expanduser()
+        prompt_resolved = str(prompt_path)
+        if not prompt_path.is_file():
+            missing.append(f"reference_prompt_missing: {prompt_path}")
+        else:
+            expected_sha = base_prompt.get("sha256")
+            if expected_sha:
+                actual_sha = sha256_file(prompt_path)
+                if actual_sha != expected_sha:
+                    warnings.append(
+                        f"reference_prompt_sha256_mismatch: expected {expected_sha}, got {actual_sha}"
+                    )
+
+    ready = len(missing) == 0
+    return {
+        "schema_version": 1,
+        "status": "ready" if ready else "missing",
+        "voice_preset_id": defaults["voice_preset_id"],
+        "speaker": defaults["speaker"],
+        "missing": missing,
+        "warnings": warnings,
+        "resolved": {
+            "baseline_path": str(target_baseline) if use_baseline else None,
+            "baseline_exists": target_baseline.is_file() if use_baseline else False,
+            "project_dir": proj_resolved,
+            "python_executable": py_resolved,
+            "checkpoints_dir": ckpt_resolved,
+            "cfg_path": cfg_resolved,
+            "reference_prompt": prompt_resolved,
+        },
+        "action": (
+            "Proceed with local IndexTTS-2.5 #5 voice clone."
+            if ready
+            else "STOP and report the missing paths to the creator; NEVER fall back silently to edge-tts or other non-clone Mandarin voices."
+        ),
+    }
+
+
 def _publish_files(wav_src: Path, wav_dst: Path, rec_src: Path, rec_dst: Path) -> None:
     wav_moved = False
     try:
@@ -916,9 +1032,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Ignore private voice-baseline.json and require explicit local execution arguments.",
     )
-    p.add_argument("--text-file", type=Path, required=True, help="Complete UTF-8 narration script file.")
-    p.add_argument("--output", type=Path, required=True, help="New raw WAV output path; never overwrites.")
-    p.add_argument("--record", type=Path, required=True, help="New JSON generation record path.")
+    p.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Preflight check whether local IndexTTS-2.5 runtime, checkpoints, and reference prompt exist.",
+    )
+    p.add_argument("--text-file", type=Path, help="Complete UTF-8 narration script file.")
+    p.add_argument("--output", type=Path, help="New raw WAV output path; never overwrites.")
+    p.add_argument("--record", type=Path, help="New JSON generation record path.")
     p.add_argument("--confirmation-reference", help="Confirmation reference (defaults to baseline).")
     p.add_argument("--project-dir", type=Path, help="Local IndexTTS-2.5 checkout directory.")
     p.add_argument("--reference-prompt", type=Path, help="Private <=15 s reference WAV prompt.")
@@ -946,7 +1067,29 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.check_only:
+        report = check_indextts2_readiness(
+            project_dir=args.project_dir,
+            reference_prompt=args.reference_prompt,
+            checkpoints_dir=args.checkpoints_dir,
+            cfg_path=args.cfg_path,
+            profile_path=args.profile,
+            baseline_path=args.baseline,
+            use_baseline=not args.no_baseline,
+            use_qwen_emo=args.qwen_emo,
+            allow_model_download=args.allow_model_download,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if report["status"] == "ready" else 1
+    missing_cli = [
+        flag
+        for flag, val in (("--text-file", args.text_file), ("--output", args.output), ("--record", args.record))
+        if val is None
+    ]
+    if missing_cli:
+        parser.error(f"the following arguments are required when not using --check-only: {', '.join(missing_cli)}")
     try:
         rec = synthesize_indextts2(
             text_file=args.text_file,

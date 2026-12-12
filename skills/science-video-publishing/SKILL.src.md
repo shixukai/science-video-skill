@@ -27,7 +27,7 @@ Own everything **after** a finished video exists: vertical-feed derivative packa
 
 ## 2. Video format routing & vertical feed packaging
 
-- **Landscape platforms (Xiaohongshu & YouTube):** Hand off the accepted **`1920×1080` 16:9 landscape master** directly (Xiaohongshu uses the 16:9 landscape video together with the finished `4:3` landscape cover `cover_4_3`; YouTube uses the 16:9 landscape master and optional `16:9` cover).
+- **Landscape platforms (Xiaohongshu & YouTube).** Use the accepted `1920×1080` `16:9` landscape master directly. Pair it with the finished `4:3` landscape cover `cover_4_3` for Xiaohongshu and an optional `16:9` cover for YouTube.
 - **Vertical feed platform (Douyin composer group — 抖音 / 西瓜视频 / 今日头条 / 番茄小说):** Compose the `1080×1920` dark night-viewing derivative (`-feed916.mp4`) from the accepted `-textless` 16:9 master + formal `.srt` captions using `science-video-production`'s shared script:
 
     python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/feed_package.py" compose <textless-master.mp4> --captions <captions.srt> --topic <concrete-object-noun> --question <line1\nline2> --output <episode-feed916.mp4> --report <new-feed-report.json>
@@ -65,10 +65,15 @@ Use ONE authenticated Douyin Creator Center form for Douyin and all authorized n
 - Use the Toutiao creator center's video composer. Verify `今日头条` is the only destination, select `AI生成` when applicable, and leave `生成图文` off unless requested. Apply the standing download and revenue defaults where the form exposes those controls. Record any unavailable controls and prepare the pinned-comment copy as a handoff.
 - Submit once using the authorized timing. Use immediate publication when requested. Apply the submission stop in Section 3.6.
 
-### 3.3 Xiaohongshu (user-operated composer handoff, 16:9 landscape video)
-- Open the official publish page when requested.
-- Deliver ONE combined handoff containing: (a) adapted title, (b) adapted description including `#科普`, supported tags, and an experience-based extension question or next-episode teaser below the opening curiosity lines (plus an optional pinned-comment draft), and (c) **paste-ready native directory and file paths** (in separate code blocks, e.g. `C:\...`) for the accepted **`1920×1080` 16:9 landscape video master** (NOT `-feed916.mp4`) and finished **`4:3` landscape cover** (`cover_4_3`).
-- Paste plain text ONLY into a title or body field already focused by the creator, then wait. The creator operates upload, cover selection, `科普` topic picker, declarations, settings, and submission.
+### 3.3 Xiaohongshu (Agent submission, 16:9 landscape video)
+
+An authorized Xiaohongshu or all-platform release includes Agent submission by default (`xiaohongshu.mode = agent_submission`). Respect a narrower request for copy, a draft or manual submission. Older release packages marked `ready_for_user_handoff` describe prepared assets. Apply the current request and publishing profile to those packages.
+
+1. Check the science account, published and pending notes, and drafts in the creator center. Skip an existing submission and continue a matching draft. Use the [video composer](https://creator.xiaohongshu.com/publish/publish?from=menu&target=video) for a new note.
+2. Upload the verified `1920×1080` `16:9` landscape master and the finished `4:3` cover (`cover_4_3`). Keep `-feed916.mp4` for the vertical feed. Check upload completion and the cover preview.
+3. Enter the adapted title and description, preserving the opening question. Place the engagement prompt below the first two lines. Attach `科普` and relevant subject topics in the live picker, or use `#科普` in the body when the picker is unavailable. Provide the pinned-comment draft separately.
+4. Check the account, visibility, timing, AI disclosure (`笔记含AI合成内容` when applicable), download and other authorized controls. Read back the finished note and click `发布` once. Record unavailable controls and the outcome, then apply Section 3.6.
+5. If login or verification requires the creator, retain the draft and resume that note after the creator completes the step. For a requested manual handoff, provide title, body, topics and both file paths together.
 
 ### 3.4 YouTube Studio
 - Hand off the `1920×1080` 16:9 master (and `16:9` cover if commissioned).

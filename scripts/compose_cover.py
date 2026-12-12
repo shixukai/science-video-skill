@@ -168,6 +168,7 @@ def compose_cover(
     font_path: Path | None = None,
     policy_path: Path = POLICY_PATH,
     skip_contrast_check: bool = False,
+    allow_light_override: bool = False,
 ) -> dict:
     spec = load_spec(policy_path)
     if report.exists():
@@ -184,6 +185,22 @@ def compose_cover(
             f"palette {palette_id!r} is not in locked cover_typography.color_presets: {sorted(presets)}"
         )
     preset = presets[palette_id]
+    allowed_series = spec.get("series_allowed_palettes")
+    if (
+        spec.get("require_explicit_light_override") is True
+        and (
+            preset.get("background_tone") == "light"
+            or (isinstance(allowed_series, list) and allowed_series and palette_id not in allowed_series)
+        )
+        and not allow_light_override
+    ):
+        raise ValueError(
+            f"Light-background palette {palette_id!r} is disabled by default under the unified dark series cover "
+            f"baseline ({allowed_series or ['dark_terracotta', 'dark_ocean_gold']}, upper-left luma <= "
+            f"{spec['contrast']['dark_bg_max_luma']}). Render/grade a dark high-contrast cover background and use "
+            f"'dark_terracotta' or 'dark_ocean_gold', or pass --allow-light-override ONLY when explicitly authorized "
+            f"by the creator."
+        )
     main_hex = preset["main_hex"].upper()
     sub_hex = preset["subtitle_hex"].upper()
     main_rgb = hex_to_rgb(main_hex)
@@ -272,7 +289,7 @@ def compose_cover(
             raise ValueError(
                 f"Dark-background palette {palette_id!r} cannot be placed on a bright upper-left region "
                 f"(measured luma={region_luma:.3f} > {contrast_cfg['dark_bg_max_luma']}); "
-                f"choose a light preset ('daylight_terracotta' or 'daylight_navy')."
+                f"darken the cover's upper-left background zone to <= {contrast_cfg['dark_bg_max_luma']} to match the unified dark series baseline."
             )
         if main_cr < float(contrast_cfg["main_min"]):
             raise ValueError(
@@ -367,6 +384,9 @@ def cmd_list_palettes(args: argparse.Namespace) -> int:
     out = {
         "version": spec["version"],
         "default_palette": spec["default_palette"],
+        "series_baseline_tone": spec.get("series_baseline_tone", "dark"),
+        "series_allowed_palettes": spec.get("series_allowed_palettes", []),
+        "require_explicit_light_override": bool(spec.get("require_explicit_light_override", False)),
         "fonts": {k: {"family": v["family"], "main_weight": v["main_weight"], "subtitle_weight": v["subtitle_weight"]} for k, v in spec["fonts"].items()},
         "ratios": spec["ratios"],
         "color_presets": spec["color_presets"],
@@ -392,6 +412,7 @@ def cmd_compose(args: argparse.Namespace) -> int:
             lang=args.lang,
             font_path=args.font,
             policy_path=args.policy,
+            allow_light_override=bool(args.allow_light_override),
         )
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -419,7 +440,8 @@ def main(argv: list[str] | None = None) -> int:
     p_comp.add_argument("--ratio", required=True, help="Target ratio: 1:1 (1080x1080), 3:4 (1080x1440), 4:3 (1440x1080), or 16:9 (1920x1080).")
     p_comp.add_argument("--title", required=True, help="1-line topic-noun main title.")
     p_comp.add_argument("--question", required=True, help=r"2-line question subtitle separated with \n.")
-    p_comp.add_argument("--palette", default=None, help="Locked preset from cover_typography.color_presets (default: daylight_terracotta).")
+    p_comp.add_argument("--palette", default=None, help="Locked dark series preset from cover_typography.color_presets (default: dark_terracotta; dark_ocean_gold for cool-dark scenes).")
+    p_comp.add_argument("--allow-light-override", action="store_true", help="Explicit creator-authorized override permitting restricted light-background presets (daylight_terracotta / daylight_navy).")
     p_comp.add_argument("--lang", choices=("zh", "en"), default="zh", help="Language typography lock (zh or en).")
     p_comp.add_argument("--font", type=Path, default=None, help="Explicit path to a font file of the locked family.")
     p_comp.add_argument("--output", type=Path, required=True, help="Output PNG path.")

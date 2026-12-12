@@ -57,6 +57,8 @@
     "topic_selection": {
       "audience_category": "ordinary_adults",
       "selection_origin": "editorial",
+      "editorial_screen": null,
+      "duplicate_check": null,
       "conflict_or_question": "",
       "adult_relevance": "",
       "knowledge_increment": "",
@@ -99,6 +101,9 @@
       ],
       "setups": [
         { "element": "", "shot_id": "", "shown_at_s": null, "paid_off_at_s": null, "payoff_scope_id": "" }
+      ],
+      "counterexample_spans": [
+        { "label": "", "start_s": null, "end_s": null }
       ],
       "hook": {
         "pattern": "",
@@ -169,6 +174,8 @@
     "font_version": "",
     "color_spaces": { "source": "", "working": "", "output": "" },
     "keyframe_scales": {},
+    "planned_cut_times_s": [],
+    "vertical_strategy": "",
     "approved_film_reference": {
       "kind": "initial_style_reference",
       "reference": { "file": "", "sha256": "" },
@@ -251,6 +258,7 @@
     "language": "zh-CN",
     "status": "pending",
     "voice_type": "pending",
+    "voice_preset_id": "mandarin-indextts25-clone-polished-v1",
     "script_file": "",
     "script_sha256": "",
     "audio_sha256": "",

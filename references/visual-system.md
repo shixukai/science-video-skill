@@ -4,7 +4,7 @@ This page owns visual craft, lighting/materials, disturbing-imagery safety, in-p
 
 ## Bright Style and Premium Materials
 
-Default to bright, well-lit real-world environments and crisp industrial subject lighting that make key forms, silhouettes, and finely finished materials immediately readable while preserving true colors, grounded contact shadows, and controlled highlights. **Never substitute a flat gray cardboard wall or pitch-black studio void for a real everyday/industrial setting** (dark environments are allowed ONLY when the actual explained physical phenomenon occurs in darkness, such as nighttime headlights or astronomy). Use [art direction](art-direction.md) for color roles, light hierarchy, and noise diagnosis, and return review media via [verified local links](../SKILL.md#local-review-links-and-bandwidth-conservation).
+“Bright” means **crisp, sculpted subject illumination and unmistakable material readability** — key forms, specular highlights, dark interfaces, and active state changes read immediately at phone scale. **Never equate “bright” with a washed-out white room, pale gray flat lighting, or lifted global exposure.** Choose background tone to maximize value hierarchy for the active medium: authentic real-world settings on `google_flow` realistic footage, and **high-contrast dark-graphite industrial studio staging** (or verified high-poly CAD hosts) on Controlled 3D mechanical cutaways and CG optical field views. **Never build cheap procedural white checkerboard/box-furniture toy rooms and never paste 2-triangle flat gray cardboard cards behind floating fragments.** Use [art direction](art-direction.md) for color roles, light hierarchy, and noise diagnosis, and return review media via [verified local links](../SKILL.md#local-review-links-and-bandwidth-conservation).
 
 ### Industrial Product Studio Material Standard
 
@@ -99,25 +99,25 @@ Compose one large recognizable subject inside a topic-matched realistic setting 
 
 ### Realistic Backgrounds for Every Cover
 
-Every commissioned cover across all ratios, languages, and routes MUST use a **realistic background** showing where the subject genuinely operates, occurs, or is tested, with credible perspective, lighting, materials, and depth ([original visual provenance](science-and-rights.md#original-visual-provenance-contract)). Cartoon scenery, flat graphics, unrelated scenery, and bare studio backdrops fail review. Keep the upper-left title zone calm and evenly lit (bright or dark) so flat type reads cleanly.
+Every commissioned cover across all ratios, languages, and routes MUST follow the **Unified Dark Series Cover Baseline** — pairing a **dark-toned realistic or industrial-studio topic background** (showing where the subject genuinely operates or revealing its sculpted cutaway under dramatic key/rim lighting, aligned with the approved fuel-nozzle, washer-balance-ring, and bladeless-fan covers) with an **uncluttered darkened upper-left title zone (`luma <= 0.22`)** so flat light-terracotta/gold and cream typography pops across the entire channel grid ([original visual provenance](science-and-rights.md#original-visual-provenance-contract)). Washed-out pale gray/white backgrounds, cartoon scenery, procedural toy rooms, flat graphics, and bare white studio walls fail review.
 
 ### Finished Cover Standards for Engineering and Manufacturing Topics
 
 | Item | Production & review standard |
 | --- | --- |
-| Content promise | Match the film's actual question and scope; never promise “全流程” or parameters the film omits |
-| Subject & framing | One large immediately recognizable subject (lower-center or center-right foreground/midground); keep outer housing visible if using a clean cutaway |
-| Materials & science | Accurate material light response (metal, glass, resin, frost, composites) with clean geometry and zero body-horror cutaways |
-| Title & question | **Strictly locked via `config/production-policy.json` (`cover_typography`) and `scripts/compose_cover.py` — never write ad-hoc typography scripts or tweak fonts/sizes/colors by eye.** **(1) Locked font:** Chinese uses **`Noto Sans SC`** only (`main_weight=850`, `subtitle_weight=740`, `allow_fallback_family=false`); English uses locked `fonts.en` (`800`/`700`). **(2) Fixed pixel grid (`no_auto_shrink=true` — shorten copy if overflowing):** `1:1` (`1080×1080`): `108/56 px` (`x=64,y=64`, EN `84/42`); `3:4` (`1080×1440`): `114/60 px` (`x=64,y=68`, EN `88/44`); `4:3` (`1440×1080`): `110/58 px` (`x=72,y=62`, EN `90/44`); `16:9` (`1920×1080`): `128/66 px` (`x=88,y=74`, EN `108/54`). Strictly **1-line** topic noun + **2-line** `\n`-separated question. **(3) Closed `cover_typography.color_presets` only (`stroke_shadow_or_backing=false`, flat fill, zero strokes/shadows/boxes):** `daylight_terracotta` (`#994B37` / `#193E4B`), `daylight_navy` (`#1E3246` / `#243F4D`), `dark_terracotta` (`#E39B78` / `#EAE4D8`), `dark_ocean_gold` (`#F2C14E` / `#E6F1F5`). Never rely on AI-rendered cover text. |
-| Background & light | Authentic topic setting with clean low-clutter upper-left title zone matching light (`luma >= 0.48`) or dark (`luma <= 0.22`) presets |
+| Content promise | Match the film's actual question and scope; never promise “全流程” or parameters the film omits. Show the **question state or a visible contrast** (the jammed pin glowing, two look-alike keys), never the solved answer state the film reveals later; record `depicted_state` (`question_state` / `contrast_state`) in the cover review, where `cover_guard.py` rejects `answer_state` |
+| Subject & framing | One large immediately recognizable subject (lower-center or center-right foreground/midground) lit with strong sculpted key/rim contrast against a dark background; keep outer housing recognizable if using a clean cutaway |
+| Materials & science | Accurate material light response (metal, brass, glass, resin, frost, liquids) with true silhouettes, zero toy-box primitives, and zero body-horror cutaways |
+| Title & question | **Strictly locked via `config/production-policy.json` (`cover_typography`) and `scripts/compose_cover.py` — never write ad-hoc typography scripts or tweak fonts/sizes/colors by eye.** **(1) Locked font:** Chinese uses **`Noto Sans SC`** only (`main_weight=850`, `subtitle_weight=740`, `allow_fallback_family=false`); English uses locked `fonts.en` (`800`/`700`). **(2) Fixed pixel grid (`no_auto_shrink=true` — shorten copy if overflowing):** `1:1` (`1080×1080`): `108/56 px` (`x=64,y=64`, EN `84/42`); `3:4` (`1080×1440`): `114/60 px` (`x=64,y=68`, EN `88/44`); `4:3` (`1440×1080`): `110/58 px` (`x=72,y=62`, EN `90/44`); `16:9` (`1920×1080`): `128/66 px` (`x=88,y=74`, EN `108/54`). Strictly **1-line** topic noun + **2-line** `\n`-separated question. **(3) Unified Dark Series Color Baseline (`stroke_shadow_or_backing=false`, flat fill, zero strokes/shadows/boxes):** Default **`dark_terracotta`** (`#E39B78` / `#EAE4D8`, matching 9:16 vertical feed headers) or cool-dark twin **`dark_ocean_gold`** (`#F2C14E` / `#E6F1F5` for deep ocean, ice, night sky, or cool blue/teal dark scenes). Light presets (`daylight_terracotta`, `daylight_navy`) are **disabled by default** and rejected by `compose_cover.py`, `cover_guard.py`, and `deliver_episode.py` unless the creator explicitly authorizes a light override (`--allow-light-override`). Never rely on AI-rendered cover text. |
+| Background & light | Unified dark-toned realistic/industrial setting with clean low-clutter darkened upper-left title zone (`luma <= 0.22`) decoupling cover identity from body scene brightness |
 | Ratios & delivery | Independently compose requested ratios (default `3:4` + `4:3`); bind finished images, text-free bases, editable text layers, phone thumbnails, comparisons, and receipts in `qa.covers` |
 
 ### Production Workflow
 
-1. Lock subject, authentic setting, and 1-line title + 2-line question.
-2. Build clean text-free art per commissioned ratio, then typeset strictly via:
-   `python -X utf8 scripts/compose_cover.py compose <raw.png> --ratio <1:1|3:4|4:3|16:9> --title <1-line> --question <line1\nline2> --palette <daylight_terracotta|daylight_navy|dark_terracotta|dark_ocean_gold> --lang <zh|en> --output <out.png> --report <new-receipt.json>`
-3. Inspect full-size exports and phone thumbnails (`270 px` portrait / `360 px` landscape) plus disturbing-imagery safety; recheck repairs independently.
+1. Lock subject, dark-toned realistic/industrial setting (`upper-left luma <= 0.22`), and 1-line title + 2-line question.
+2. Build clean text-free dark-toned cover art per commissioned ratio, then typeset strictly via:
+   `python -X utf8 scripts/compose_cover.py compose <raw-dark.png> --ratio <1:1|3:4|4:3|16:9> --title <1-line> --question <line1\nline2> --palette <dark_terracotta|dark_ocean_gold> --lang <zh|en> --output <out.png> --report <new-receipt.json>`
+3. Inspect full-size exports and phone thumbnails (`270 px` portrait / `360 px` landscape) plus disturbing-imagery safety; include the composed cover in the pre-render human 3–4 sample-still gate and recheck repairs independently.
 
 ### Actual Cover Image Binding and Release
 
@@ -125,7 +125,7 @@ Bind `qa.covers.visual_review {file, sha256}` using [cover-review-template.json]
 
 ### Series Cover Consistency at Publication
 
-Keep `Noto Sans SC` weights, per-ratio pixel grids, closed color presets, upper-left 1+2 hierarchy, editorial subject finish, and realistic contextual backgrounds strictly consistent across the series via `scripts/compose_cover.py`. Compare every new cover against the series baseline at full and phone sizes; verify selected cover and crop in G6 prerelease preview (post-submission verification stays with the user under [publication handoff](production-checkpoints.md#manual-clicks-and-publication-review-handoff)).
+Keep `Noto Sans SC` weights, per-ratio pixel grids, the **unified dark series color baseline (`dark_terracotta` / `dark_ocean_gold`, `luma <= 0.22` upper-left)**, upper-left 1+2 hierarchy, sculpted high-contrast subject lighting, and dark-toned realistic/industrial backgrounds strictly consistent across the series via `scripts/compose_cover.py`. Never let daytime body scenes pull covers into pale gray/white backgrounds. Compare every new cover against approved dark series baselines (e.g., `加油枪自动跳枪`, `洗衣机`, `无叶风扇`) at full and phone sizes; verify selected cover and crop in G6 prerelease preview (post-submission verification stays with the user under [publication handoff](production-checkpoints.md#manual-clicks-and-publication-review-handoff)).
 
 ### Transferable Practices from Approved Covers
 

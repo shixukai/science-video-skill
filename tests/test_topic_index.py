@@ -23,6 +23,16 @@ def _run_cli(argv):
 
 
 class TopicIndexTests(unittest.TestCase):
+    def test_no_rows_cannot_imply_novelty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for contents in (None, "", "unparseable"):
+                if contents is not None:
+                    (Path(tmp) / topic_index.TOPIC_INDEX_FILENAME).write_text(contents, encoding="utf-8")
+                rc, data = _run_cli(["check-duplicate","--archive-root",tmp,"--topic","Synthetic"])
+                self.assertEqual(rc, 2)
+                self.assertEqual(data["status"], "unchecked")
+                self.assertEqual(data["index_count"], 0)
+
     def test_init_index_imports_unindexed_and_skips_aliases(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -24,5 +24,5 @@
 
 ## 4. 各平台发前核对清单
 - **抖音创作者中心**: 合集=`<collection>` ｜ 必选标签=`科普` ｜ 同步=`抖音, 西瓜视频, 今日头条, 番茄小说` ｜ 禁止下载=`false` ｜ AI 声明=`true`
-- **小红书（用户自操作交付）**: 使用 16:9 横屏主视频 + 4:3 横屏封面（禁用 `-feed916.mp4`） ｜ 状态=`ready_for_user_handoff`
+- **小红书（Agent 协同发布）** ｜ 16:9 横屏主视频 + 4:3 横屏封面 ｜ 状态=`ready_for_agent_submission`
 - **YouTube**: `made_for_kids=false` ｜ 状态=`optional`

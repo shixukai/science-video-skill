@@ -64,6 +64,7 @@ class VoiceMasterBindingTests(unittest.TestCase):
                     'speed_factor':1,'pitch_shift_semitones':0,'dynamic_compression':False,
                     'per_shot_normalization':False}}]}
         self.narration = {'status':'ready','execution':copy.deepcopy(self.execution),
+            'voice_override':{'authorized_non_clone_mandarin':True,'reason':'legacy Qwen master-binding fixture','user_authorization_reference':'fixture explicit override'},
             'script_file':'script.txt','script_sha256':self.ref('script.txt')['sha256'],
             'audio_sha256':self.ref('master.wav')['sha256'],
             'generation_manifest':self.json('manifest.json',self.manifest),

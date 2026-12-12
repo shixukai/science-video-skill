@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Default series cloud neural TTS adapter using Microsoft Edge edge-tts.
+"""Paired English and explicitly-authorized fallback cloud TTS adapter using Microsoft Edge edge-tts.
 
-Synthesizes whole-episode continuous narration using the series default
-``zh-CN-YunxiNeural`` at ``+4%`` (or the paired English neural voice for
-bilingual editions), decodes to 48 kHz FLOAT32 WAV for ``prepare_voice_master.py``,
-records neural sentence/word boundary timestamps, and writes a hash-bound
-generation record compatible with ``check_episode.py``.
+Synthesizes whole-episode continuous narration for paired English editions
+(``en-US-AndrewMultilingualNeural`` at ``+4%``) or, ONLY when explicitly
+authorized by the creator via ``--allow-chinese-fallback``, cloud Mandarin
+fallback (``zh-CN-YunxiNeural`` at ``+4%``). Decodes to 48 kHz FLOAT32 WAV for
+``prepare_voice_master.py``, records neural sentence/word boundary timestamps,
+and writes a hash-bound generation record compatible with ``check_episode.py``.
 """
 
 from __future__ import annotations
@@ -218,6 +219,7 @@ def synthesize_edge(
     srt_out: Path | None = None,
     boundaries_out: Path | None = None,
     ffmpeg_bin: str = "ffmpeg",
+    allow_chinese_fallback: bool = False,
 ) -> dict[str, Any]:
     for p in (output_wav, record_path):
         if p.exists():
@@ -230,6 +232,24 @@ def synthesize_edge(
     defaults = load_profile_defaults(profile_path)
     is_en = language.lower().startswith(("en", "english"))
     norm_lang = "English" if is_en else "Chinese"
+    if norm_lang == "Chinese":
+        if not allow_chinese_fallback:
+            raise ValueError(
+                "Refusing silent Chinese fallback to Microsoft Edge edge-tts: Mandarin narration MUST use the "
+                "creator's local IndexTTS-2.5 cloned voice (scripts/synthesize_indextts2.py + voice-baseline.json). "
+                "If the local runtime or reference prompt is missing, STOP and ask the user instead of falling back; "
+                "pass --allow-chinese-fallback only with explicit user authorization for this episode."
+            )
+        conf_norm = str(confirmation_reference or "").strip().lower()
+        if (
+            not conf_norm
+            or conf_norm in {"pending", "auto", "fallback", "default", "n/a", "none"}
+            or "series default" in conf_norm
+        ):
+            raise ValueError(
+                "Explicit creator authorization reference required for --allow-chinese-fallback "
+                "(generic series default references cannot bypass the Mandarin clone lock)."
+            )
     eff_voice = voice or (defaults["en_speaker"] if is_en else defaults["speaker"])
     eff_rate = rate if rate is not None else defaults["rate"]
     eff_pitch = pitch if pitch is not None else defaults["pitch"]
@@ -348,6 +368,12 @@ def synthesize_edge(
         },
         "listening": {"status": "pending", "scope": "source_voice_track", "heard": False},
     }
+    if norm_lang == "Chinese":
+        record["voice_override"] = {
+            "authorized_chinese_fallback": True,
+            "reason": "explicit_user_authorized_chinese_fallback",
+            "user_authorization_reference": confirmation_reference,
+        }
     record_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return record
 
@@ -367,6 +393,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--srt-out", type=Path, help="Optional neural-aligned .srt output path.")
     p.add_argument("--boundaries-out", type=Path, help="Optional boundary metadata JSON path.")
     p.add_argument("--ffmpeg", default="ffmpeg", help="FFmpeg binary path.")
+    p.add_argument(
+        "--allow-chinese-fallback",
+        action="store_true",
+        help="Explicit creator override allowing non-clone edge-tts for Chinese narration (English needs no flag).",
+    )
     return p
 
 
@@ -387,6 +418,7 @@ def main(argv: list[str] | None = None) -> int:
             srt_out=args.srt_out,
             boundaries_out=args.boundaries_out,
             ffmpeg_bin=args.ffmpeg,
+            allow_chinese_fallback=bool(args.allow_chinese_fallback),
         )
     except Exception as exc:
         print(json.dumps({"status": "failed", "error": str(exc)}, ensure_ascii=False), file=sys.stderr)

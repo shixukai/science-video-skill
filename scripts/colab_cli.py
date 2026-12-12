@@ -136,11 +136,21 @@ _FAKE_BACKDROP_RE = re.compile(
     re.IGNORECASE,
 )
 _HERO_HOUSING_RE = re.compile(
-    r"(?:caliper|cal(?:full|cut|body|jaw|bridge)|brake_?body|hero_?body|housing|valve_?body|lock_?body|casing|knuckle|rotor_?carrier|nozzle_?body)",
+    r"(?:caliper|cal(?:full|cut|body|jaw|bridge)|brake_?body|hero_?body|housing|valve_?body|lock_?body|casing|knuckle|rotor_?carrier|nozzle_?body"
+    r"|printer|ac_?unit|outdoor_?unit|headphone|earcup|windshield|car_?body|appliance|chassis|shell)",
     re.IGNORECASE,
 )
 _PLANAR_EXEMPT_RE = re.compile(
-    r"(?:floor|wall|ceiling|desk|table|shelf|bench|plate|block|base|frame|panel|door|cabinet|book|crate|tile|board|pad|shim|bracket|disc|rotor|washer|flange|cover|lid|cap)",
+    r"(?:floor|wall|ceiling|desk|table|shelf|bench|plate|block|base|frame|door|cabinet|book|crate|tile|board|pad|shim|bracket|disc|rotor|washer|flange)",
+    re.IGNORECASE,
+)
+_SOLID_FIELD_NOODLE_RE = re.compile(
+    r"(?:sound_?wave|noise_?wave|anti_?wave|acoustic_?wave|phase_?wave|warm_?air|cold_?air"
+    r"|airflow_?(?:tube|pipe|bar|noodle|strip|ribbon)|heat_?(?:tube|bar|strip|ribbon)|streamline_?(?:tube|pipe|rod))",
+    re.IGNORECASE,
+)
+_TOY_MANNEQUIN_RE = re.compile(
+    r"(?:mannequin|dummy_?head|egg_?head|head_?proxy|human_?head|avatar_?head)",
     re.IGNORECASE,
 )
 
@@ -207,6 +217,8 @@ unapplied_uniform_scale = []
 viewport_only_mats = []
 fake_backdrops = {}
 box_heroes = {}
+solid_field_noodles = {}
+toy_mannequins = {}
 frame0_vis_objs = []
 
 for obj in scene.objects:
@@ -229,6 +241,10 @@ for obj in scene.objects:
     if box_hit is not None:
         box_hit["frame"] = int(scene.frame_current)
         box_heroes[obj.name] = box_hit
+    if _SOLID_FIELD_NOODLE_RE.search(obj.name):
+        solid_field_noodles[obj.name] = {"name": obj.name, "frame": int(scene.frame_current), "triangle_count": tri_count}
+    if _TOY_MANNEQUIN_RE.search(obj.name) and tri_count < 15000 and getattr(obj, "library", None) is None:
+        toy_mannequins[obj.name] = {"name": obj.name, "frame": int(scene.frame_current), "triangle_count": tri_count}
 
     total_polys += poly_count
     total_tris += tri_count
@@ -316,18 +332,24 @@ if f_end > f_start:
             if box_hit is not None:
                 box_hit["frame"] = bf
                 box_heroes[obj.name] = box_hit
+            if obj.name not in solid_field_noodles and _SOLID_FIELD_NOODLE_RE.search(obj.name):
+                solid_field_noodles[obj.name] = {"name": obj.name, "frame": bf, "triangle_count": tc}
+            if obj.name not in toy_mannequins and _TOY_MANNEQUIN_RE.search(obj.name) and tc < 15000 and getattr(obj, "library", None) is None:
+                toy_mannequins[obj.name] = {"name": obj.name, "frame": bf, "triangle_count": tc}
         body_rows.append({"frame": bf, "triangles": b_tris, "bbox_diag": _scene_bbox_diag(b_vis)})
 
 if body_rows:
     min_body_tris = min(r["triangles"] for r in body_rows)
     min_body_diag = min(r["bbox_diag"] for r in body_rows)
     min_body_diag_ratio = round(min_body_diag / frame0_bbox_diag, 4) if frame0_bbox_diag > 1e-6 else 1.0
+    # Allow focused dark-studio mechanical cutaways (>= 15,000 tris) while still catching empty void collapses (< 10,000 tris)
     env_vanished = bool(
         total_tris >= 20000
         and frame0_bbox_diag >= 0.5
+        and min_body_tris < 15000
         and (
-            min_body_tris < max(12000, int(total_tris * 0.20))
-            or (min_body_diag_ratio < 0.20 and min_body_tris < int(total_tris * 0.50))
+            min_body_tris < min(10000, int(total_tris * 0.20))
+            or (min_body_diag_ratio < 0.12 and min_body_tris < 10000)
         )
     )
 else:
@@ -499,6 +521,8 @@ stats = {
     "fake_backdrop_objects": list(fake_backdrops.values()),
     "body_scene_persistence": body_scene_persistence,
     "primitive_box_hero_objects": list(box_heroes.values()),
+    "solid_field_noodle_objects": list(solid_field_noodles.values()),
+    "toy_mannequin_objects": list(toy_mannequins.values()),
     "camera_staging": camera_staging,
     "color_management": {
         "display_device": getattr(ds, "display_device", None),
@@ -634,10 +658,33 @@ def evaluate_industrial_audit(
                 "code": "primitive_box_hero_detected",
                 "severity": "blocking",
                 "message": (
-                    f"{len(box_heroes)} curved/cast hero housing mesh(es) have >=75% surface area on <=6 flat planes "
+                    f"{len(box_heroes)} curved/cast hero or appliance housing mesh(es) have >=75% surface area on <=6 flat planes "
                     "(rectangular box substitute detected); replace with true sculpted curved/cast CAD silhouettes or open-licensed glTF."
                 ),
                 "items": box_heroes[:20],
+            })
+        solid_noodles = list(stats.get("solid_field_noodle_objects") or [])
+        if solid_noodles:
+            blocking.append({
+                "code": "solid_field_noodle_detected",
+                "severity": "blocking",
+                "message": (
+                    f"{len(solid_noodles)} solid mesh tube/noodle object(s) representing invisible acoustic waves, airflow, or heat detected; "
+                    "never model sound waves or thermal/air streams as solid plastic noodles—route fluid/weather/acoustic/thermal topics to "
+                    "Google Flow + 2D/optical field layers or vork particle/volumetric shaders."
+                ),
+                "items": solid_noodles[:20],
+            })
+        toy_mannequins = list(stats.get("toy_mannequin_objects") or [])
+        if toy_mannequins:
+            blocking.append({
+                "code": "toy_mannequin_standin_detected",
+                "severity": "blocking",
+                "message": (
+                    f"{len(toy_mannequins)} low-poly procedural mannequin/egg-head human proxy object(s) detected; "
+                    "never build primitive mannequin heads in Python—route human/everyday scenes to Google Flow realism or verified high-detail licensed assets."
+                ),
+                "items": toy_mannequins[:20],
             })
         if total_tris < min_scene_triangles:
             warnings.append({

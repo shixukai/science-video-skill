@@ -186,14 +186,28 @@ def check(root):
              "default IndexTTS-2.5 configuration and use_emo_text=False required")
         need(not _has_private_path(indextts2),
              "private local paths must stay outside public series-profile.json")
+        qwen3_clone = voice.get("qwen3_tts_clone", {})
+        need(isinstance(qwen3_clone, dict)
+             and qwen3_clone.get("adapter") == "scripts/synthesize_qwen3_clone.py"
+             and qwen3_clone.get("provider") == "Qwen3-TTS"
+             and qwen3_clone.get("backend") == "local_qwen3_tts_clone"
+             and qwen3_clone.get("model_id") == "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+             and qwen3_clone.get("voice_preset_id") == "mandarin-qwen3-base-clone-polished-v1"
+             and qwen3_clone.get("speaker") == "user_clone"
+             and (root / "scripts/synthesize_qwen3_clone.py").is_file(),
+             "sanctioned Qwen3-TTS-Base voice clone configuration required")
+        need(not _has_private_path(qwen3_clone),
+             "private local paths must stay outside public series-profile.json")
         edge = voice.get("edge_fallback", {})
         need(isinstance(edge, dict) and edge.get("provider") == "Microsoft Edge"
              and edge.get("backend") == "edge-tts"
              and edge.get("speaker") == "zh-CN-YunxiNeural"
              and edge.get("en_speaker") == "en-US-AndrewMultilingualNeural"
              and edge.get("rate") == "+4%"
+             and edge.get("allow_chinese_without_explicit_override") is False
+             and edge.get("chinese_override_required") is True
              and (root / "scripts/synthesize_edge_tts.py").is_file(),
-             "paired English and cloud fallback edge-tts configuration required")
+             "paired English edge-tts configuration with no silent Mandarin fallback required")
         polish = voice.get("speech_polish_preset", {})
         need(isinstance(polish, dict) and polish.get("id") == "mandarin-clone-polish-v1"
              and polish.get("processing_mode") == "whole_track_speech_polish"
@@ -213,6 +227,8 @@ def check(root):
              and execution.get("confirmation_scope") == "available_context"
              and execution.get("prefer_existing_project") is True
              and execution.get("missing_location_action") == "ask_user"
+             and execution.get("allow_silent_mandarin_fallback") is False
+             and execution.get("chinese_fallback_requires_explicit_user_override") is True
              and execution.get("auto_create_environment") is False
              and execution.get("auto_download_model") is False
              and set(execution.get("modes", [])) == {"local_project", "service"},
@@ -335,6 +351,12 @@ def check(root):
              and 0 < retention.get("final_answer_min_ratio", 0) < 1
              and 0 < retention.get("answer_to_end_review_s", 0) <= 15
              and 0 < retention.get("payoff_gap_review_s", 0) <= 60, "retention review points out of range")
+        need(0 < retention.get("ending_tail_min_s", 0) <= retention.get("answer_to_end_review_s", 0)
+             and -70 <= retention.get("speech_gate_dbfs", 0) < -20
+             and 0 < retention.get("speech_gap_min_s", 0) <= 1
+             and 0 < retention.get("planned_cut_match_tolerance_s", 0) <= 1
+             and 0 < retention.get("counterexample_max_ratio", 0) < 0.5,
+             "retention measured-ending, shot-distinctness and counterexample review points out of range")
         feed = policy.get("feed_package", {})
         need(feed.get("owner") == "references/viral-appeal-and-packaging.md#package-the-landscape-master-for-vertical-feeds"
              and feed.get("tool") == "scripts/feed_package.py" and (root / str(feed.get("tool"))).is_file()
@@ -349,6 +371,12 @@ def check(root):
              and feed.get("default_palette") not in feed.get("contrast", {}).get("exempt_palettes", [None])
              and 0 < feed.get("contrast", {}).get("band_max_relative_luminance", 1) <= 0.1,
              "vertical feed package must stay a reviewed derivative of the landscape master")
+        native = feed.get("native_vertical", {})
+        need(0.3 <= feed.get("min_picture_screen_ratio", 0) <= 1.0
+             and 0 < native.get("text_region_luma_max", 0) <= 0.35
+             and 0.5 <= native.get("luma_percentile", 0) <= 1.0
+             and 1 <= native.get("sample_fps", 0) <= 10,
+             "feed_package native vertical and subject screen-share thresholds out of range")
         need(isinstance(feed.get("font_candidates"), list) and bool(feed.get("font_candidates"))
              and all(isinstance(c, str) and bool(c.strip()) and PROPRIETARY_FONT.search(c) is None
                      for c in feed.get("font_candidates", [])),

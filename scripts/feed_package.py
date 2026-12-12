@@ -1,6 +1,17 @@
 #!/usr/bin/env python3
 """Compose the 1080x1920 vertical feed package from an accepted 16:9 master.
 
+Two picture modes:
+
+- **letterbox** (16:9 input): the landscape master is scaled to the canvas
+  width between flat header/caption bands. The picture then fills only ~32% of
+  the phone screen (~42% at max zoom); the report warns with
+  ``small_subject_letterbox`` below ``feed_package.min_picture_screen_ratio``.
+- **native vertical** (9:16 input): a separately rendered vertical camera pass
+  fills the whole screen; header and captions are overlaid without backing, so
+  the tool measures the picture behind them and refuses bright title/caption
+  zones (``feed_package.native_vertical.text_region_luma_max``).
+
 Two caption modes:
 
 - **caption band** (default when a textless master exists): pass the textless
@@ -242,14 +253,15 @@ def layout(policy, src_w, src_h, zoom, caption_band=False):
     """Return picture geometry for the given zoom and caption mode inside the package canvas."""
     if not (1.0 <= zoom <= policy["max_zoom"]):
         raise ValueError("zoom must be between 1.0 and feed_package.max_zoom")
-    cw, _ = policy["canvas"]
+    cw, ch = policy["canvas"]
     scaled_w = _even(cw * zoom)
     scaled_h = _even(scaled_w * src_h / src_w)
     center = policy["caption_band"]["picture_center_y"] if caption_band else policy["picture_center_y"]
     top = _even(center - scaled_h / 2)
     geo = {"mode": "caption_band" if caption_band else "burned_in_captions",
            "scaled_w": scaled_w, "scaled_h": scaled_h, "picture_top": top, "picture_bottom": top + scaled_h,
-           "crop_fraction_each_side": round((scaled_w - cw) / 2 / scaled_w, 4)}
+           "crop_fraction_each_side": round((scaled_w - cw) / 2 / scaled_w, 4),
+           "picture_screen_ratio": round(scaled_h / ch, 3)}
     if caption_band:
         band = policy["caption_band"]
         line_h = round(band["size"] * band["line_spacing"])
@@ -259,6 +271,57 @@ def layout(policy, src_w, src_h, zoom, caption_band=False):
             raise ValueError("caption band does not fit above the bottom safe area; lower the zoom")
         geo.update(caption_top=top_y, caption_bottom=baseline_box, caption_line_h=line_h)
     return geo
+
+
+def layout_native(policy, caption_band=False):
+    """Full-bleed geometry for a natively rendered 9:16 picture: header and captions overlay the picture."""
+    cw, ch = policy["canvas"]
+    geo = {"mode": "native_vertical_caption_overlay" if caption_band else "native_vertical",
+           "scaled_w": cw, "scaled_h": ch, "picture_top": 0, "picture_bottom": ch,
+           "crop_fraction_each_side": 0.0, "picture_screen_ratio": 1.0,
+           "header_top": policy["header"]["top_safe_y"]}
+    if caption_band:
+        band = policy["caption_band"]
+        line_h = round(band["size"] * band["line_spacing"])
+        bottom = band["bottom_safe_y"]
+        geo.update(caption_top=bottom - line_h * band["max_lines"], caption_bottom=bottom, caption_line_h=line_h)
+    return geo
+
+
+def _percentile(values, q):
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    idx = min(len(ordered) - 1, max(0, int(round(q * (len(ordered) - 1)))))
+    return ordered[idx]
+
+
+def text_region_luma(master, regions, policy):
+    """Percentile mean luma (0-1, display-encoded) of each text region across sampled frames."""
+    nv = policy["native_vertical"]
+    cw, ch = policy["canvas"]
+    w, h = 270, 480
+    run = subprocess.run(["ffmpeg", "-v", "error", "-i", str(master), "-an",
+                          "-vf", f"fps={nv['sample_fps']},scale={w}:{h}:flags=area,format=gray",
+                          "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                         capture_output=True, check=True, timeout=1800)
+    raw, n = run.stdout, w * h
+    frames = [raw[i * n:(i + 1) * n] for i in range(len(raw) // n)]
+    if not frames:
+        raise ValueError("native vertical master frames could not be decoded")
+    sx, sy = w / cw, h / ch
+    out = {}
+    for name, (x0, y0, x1, y1) in regions.items():
+        a, b = max(0, int(x0 * sx)), min(w, max(int(x0 * sx) + 1, int(x1 * sx)))
+        c, d = max(0, int(y0 * sy)), min(h, max(int(y0 * sy) + 1, int(y1 * sy)))
+        means = []
+        for frame in frames:
+            total = 0
+            for row in range(c, d):
+                total += sum(frame[row * w + a:row * w + b])
+            means.append(total / (255.0 * (b - a) * (d - c)))
+        out[name] = round(_percentile(means, nv["luma_percentile"]), 4)
+    return out
 
 
 def _text_width(draw, text, font):
@@ -309,13 +372,16 @@ class Renderer:
     def caption_width(self, text):
         return self.width(text, self.caption_font)
 
-    def header_box(self, question_lines, picture_top):
+    def header_box(self, question_lines, geo):
         h = self.policy["header"]
         q_line = round(h["question_size"] * h["line_spacing"])
         block = h["topic_size"] + h["topic_question_gap"] + q_line * len(question_lines)
-        top = picture_top - h["gap_above_picture"] - block
-        if top < h["top_safe_y"]:
-            raise ValueError("header does not fit between the top safe area and the picture; shorten it or lower the zoom")
+        if "header_top" in geo:
+            top = geo["header_top"]
+        else:
+            top = geo["picture_top"] - h["gap_above_picture"] - block
+            if top < h["top_safe_y"]:
+                raise ValueError("header does not fit between the top safe area and the picture; shorten it or lower the zoom")
         return top, top + block, q_line
 
     def check_header(self, topic, question_lines):
@@ -340,12 +406,15 @@ class Renderer:
             if self.width(text, font) > h["max_width"]:
                 raise ValueError("header line too wide; break the question by meaning instead of shrinking type: " + text)
 
-    def frame(self, topic, question_lines, caption_lines, geo, out_png):
+    def frame(self, topic, question_lines, caption_lines, geo, out_png, transparent=False):
         h = self.policy["header"]
         cw, ch = self.policy["canvas"]
-        img = self.Image.new("RGB", (cw, ch), self.palette["band"])
+        if transparent:
+            img = self.Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+        else:
+            img = self.Image.new("RGB", (cw, ch), self.palette["band"])
         draw = self.ImageDraw.Draw(img)
-        top, bottom, q_line = self.header_box(question_lines, geo["picture_top"])
+        top, bottom, q_line = self.header_box(question_lines, geo)
         draw.text((h["left_x"], top), topic, font=self.topic_font, fill=self.palette["topic"])
         y = top + h["topic_size"] + h["topic_question_gap"]
         for line in question_lines:
@@ -418,10 +487,17 @@ def compose(master, topic, question, output, policy, zoom=None, font=None, repor
     zoom = policy["default_zoom"] if zoom is None else zoom
     meta, vstream, astream = _probe(master)
     src_w, src_h = int(vstream["width"]), int(vstream["height"])
-    if abs(src_w / src_h - 16 / 9) > 0.01:
-        raise ValueError("feed package expects a 16:9 master")
+    if abs(src_w / src_h - 16 / 9) <= 0.01:
+        native = False
+    elif abs(src_w / src_h - 9 / 16) <= 0.01:
+        native = True
+        if zoom != 1.0:
+            raise ValueError("a native 9:16 master is already full-bleed; do not zoom it")
+    else:
+        raise ValueError("feed package expects a 16:9 landscape master or a native 9:16 vertical master")
     duration = float(meta["format"]["duration"])
-    geo = layout(policy, src_w, src_h, zoom, caption_band=captions is not None)
+    geo = layout_native(policy, caption_band=captions is not None) if native else \
+        layout(policy, src_w, src_h, zoom, caption_band=captions is not None)
     font_path = find_font(policy, font)
     palette = palette or policy["default_palette"]
     colors, contrast = check_palette(policy, palette)
@@ -437,7 +513,29 @@ def compose(master, topic, question, output, policy, zoom=None, font=None, repor
     band_cues = [(s, e, "\n".join(l)) for s, e, l, _ in fitted]
     states = build_states(duration, band_cues, ending_from)
     rate = vstream.get("avg_frame_rate") or vstream.get("r_frame_rate") or "24/1"
-    cw, _ = policy["canvas"]
+    cw, ch = policy["canvas"]
+    warnings, region_luma = [], None
+    if native:
+        # Flat header/caption text has no backing, so the picture behind it must stay dark (cover-style rule).
+        h = policy["header"]
+        longest = max([lines, end_lines] if end_lines else [lines], key=len)
+        h_top, h_bottom, _ = renderer.header_box(longest, geo)
+        regions = {"header": (h["left_x"], h_top, h["left_x"] + h["max_width"], h_bottom)}
+        if captions is not None:
+            regions["captions"] = (band["left_x"], geo["caption_top"], band["left_x"] + band["max_width"],
+                                   geo["caption_bottom"])
+        region_luma = text_region_luma(master, regions, policy)
+        limit = policy["native_vertical"]["text_region_luma_max"]
+        bright = {k: v for k, v in region_luma.items() if v > limit}
+        if bright:
+            raise ValueError("native vertical picture is too bright behind %s (p%d luma %s > %.2f); keep the top "
+                             "title zone and bottom caption zone dark in the vertical camera framing, or use the "
+                             "16:9 letterbox mode" % ("/".join(bright), round(100 * policy["native_vertical"]["luma_percentile"]),
+                                                     bright, limit))
+    elif geo["picture_screen_ratio"] < policy.get("min_picture_screen_ratio", 0):
+        warnings.append("small_subject_letterbox: the picture fills %.0f%% of the phone screen (< %.0f%%); for "
+                        "Douyin-primary films render a native 9:16 camera pass and compose it full-bleed"
+                        % (100 * geo["picture_screen_ratio"], 100 * policy["min_picture_screen_ratio"]))
     header_boxes = []
     with tempfile.TemporaryDirectory(prefix="feed-package-") as tmp:
         tmp = Path(tmp)
@@ -447,16 +545,22 @@ def compose(master, topic, question, output, policy, zoom=None, font=None, repor
             if key not in rendered:
                 png = tmp / ("state%04d.png" % len(rendered))
                 header_boxes.append(renderer.frame(topic, end_lines if ending else lines,
-                                                   text.split("\n") if text else None, geo, png))
+                                                   text.split("\n") if text else None, geo, png,
+                                                   transparent=native))
                 rendered[key] = png
             listing += ["file '%s'" % rendered[key].name, "duration %.3f" % (end - start)]
         listing.append("file '%s'" % rendered[(states[-1][2], states[-1][3])].name)
         concat = tmp / "states.ffconcat"
         concat.write_text("\n".join(listing) + "\n", encoding="utf-8")
-        vf = (f"[0:v]fps={rate},format=rgb24[bg];"
-              f"[1:v]scale={geo['scaled_w']}:{geo['scaled_h']}:flags=lanczos,"
-              f"crop={cw}:{geo['scaled_h']}:(iw-{cw})/2:0,setsar=1[pic];"
-              f"[bg][pic]overlay=0:{geo['picture_top']}:shortest=1,format=yuv420p[v]")
+        if native:
+            vf = (f"[1:v]fps={rate},scale={cw}:{ch}:flags=lanczos,setsar=1,format=rgb24[pic];"
+                  f"[0:v]fps={rate},format=rgba[ovl];"
+                  f"[pic][ovl]overlay=0:0:shortest=1,format=yuv420p[v]")
+        else:
+            vf = (f"[0:v]fps={rate},format=rgb24[bg];"
+                  f"[1:v]scale={geo['scaled_w']}:{geo['scaled_h']}:flags=lanczos,"
+                  f"crop={cw}:{geo['scaled_h']}:(iw-{cw})/2:0,setsar=1[pic];"
+                  f"[bg][pic]overlay=0:{geo['picture_top']}:shortest=1,format=yuv420p[v]")
         args = ["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat), "-i", str(master),
                 "-filter_complex", vf, "-map", "[v]"]
         if astream is not None:
@@ -474,7 +578,8 @@ def compose(master, topic, question, output, policy, zoom=None, font=None, repor
         "schema_version": 2,
         "tool": "scripts/feed_package.py",
         "source_master": {"file": rel(master), "sha256": sha256_file(master), "width": src_w, "height": src_h,
-                          "kind": "textless_master" if captions else "captioned_master"},
+                          "kind": "textless_master" if captions else "captioned_master",
+                          "orientation": "native_vertical" if native else "landscape"},
         "output": {"file": rel(output), "sha256": sha256_file(output),
                    "width": out_v.get("width"), "height": out_v.get("height"),
                    "frame_rate": out_v.get("avg_frame_rate"), "audio_stream": out_a is not None},
@@ -490,6 +595,8 @@ def compose(master, topic, question, output, policy, zoom=None, font=None, repor
                       "wrapped": [{"start": s, "end": e, "lines": l} for s, e, l, _ in fitted]}
                      if captions else None),
         "geometry": dict(geo, zoom=zoom),
+        "text_region_luma": region_luma,
+        "warnings": warnings,
         "phone_view": {"status": "pending", "reviewer": "", "header_legible": None,
                        "captions_legible_and_breaks_ok": None if captions else "not_applicable",
                        "first_5s_observation": "", "crop_check": "not_applicable" if zoom == 1.0 else "pending",
@@ -501,8 +608,10 @@ def compose(master, topic, question, output, policy, zoom=None, font=None, repor
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    c = sub.add_parser("compose", help="compose the vertical feed package from an accepted 16:9 master")
-    c.add_argument("master", type=Path, help="textless master with --captions, otherwise the captioned master")
+    c = sub.add_parser("compose", help="compose the vertical feed package from an accepted 16:9 master or a native 9:16 master")
+    c.add_argument("master", type=Path,
+                   help="textless master with --captions, otherwise the captioned master; 16:9 is letterboxed, "
+                        "9:16 is composed full-bleed with text overlaid on its dark top/bottom zones")
     c.add_argument("--topic", required=True, help="topic noun, matching the cover main title")
     c.add_argument("--question", required=True, help="the film's question; separate 1-2 lines with \\n")
     c.add_argument("--captions", type=Path, help="formal SRT/VTT/ASS caption file; renders the caption band")
@@ -522,7 +631,8 @@ def main(argv=None):
                          args.report, captions=args.captions, ending_question=args.ending_question,
                          ending_from=args.ending_from, palette=args.palette)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        print(json.dumps({"report": str(args.report), "output": report["output"]}, ensure_ascii=False, indent=2))
+        print(json.dumps({"report": str(args.report), "output": report["output"], "warnings": report["warnings"]},
+                         ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
         print("ERROR:", exc, file=sys.stderr)

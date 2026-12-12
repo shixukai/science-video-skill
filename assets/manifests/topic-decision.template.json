@@ -15,9 +15,79 @@
   "collection": "<standing Douyin collection title>",
   "one_sentence_answer": "<what the viewer can explain or judge after watching>",
   "closest_comparison": "<strongest existing work/channel comparison and what remains unexplained>",
+  "editorial_screen": {
+    "everyday_incident": "<actual situation and consequence>",
+    "incident_source": "<specific URL or evidence:ID>",
+    "daily_reach": {
+      "audience": "<general_public only if the outcome crosses occupations and household types>",
+      "frequency": "<daily or most_days for the actual experience, not the object>",
+      "routine": "<what ordinary people repeatedly do and notice without special equipment or a rare fault>",
+      "basis": "<why the specific effect routinely reaches people beyond the incident, including limits>",
+      "source": "<independent everyday-use URL or evidence:ID distinct from incident_source>",
+      "inspected_at": "<inspected passage, observation or timestamp supporting that reach>"
+    },
+    "expected_result": "<plausible everyday prediction>",
+    "visible_test": "<one changed condition and observable contrast>",
+    "first_explanation": "<shortest honest first answer>",
+    "unresolved_result": "<observable result that this answer still fails to predict>",
+    "causal_link": "<verified missing interaction explaining that result>",
+    "single_reveal_sufficient": null,
+    "depth_review": {
+      "question": "<same question as title and topic.current.question>",
+      "everyday_change": "<one naturally varying condition that defeats the obvious prediction outside the demonstration>",
+      "disqualifiers": null,
+      "dependencies": [
+        {
+          "mechanism": "<first necessary physical or system interaction>",
+          "loss_if_removed": "<distinct observable failure without this interaction>",
+          "source": "<URL or evidence:ID>",
+          "inspected_at": "<specific section, figure or timestamp>"
+        },
+        {
+          "mechanism": "<second necessary interaction affecting the same outcome>",
+          "loss_if_removed": "<different observable failure with only the first interaction>",
+          "source": "<URL or evidence:ID>",
+          "inspected_at": "<specific supporting section, figure or timestamp>"
+        }
+      ]
+    },
+    "new_judgment": "<what a viewer can now predict>",
+    "strongest_objection": "<why a viewer would skip>",
+    "why_it_survives": "<evidence resolving that objection>",
+    "checked_on": "YYYY-MM-DD",
+    "queries": [
+      "<everyday phrasing>",
+      "<mechanism or demonstration alias>"
+    ],
+    "surfaces": [
+      "<first surface>",
+      "<independent second surface>"
+    ],
+    "coverage_limits": "<access and sample limits, including Douyin>",
+    "comparisons": [
+      {
+        "source": "<URL or evidence:ID>",
+        "inspected_at": "<passage or timestamp>",
+        "answer": "<actual causal answer>",
+        "visible_proof": "<actual demonstration or absence>",
+        "remaining_gap": "<specific unresolved prediction>",
+        "same_payoff": null
+      },
+      {
+        "source": "<URL or evidence:ID>",
+        "inspected_at": "<passage or timestamp>",
+        "answer": "<actual causal answer>",
+        "visible_proof": "<actual demonstration or absence>",
+        "remaining_gap": "<specific unresolved prediction>",
+        "same_payoff": null
+      }
+    ]
+  },
   "duplicate_check": {
-    "status": "clear",
-    "note": "Checked against 已制作科普选题索引.md plus archive/, release-candidate/, and review-pending/."
+    "status": "unchecked",
+    "index_exists": false,
+    "index_count": 0,
+    "note": ""
   },
   "primary_sources": [
     "S1: <textbook/datasheet/standard + exact condition & unit>"

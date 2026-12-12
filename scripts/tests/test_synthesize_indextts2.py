@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -296,6 +297,51 @@ class SynthesizeIndexTTS2Tests(unittest.TestCase):
         self.assertGreaterEqual(times[1][0] - times[0][1], 0.12)
         self.assertGreaterEqual(times[2][0] - times[1][1], 0.18)
         self.assertAlmostEqual(times[-1][1], 6.0, delta=0.01)
+
+    def test_check_only_preflight_reports_ready_and_missing_paths(self) -> None:
+        baseline_file = self.root / "voice-baseline-check.json"
+        baseline_payload = {
+            "schema_version": 1,
+            "preset_id": "mandarin-indextts25-clone-polished-v1",
+            "provider": "IndexTTS",
+            "backend": "local_indextts2",
+            "execution": {
+                "status": "confirmed",
+                "mode": "local_project",
+                "location": str(self.proj_dir),
+                "checkpoints_dir": str(self.ckpt_dir),
+                "cfg_path": str(self.cfg_path),
+                "confirmation_reference": "private baseline #5",
+            },
+            "voice": {
+                "speaker": "user_clone",
+                "language": "Chinese",
+                "reference_prompt": {
+                    "file": str(self.ref_prompt),
+                    "sha256": idx_adapter.sha256_file(self.ref_prompt),
+                },
+            },
+            "load_parameters": {"use_bf16": True, "use_cuda_kernel": False, "use_qwen_emo": False},
+            "generation_params": {"lang": "ZH", "duration_factor": 1.0, "interval_silence": 220, "paragraph_silence_s": 0.55, "use_emo_text": False},
+        }
+        baseline_file.write_text(json.dumps(baseline_payload), encoding="utf-8")
+
+        res_ok = idx_adapter.check_indextts2_readiness(baseline_path=baseline_file)
+        self.assertEqual(res_ok["status"], "ready")
+        self.assertEqual(res_ok["missing"], [])
+        self.assertEqual(res_ok["warnings"], [])
+        self.assertEqual(idx_adapter.main(["--check-only", "--baseline", str(baseline_file)]), 0)
+
+        self.ref_prompt.unlink()
+        res_no_prompt = idx_adapter.check_indextts2_readiness(baseline_path=baseline_file)
+        self.assertEqual(res_no_prompt["status"], "missing")
+        self.assertTrue(any("reference_prompt_missing" in m for m in res_no_prompt["missing"]), res_no_prompt)
+        self.assertEqual(idx_adapter.main(["--check-only", "--baseline", str(baseline_file)]), 1)
+
+        shutil.rmtree(self.proj_dir)
+        res_no_proj = idx_adapter.check_indextts2_readiness(baseline_path=baseline_file)
+        self.assertEqual(res_no_proj["status"], "missing")
+        self.assertTrue(any("project_dir_missing" in m for m in res_no_proj["missing"]), res_no_proj)
 
 
 if __name__ == "__main__":

@@ -12,8 +12,19 @@
 - **核心机制关键词**: `<keyword 1>、<keyword 2>`
 - **一句话答案与带走收获**: `<what viewers can explain or judge afterward>`
 
+## 自主选题的生活场景与新意核查
+
+- 真实遭遇、来源、原先的猜测、改变一个条件后的对照和看完能做的判断
+- 大多数人平常就会遇到的具体现象、频率和独立依据（`daily_reach`）。不能只证明物件常见，或某一群人天天用。
+- 日常哪一个条件变化会让直觉猜错（`depth_review.everyday_change`）？只在刻意搭的实验里才有疑问的题淘汰。
+- 先说出第一层答案，指出它仍解释不了的结果，再用同一个问题里的因果关系和对照实验解开。第一层已经讲完的题淘汰。
+- 最强的划走理由及仍值得看的依据
+- 两种搜法、独立检索渠道、核对日期和访问局限
+- 两份独立近似内容的原始链接、已看位置、实际答案、画面证明和未解决的问题
+- 对照 JSON 模板填写 `editorial_screen`。只有核实没有重复结论后才填写 `same_payoff=false`。
+
 ## 1. 查重与竞品对照
-- **选题索引查重 (`topic_index.py check-duplicate`)**: `clear` | `possible_overlap` | `remake_commissioned`
+- **选题索引查重 (`topic_index.py check-duplicate`)**: `unchecked` | `clear` | `possible_overlap` | `remake_commissioned`
 - **最强竞品与差异**: `<closest existing work + what remains unexplained>`
 
 ## 2. 观众拉力与转发设计

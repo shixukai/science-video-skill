@@ -119,7 +119,7 @@ Mandatory rules for every lifecycle move:
 ### Manual clicks and publication review handoff
 
 - **YouTube audience:** Apply standing `operations.youtube_made_for_kids` from [series profile](../config/series-profile.json) unless overridden for the video.
-- **Xiaohongshu:** Open the official publish page when requested; hand over adapted title, description (with `#科普`), and paste-ready directory + file paths for the accepted 16:9 landscape video master and finished 4:3 cover (`cover_4_3`) in one handoff. Paste plain text only into creator-focused fields; the creator operates navigation, uploads, topic picker, settings, and submission.
+- **Xiaohongshu.** Follow [the publishing Skill, Section 3.3](../skills/science-video-publishing/SKILL.src.md#33-xiaohongshu-agent-submission-169-landscape-video). For authorized releases the Agent uploads the `16:9` master and `4:3` cover, checks topics and declarations, and submits the note by default.
 - **File chooser handoff:** Provide the verified absolute directory in one standalone code block and exact file path in a second code block using native OS separators (`C:\...`). Hand off checked 9:16 feed packages for the Douyin composer group and accepted 16:9 landscape masters for Xiaohongshu and YouTube.
 - **Pacing & release spacing:** Let controls settle before clicking. Follow `operations.publication_spacing` (`recommended_min_gap_hours`, avoiding burst posts) unless explicitly overridden; never alter schedules autonomously.
 - **Stop after submission on ALL platforms:** Once submitted/scheduled or handed off in a ready composer, STOP interacting with that destination for the submitted work. Do NOT reload result pages, browse published posts, poll dashboards, screenshot results, or retry uncertain submissions. Record `submitted, creator review pending` or `ready for user submission`; record G7 work IDs/status only from user-supplied evidence when asked.
@@ -160,7 +160,7 @@ Hard gates (`H`) and calibratable starting points (`D`) come solely from [produc
 | Gate | Required output / check | Unlocks | Return on failure |
 | --- | --- | --- | --- |
 | G1 | Six topic groups, fact cards, explanation steps for all required scope, prerequisites, expression cards, prohibited depictions, internal science/logic review | Script & storyboard | Narrow topic / research |
-| G2 | Checked script, expression-plan review, actual working audio, full-episode shotbook, complete voiced rough cut viewed/heard continuously (checking every adjacent-shot join) | Finished art / sample | Script / shot order |
+| G2 | Checked script, expression-plan review, actual working clone audio (`--check-only` verified on `synthesize_indextts2.py` or `synthesize_qwen3_clone.py`; zero silent non-clone Mandarin fallback), full-episode shotbook, complete voiced rough cut viewed/heard continuously (checking every adjacent-shot join) | Finished art / sample | Script / shot order |
 | G3 | Three-scale art/forms, formal audio/captions, complete high-risk representative segment (binding difficulty cards, prerequisites & joins) + 0–5 s hook sample independently viewed/heard | Same-system expansion within verified scope | Art / action / sample |
 | G4 | Full film export, audio stems, captions, editable project, provenance & asset manifest | Formal G5 acceptance | Corresponding process |
 | G5 | Independent explanation & expression reviews on final export, L3 finesse, dual listening, captions, technical & viewing-safety checks | Delivery / release queue | Corresponding process |

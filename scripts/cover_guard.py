@@ -62,6 +62,15 @@ def validate_cover_typography(checks, row, name, label):
         checks.need(_norm_hex(typo.get("main_color_hex")) == _norm_hex(preset.get("main_hex"))
                     and _norm_hex(typo.get("subtitle_color_hex")) == _norm_hex(preset.get("subtitle_hex")),
                     label + " main_color_hex/subtitle_color_hex must exactly match locked preset " + palette)
+        series_allowed = spec.get("series_allowed_palettes")
+        if (spec.get("require_explicit_light_override") is True
+                and isinstance(series_allowed, list) and series_allowed
+                and palette not in series_allowed):
+            override_ok = (row.get("light_palette_override_authorized") is True
+                           and meaningful(row.get("light_palette_override_ref")))
+            checks.need(override_ok,
+                        label + " light palette " + repr(palette) + " violates unified dark series cover baseline ("
+                        + "/".join(series_allowed) + ") without explicit light_palette_override_authorized and light_palette_override_ref")
     checks.need(type(typo.get("main_lines")) is int and typo.get("main_lines") == spec.get("main_lines")
                 and type(typo.get("subtitle_lines")) is int and typo.get("subtitle_lines") == spec.get("subtitle_lines"),
                 label + " main_lines must be 1 and subtitle_lines must be 2")
@@ -201,6 +210,10 @@ def validate_cover_review(checks):
         for field in ("subject", "title", "question"):
             checks.need(meaningful(row.get(field)), label + " " + field + " required")
         checks.need(row.get("prohibited_elements") == [], label + " unresolved prohibited cover elements, such as a stylized background or subtitle capture")
+        # A question cover must show the unresolved state; the answer belongs to the film (20261210 pin-tumbler lesson).
+        checks.need(row.get("depicted_state", "question_state") in ("question_state", "contrast_state"),
+                    label + " depicted_state must be question_state or contrast_state; a cover showing the solved "
+                    "answer_state spoils the question it asks")
         preview = obj(row.get("mobile_preview"))
         image_size(checks, preview, label + " mobile preview")
         checks.need(preview.get("file") != reference.get("file"), label + " separate mobile preview required")

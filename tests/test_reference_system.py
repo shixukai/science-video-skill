@@ -50,6 +50,15 @@ class ReferenceSystemTests(unittest.TestCase):
     def test_indextts2_drive_literal_path_cannot_leak_into_public_profile(self):
         self.edit("config/series-profile.json", lambda d: d["audio"]["indextts2"].update(reference_prompt_policy="D:\\private\\prompt.wav"))
         self.errors("private local paths")
+    def test_silent_mandarin_fallback_cannot_be_enabled_in_execution_policy(self):
+        self.edit("config/series-profile.json", lambda d: d["audio"]["execution_policy"].update(allow_silent_mandarin_fallback=True))
+        self.errors("voice invocation confirmation policy")
+    def test_edge_fallback_cannot_bypass_chinese_override_requirement(self):
+        self.edit("config/series-profile.json", lambda d: d["audio"]["edge_fallback"].update(allow_chinese_without_explicit_override=True))
+        self.errors("no silent Mandarin fallback")
+    def test_qwen3_clone_private_paths_cannot_leak_into_public_profile(self):
+        self.edit("config/series-profile.json", lambda d: d["audio"]["qwen3_tts_clone"].update(reference_prompt="D:\\private\\prompt.wav"))
+        self.errors("private local paths")
     def test_speech_polish_preset_must_not_enable_echo(self):
         self.edit("config/series-profile.json", lambda d: d["audio"]["speech_polish_preset"].update(echo="room"))
         self.errors("speech polish")

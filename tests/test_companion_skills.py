@@ -40,7 +40,7 @@ class CompanionSkillsContractTests(unittest.TestCase):
             (ROOT / "skills/science-video-topic-selection/config/topic-positioning.json").read_text(encoding="utf-8")
         )
         for key in ("id", "preserves_user_commissioned_topics", "core_proposition",
-                    "content_mix_guidance", "question_framing", "scope_discipline"):
+                    "exclude_from_editorial_picks", "content_mix_guidance", "question_framing", "scope_discipline"):
             self.assertEqual(topic_cfg[key], series["editorial_positioning"][key], key)
 
     def test_publishing_profile_matches_series_operations(self):
@@ -68,8 +68,11 @@ class CompanionSkillsContractTests(unittest.TestCase):
         self.assertEqual(policy["feed_package"]["destinations"], ["douyin_composer_group"])
         self.assertIn("xiaohongshu", policy["feed_package"]["master_destinations"])
         pub_md = (ROOT / "skills/science-video-publishing/SKILL.src.md").read_text(encoding="utf-8")
-        self.assertIn("Xiaohongshu (user-operated composer handoff, 16:9 landscape video)", pub_md)
-        self.assertIn("NOT `-feed916.mp4`", pub_md)
+        xhs = pub_cfg["xiaohongshu"]
+        self.assertTrue(xhs["enabled"])
+        self.assertEqual(xhs["mode"], "agent_submission")
+        self.assertEqual(xhs["video_aspect_ratio"], "16:9")
+        self.assertEqual(xhs["cover_aspect_ratio"], "4:3")
         self.assertIn("pinned comment (`置顶评论`)", pub_md)
         topic_md = (ROOT / "skills/science-video-topic-selection/SKILL.src.md").read_text(encoding="utf-8")
         self.assertIn("everyday_pain_point", topic_md)

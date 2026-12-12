@@ -94,6 +94,11 @@ class LedgerTests(unittest.TestCase):
         ledger = rt.ledger_from_episode(data)
         self.assertTrue(any(m.startswith("setups[5].shown_at_s") for m in ledger["missing"]))
 
+    def test_template_carries_new_retention_fields(self):
+        template = json.loads((ROOT / "assets/episode-template.json").read_text(encoding="utf-8"))
+        self.assertIn("counterexample_spans", template["topic_alignment"]["opening"])
+        self.assertIn("planned_cut_times_s", template["design"])
+
     def test_template_carries_ledger_fields(self):
         template = json.loads((ROOT / "assets/episode-template.json").read_text(encoding="utf-8"))
         opening = template["topic_alignment"]["opening"]
@@ -109,6 +114,35 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("feed_package", template["deliverables"])
         self.assertIn("textless_master", template["deliverables"])
         self.assertIn("feed_package", template["qa"])
+
+
+class EndingAndShotChecks(unittest.TestCase):
+    def test_last_speech_end_reads_trailing_silence(self):
+        self.assertEqual(rt.last_speech_end([[1.0, 1.4], [64.19, None]], 64.4), 64.19)
+        self.assertEqual(rt.last_speech_end([[1.0, 1.4], [64.19, 65.04]], 65.04), 64.19)
+        self.assertEqual(rt.last_speech_end([[1.0, 1.4]], 64.4), 64.4)
+        self.assertEqual(rt.last_speech_end([], 10.0), 10.0)
+
+    def test_indistinct_planned_cuts(self):
+        found = rt.indistinct_planned_cuts([3.3, 7.5, 16.5], [3.267, 16.533], 0.25)
+        self.assertEqual([f["planned_s"] for f in found], [7.5])
+
+    def test_counterexample_overweight_flags_redundant_failure_demos(self):
+        data = episode(GOOD_STEPS)
+        data["topic_alignment"]["opening"]["counterexample_spans"] = [
+            {"label": "low tooth jam", "start_s": 22.9, "end_s": 31.7},
+            {"label": "high tooth jam", "start_s": 31.7, "end_s": 38.7},
+        ]
+        flags, intervals, _ = rt.ledger_flags(rt.ledger_from_episode(data), 69.5, RETENTION)
+        self.assertIn("counterexample_overweight", flags)
+        self.assertEqual(len(intervals["counterexample_overweight"]), 2)
+        data["topic_alignment"]["opening"]["counterexample_spans"] = [
+            {"label": "low tooth jam", "start_s": 22.9, "end_s": 31.7}]
+        flags, _, _ = rt.ledger_flags(rt.ledger_from_episode(data), 69.5, RETENTION)
+        self.assertNotIn("counterexample_overweight", flags)
+
+    def test_merged_length_handles_overlap(self):
+        self.assertAlmostEqual(rt.merged_length([[0, 5], [3, 8], [10, 12]]), 10.0)
 
 
 class FontResolutionTests(unittest.TestCase):
@@ -151,6 +185,19 @@ class FeedLayoutTests(unittest.TestCase):
     def test_zoom_outside_policy_is_rejected(self):
         with self.assertRaises(ValueError):
             feed_package.layout(FEED, 1920, 1080, FEED["max_zoom"] + 0.1)
+
+    def test_letterbox_reports_small_subject_ratio(self):
+        geo = feed_package.layout(FEED, 1920, 1080, 1.0, caption_band=True)
+        self.assertLess(geo["picture_screen_ratio"], FEED["min_picture_screen_ratio"])
+        geo = feed_package.layout(FEED, 1920, 1080, FEED["max_zoom"])
+        self.assertLess(geo["picture_screen_ratio"], FEED["min_picture_screen_ratio"])
+
+    def test_native_layout_is_full_bleed_inside_safe_areas(self):
+        geo = feed_package.layout_native(FEED, caption_band=True)
+        self.assertEqual(geo["picture_screen_ratio"], 1.0)
+        self.assertEqual(geo["header_top"], FEED["header"]["top_safe_y"])
+        self.assertEqual(geo["caption_bottom"], FEED["caption_band"]["bottom_safe_y"])
+        self.assertGreater(geo["caption_top"], geo["header_top"])
 
 
 class PaletteTests(unittest.TestCase):
@@ -251,6 +298,57 @@ class MediaTests(unittest.TestCase):
         self.assertIn("silent_mix_interval", report["flags"])
         self.assertIn("long_tail_after_answer", report["flags"])
         self.assertTrue((self.root / report["timeline"]["file"]).is_file())
+        self.assertEqual(report["measurements"]["tail_basis"], "final_mix")
+        self.assertGreaterEqual(report["measurements"]["post_sound_tail_s"], 3.5)
+        self.assertNotIn("abrupt_ending_tail", report["flags"])
+
+    def test_measure_flags_abrupt_ending_from_narration_stem(self):
+        clip = self.root / "abrupt.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=8",
+                        "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.003:sample_rate=48000",
+                        "-t", "6", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(clip)], check=True)
+        stem = self.root / "stem.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=300:sample_rate=48000",
+                        "-t", "5.8", str(stem)], check=True)
+        ep = self.root / "abrupt.json"
+        data = episode([{"scope_id": "R1", "time_s": 3.0, "opens_question": "", "closes_question": "main"}],
+                       promise=4.0, answer=3.0)
+        data["design"] = {"planned_cut_times_s": [2.0]}
+        ep.write_text(json.dumps(data), encoding="utf-8")
+        report = rt.measure(clip, ep, RETENTION, report_path=self.root / "abrupt-r.json", narration=stem)
+        self.assertEqual(report["measurements"]["tail_basis"], "narration_stem")
+        self.assertLess(report["measurements"]["post_sound_tail_s"], RETENTION["ending_tail_min_s"])
+        self.assertIn("abrupt_ending_tail", report["flags"])
+        self.assertIn("indistinct_adjacent_shots", report["flags"])
+
+    def test_native_vertical_master_composes_full_bleed_and_rejects_bright_text_zone(self):
+        try:
+            font = feed_package.find_font(FEED)
+        except ValueError:
+            self.skipTest("no CJK bold font on this machine")
+        dark = self.root / "native_dark.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0x101418:s=1080x1920:r=24",
+                        "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000", "-t", "2",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(dark)], check=True)
+        srt = self.root / "native.srt"
+        srt.write_text("1\n00:00:00,200 --> 00:00:01,600\n锁芯顺滑转开。\n", encoding="utf-8")
+        out = self.root / "native_feed.mp4"
+        report = feed_package.compose(dark, "弹子门锁", "钥匙齿只差半毫米\n怎么就拧不动？", out, FEED,
+                                      font=str(font), captions=srt, report_path=self.root / "native.json")
+        self.assertEqual(report["geometry"]["mode"], "native_vertical_caption_overlay")
+        self.assertEqual(report["geometry"]["picture_screen_ratio"], 1.0)
+        self.assertEqual(report["source_master"]["orientation"], "native_vertical")
+        self.assertEqual(report["warnings"], [])
+        self.assertEqual([report["output"]["width"], report["output"]["height"]], FEED["canvas"])
+        bright = self.root / "native_bright.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0xE0E0E0:s=1080x1920:r=24",
+                        "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(bright)], check=True)
+        with self.assertRaises(ValueError):
+            feed_package.compose(bright, "弹子门锁", "钥匙齿只差半毫米\n怎么就拧不动？", self.root / "bad_native.mp4",
+                                 FEED, font=str(font))
+        with self.assertRaises(ValueError):
+            feed_package.compose(dark, "弹子门锁", "为什么？", self.root / "zoom_native.mp4", FEED, zoom=1.2,
+                                 font=str(font))
 
     def test_feed_package_composes_vertical_canvas(self):
         try:
@@ -267,6 +365,7 @@ class MediaTests(unittest.TestCase):
         self.assertEqual([report["output"]["width"], report["output"]["height"]], FEED["canvas"])
         self.assertTrue(report["output"]["audio_stream"])
         self.assertEqual(report["phone_view"]["status"], "pending")
+        self.assertTrue(any(w.startswith("small_subject_letterbox") for w in report["warnings"]))
         with self.assertRaises(ValueError):
             feed_package.compose(master, "浮冰", "一\n二\n三", self.root / "bad.mp4", FEED, font=str(font))
 

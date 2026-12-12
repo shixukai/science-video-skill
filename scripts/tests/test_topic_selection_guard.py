@@ -40,6 +40,226 @@ class TopicSelectionTests(unittest.TestCase):
         self.assertEqual(self.errors(), [])
         self.assertNotIn('popularity', self.card)
 
+    def test_excluded_subject_in_open_pilot_or_demonstration(self):
+        for title in ("打 印 机进纸为何不停？", "Laser-printers feed", "搓纸轮为什么不打滑？",
+                      "两张纸一起走，下面那张怎么停住了？"):
+            with self.subTest(title=title):
+                self.data['topic']['current']['title'] = title
+                self.rejected('creator excluded')
+        self.data['topic']['current']['title'] = '两张纸怎么只走一张？'
+        self.card['causal_visualization'] = '让观众看清分纸垫'
+        self.rejected('creator excluded')
+
+    def test_exclusion_does_not_scan_reasons_or_block_unrelated_words(self):
+        self.data['topic']['current']['question'] = 'How fast can a sprinter run?'
+        self.card['editorial_screen']['depth_review']['question'] = self.data['topic']['current']['question']
+        self.card['alternatives'][0]['not_selected_reason'] = 'Creator ruled out printers.'
+        self.card['alternatives'][0]['not_selected_reason'] += ' 棘轮和推车也已排除。'
+        self.assertEqual(self.errors(), [])
+
+    def test_declined_families_follow_mechanisms_not_every_wheel(self):
+        for title in ('棘轮梅花扳手', '自行车飞轮', '手 推 车', '万向轮侧摆',
+                      '购物车轮子抖', 'caster shimmy', 'ratcheting wrench', 'bike freehub'):
+            with self.subTest(title=title):
+                self.data['topic']['current']['title'] = title
+                self.rejected('creator excluded')
+        for title in ('飞轮储能', '水龙头手柄', '购物车优惠券', '洗衣机滚筒'):
+            with self.subTest(title=title):
+                self.data['topic']['current']['title'] = title
+                self.assertEqual(self.errors(), [])
+        mechanism = self.card['editorial_screen']['depth_review']['dependencies'][0]
+        mechanism['mechanism'] = '换了外壳的超越离合器'
+        self.rejected('declined_ratchet_freewheel_family')
+
+    def test_public_and_frequent_are_independent_requirements(self):
+        screen = self.card['editorial_screen']
+        reach = screen.pop('daily_reach')
+        self.rejected('daily_reach')
+        for audience, frequency in (('specialists', 'daily'), ('general_public', 'occasional'),
+                                    ('general_public', None), ('unknown', 'most_days')):
+            with self.subTest(audience=audience, frequency=frequency):
+                screen['daily_reach'] = dict(reach, audience=audience, frequency=frequency)
+                self.rejected('general-public')
+        screen['daily_reach'] = dict(reach, frequency='daily')
+        self.assertEqual(self.errors(), [])
+
+    def test_single_incident_and_copied_claims_do_not_establish_reach(self):
+        screen = self.card['editorial_screen']
+        reach = screen['daily_reach']
+        screen['incident_source'] = 'https://example.org/thread'
+        for invalid in (dict(source='https://www.example.org/thread?share=2'),
+                        dict(source='pending'), dict(inspected_at='<placeholder>'),
+                        dict(routine=screen['everyday_incident']), dict(basis=reach['routine'])):
+            with self.subTest(invalid=invalid):
+                screen['daily_reach'] = dict(reach, **invalid)
+                self.rejected('daily_reach')
+
+    def test_depth_needs_an_ordinary_contrast_and_a_failed_prediction(self):
+        screen = self.card['editorial_screen']
+        for invalid in (None, '待定', screen['visible_test'], screen['daily_reach']['routine']):
+            with self.subTest(invalid=invalid):
+                screen['depth_review']['everyday_change'] = invalid
+                self.rejected('everyday_change')
+        screen['expected_result'] = screen['new_judgment']
+        self.rejected('failed everyday prediction')
+
+    def test_specific_commission_keeps_evidence_check(self):
+        self.data['topic']['current']['question'] = '打印机如何装配？'
+        del self.card['editorial_screen']
+        self.card.update(selection_origin='user_requested', user_request_reference='synthetic',
+                         scope_reason='Explicitly commissioned demonstration')
+        self.assertTrue(self.errors())
+        content = '请专门讲打印机如何装配'.encode()
+        (self.root/'explicit.txt').write_bytes(content)
+        self.card['user_request_evidence'] = {'file':'explicit.txt','sha256':hashlib.sha256(content).hexdigest()}
+        self.assertEqual(self.errors(), [])
+
+    def test_retired_angles_and_astronomy_are_rejected_before_production(self):
+        for question in ('土星的环去哪了', '银河系有多大', '为什么月球越走越远',
+                         '火车外轮多走的路', '钢珠怎样进入轴承', '铝板变易拉罐',
+                         '超市购物车在斜坡上靠什么停住'):
+            with self.subTest(question=question):
+                self.data['topic']['current']['question'] = question
+                self.rejected('creator excluded')
+
+    def test_unrelated_application_still_eligible(self):
+        for title in ('太阳能热水器', '轴承异响', '火车座椅', '易拉罐外壁水滴'):
+            with self.subTest(title=title):
+                self.data['topic']['current']['title'] = title
+                self.assertEqual(self.errors(), [])
+
+    def test_unsourced_everyday_premise_or_transparent_hype_blocked(self):
+        self.card['editorial_screen']['incident_source'] = 'real life'
+        self.card['editorial_screen']['new_judgment'] = '涨知识'
+        self.rejected('traceable source')
+        self.rejected('new_judgment')
+
+    def test_same_result_or_unread_comparison_is_not_a_winner(self):
+        for value in (True, None, 'false'):
+            self.card['editorial_screen']['comparisons'][0]['same_payoff'] = value
+            self.rejected('recycled or unverified')
+
+    def test_comparisons_must_be_distinct_and_inspected(self):
+        a, b = self.card['editorial_screen']['comparisons']
+        b['source'] = a['source'] + '?share=2'
+        a['inspected_at'] = ''
+        self.rejected('distinct original work')
+        self.rejected('inspected_at')
+
+    def test_repeat_query_and_search_surface_not_independent(self):
+        case = self.card['editorial_screen']
+        case.update(queries=['same', 'Same?'],surfaces=['site','site'])
+        self.rejected('formulations')
+        self.rejected('surfaces')
+
+    def test_no_selection_by_omitting_editorial_evidence(self):
+        del self.card['editorial_screen']
+        self.rejected('editorial_screen required')
+
+    def test_unchecked_or_unresolved_overlap_does_not_select(self):
+        row = self.card['duplicate_check']
+        row.update(index_exists=False)
+        self.rejected('unchecked')
+        row.update(index_exists=True, status='possible_overlap')
+        self.rejected('unresolved')
+        row.update(note='Synthetic independent mechanism and observable result', distinct_angle_verified=True)
+        self.assertEqual(self.errors(),[])
+        row.update(status='duplicate')
+        self.rejected('existing episode')
+
+    def test_one_step_and_unassessed_are_not_selections(self):
+        case = self.card['editorial_screen']
+        del case['single_reveal_sufficient']
+        self.rejected('single-reveal')
+        for value in (True, None, 'false'):
+            case['single_reveal_sufficient'] = value
+            self.rejected('single-reveal')
+
+    def test_repeating_first_answer_does_not_create_depth(self):
+        case = self.card['editorial_screen']
+        for field in ('unresolved_result','causal_link','new_judgment'):
+            old = case[field]
+            case[field] = case['first_explanation'] + '!'
+            self.rejected('depth test')
+            case[field] = old
+
+    def test_missing_or_template_depth_is_not_accepted(self):
+        case = self.card['editorial_screen']
+        del case['causal_link']
+        self.rejected('depth test')
+        case['causal_link'] = '<explain the next step>'
+        self.rejected('depth test')
+
+    def test_declined_drum_angle_is_narrow(self):
+        here = self.data['topic']['current']
+        for question in ('衣服明明一边一半，洗衣机怎么还会跳？', '滚筒内两团湿衣一样重为什么还抖',
+                         '洗衣机脱水，前后错位的衣物为什么会引起扭摆'):
+            with self.subTest(question=question):
+                here['question'] = question
+                self.rejected('creator excluded')
+        for question in ('洗衣机门封为什么积水', '洗衣机排水泵为什么振动', '洗碗机怎么烘干'):
+            with self.subTest(question=question):
+                here['question'] = question
+                self.card['editorial_screen']['depth_review']['question'] = question
+                self.assertEqual(self.errors(), [])
+
+    def test_depth_review_cannot_be_omitted_or_reused(self):
+        screen = self.card['editorial_screen']
+        review = screen.pop('depth_review')
+        self.rejected('depth_review required')
+        screen['depth_review'] = review
+        review['question'] = 'A different question'
+        self.rejected('different question')
+
+    def test_depth_review_blocks_toy_and_unassessed_cases(self):
+        review = self.card['editorial_screen']['depth_review']
+        for findings in (None, False, '[]', ['single_rule'], ['toy_arithmetic'],
+                         ['routine_sequence'], ['cosmetic_variant'], ['independent_facts']):
+            with self.subTest(findings=findings):
+                review['disqualifiers'] = findings
+                self.rejected('depth disqualifiers')
+        del review['disqualifiers']
+        self.rejected('depth disqualifiers')
+
+    def test_each_indispensable_mechanism_needs_its_own_loss_and_passage(self):
+        review = self.card['editorial_screen']['depth_review']
+        one, two = review['dependencies']
+        for deps in ([], [one], [one,None], [one, dict(two,mechanism=one['mechanism']+'!')],
+                     [one, dict(two,loss_if_removed=one['loss_if_removed']+'。')],
+                     [one, dict(two,loss_if_removed='<explain later>')]):
+            with self.subTest(deps=deps):
+                review['dependencies'] = deps
+                self.rejected('indispensable mechanisms')
+        for bad in (dict(two,source='unread'), dict(two,inspected_at='TODO'),
+                    dict(two,inspected_at=one['inspected_at']+'!')):
+            review['dependencies'] = [one,bad]
+            self.rejected('traceable source passage')
+        review['dependencies'] = [one,two]
+        self.assertEqual(self.errors(), [])
+
+    def test_simple_pairing_and_counting_vetoes_are_narrow(self):
+        for title in ('四个秤斗怎么配对装两袋', '坚果装两袋为何不能先凑100克',
+                      '把楼层键搬到电梯外面能少停几站'):
+            self.data['topic']['current']['title'] = title
+            self.rejected('creator excluded')
+        for title in ('包装机如何连续封口', '电梯的曳引系统'):
+            self.data['topic']['current']['title'] = title
+            self.assertEqual(self.errors(), [])
+
+    def test_depth_failure_stops_plan_and_g1(self):
+        del self.card['editorial_screen']['depth_review']
+        refresh_topic_selection_fixture(self.data)
+        plan, _ = check_episode.check(self.data, self.root, 'plan')
+        for errors in (plan, check_stage(self.data, self.root, 'G1')):
+            self.assertTrue(any('depth_review required' in e for e in errors), errors)
+
+    def test_daily_reach_failure_stops_plan_and_g1(self):
+        self.card['editorial_screen']['daily_reach']['frequency'] = 'occasional'
+        refresh_topic_selection_fixture(self.data)
+        plan, _ = check_episode.check(self.data, self.root, 'plan')
+        for errors in (plan, check_stage(self.data, self.root, 'G1')):
+            self.assertTrue(any('daily_reach' in issue for issue in errors), errors)
+
     def test_missing_card_blocks(self):
         self.data['brief'].pop('topic_selection'); self.rejected('selection card', False)
 
@@ -175,7 +395,9 @@ class TopicSelectionTests(unittest.TestCase):
         self.assertTrue(any('selection card' in e for e in check_stage(self.data, self.root, 'G1')))
 
     def test_sample_and_full_reject_before_any_adapter_subprocess(self):
-        self.card['disqualifiers'] = ['common_knowledge_only']; refresh_topic_selection_fixture(self.data)
+        self.card['disqualifiers'] = ['common_knowledge_only']
+        self.card['editorial_screen']['depth_review']['dependencies'].pop()
+        refresh_topic_selection_fixture(self.data)
         (self.root/'adapter.py').write_text('raise RuntimeError("must never run")')
         self.data['execution'] = {'entrypoint': {'file': 'adapter.py', 'sha256': hashlib.sha256((self.root/'adapter.py').read_bytes()).hexdigest()}}
         (self.root/'episode.json').write_text(json.dumps(self.data))
@@ -185,6 +407,7 @@ class TopicSelectionTests(unittest.TestCase):
                 code, record = render_gate.run_render(self.root/'episode.json', phase, [], phase+'.mp4', phase+'.json')
                 self.assertEqual(code, 1); self.assertEqual(record['result'], 'blocked')
                 self.assertTrue(any('disqualifiers' in e for e in record['preflight_errors']))
+                self.assertTrue(any('indispensable mechanisms' in e for e in record['preflight_errors']))
             child.assert_not_called()
 
     def test_cover_only_does_not_invent_topic_selection_approval(self):

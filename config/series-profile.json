@@ -1,36 +1,421 @@
 {
   "schema_version": 1,
   "id": "bright-nature-series",
-  "version": "2.0.0",
-  "status": "working_baseline_v2",
+  "version": "2.5.1",
+  "status": "working_baseline_v2_4",
   "adoption_scope": "Guidance and implementation defaults; not media, motion, science, platform or publication approval.",
   "editorial_positioning": {
     "id": "everyday-mechanism-visualization-v1",
     "status": "active_editorial_focus",
     "preserves_user_commissioned_topics": true,
     "scope": "Default editorial positioning for unassigned topic discovery, framing and series identity; never overrides an explicit user-commissioned topic.",
-    "core_proposition": "Reveal the hidden physical or structural mechanism behind familiar everyday objects, common devices and observable natural phenomena through concrete visual demonstration.",
+    "core_proposition": "Require both a specific outcome most ordinary adults encounter daily or on most days and a non-obvious interaction that changes what they can predict. Familiar objects and rare faults are not enough.",
     "content_mix_guidance": {
       "primary_pillar": {
         "id": "everyday_objects_and_mechanisms",
-        "share_guidance": "~80%",
-        "focus": "Recognizable everyday objects, household or daily devices, packaging, kitchen physics, common materials and everyday safety/mechanical structures identifiable at frame 0."
+        "share_guidance": "first choice",
+        "focus": "Daily experiences, how everyday things are made and real mechanical behavior. Explain a familiar consequence, failure or choice that changes with a specific condition."
       },
       "secondary_pillar": {
         "id": "observable_scale_or_physical_paradoxes",
-        "share_guidance": "~20%",
-        "focus": "Immediately recognizable natural or physical phenomena framed around a stark concrete contradiction or physical limit (mass, height, force, pressure, phase or scale)."
+        "share_guidance": "only with a direct everyday stake",
+        "focus": "Other terrestrial physics only when grounded in a recognizable lived event with an unresolved practical question. Never fill a category quota."
       },
       "deprioritized_editorial_defaults": [
         "standalone_animal_trivia",
         "abstract_invisible_instrument_tutorials"
       ]
     },
-    "question_framing": "Lead with a concrete physical or structural contradiction rather than a flat encyclopedia 'how does X work' overview.",
-    "scope_discipline": "Scope each unassigned feed episode tightly to one core visible contradiction and primary mechanism; let clear explanation determine duration without any mandatory floor or ceiling."
+    "exclude_from_editorial_picks": [
+      {
+        "id": "declined_ratchet_freewheel_family",
+        "scope": "Exclude the one-way engagement mechanism across tools, bicycle freewheels and other hosts. Do not match ordinary gears or energy-storage flywheels by themselves.",
+        "terms": [
+          "棘轮",
+          "棘輪",
+          "棘爪",
+          "棘齿",
+          "棘齒",
+          "自行车飞轮",
+          "自行車飛輪",
+          "单车飞轮",
+          "单向飞轮",
+          "单向离合",
+          "单向传动",
+          "单向轴承",
+          "超越离合",
+          "单向啮合",
+          "自行车塔基",
+          "ratchet",
+          "ratcheting",
+          "freewheel",
+          "freehub",
+          "one way clutch",
+          "overrunning clutch"
+        ]
+      },
+      {
+        "id": "declined_cart_caster",
+        "scope": "Retire cart-pushing and caster-shimmy hooks including renamed rigs. Do not treat an unrelated wheel, shopping or transport in general as a match.",
+        "terms": [
+          "推车",
+          "推車",
+          "推着车",
+          "超市购物车",
+          "pushing a cart"
+        ],
+        "all_groups": [
+          [
+            "购物车",
+            "購物車",
+            "万向轮",
+            "萬向輪",
+            "脚轮",
+            "腳輪",
+            "shopping cart",
+            "trolley",
+            "caster",
+            "castor"
+          ],
+          [
+            "推行",
+            "轮子",
+            "抖",
+            "晃",
+            "摆振",
+            "摆动",
+            "乱甩",
+            "摇摆",
+            "震颤",
+            "shimmy",
+            "flutter",
+            "wobble",
+            "wobbly",
+            "wheel",
+            "侧摆",
+            "轮叉",
+            "偏摆",
+            "轮抖",
+            "脚轮摆幅",
+            "擺動",
+            "搖晃"
+          ]
+        ]
+      },
+      {
+        "id": "printers_and_paper_feed",
+        "scope": "Printers, print/copier paper handling and disguised printer feed, separation or jam demos. Apply before pitching, pilots and stock reuse.",
+        "terms": [
+          "打印机",
+          "印表机",
+          "印表機",
+          "打印機",
+          "打印头",
+          "复印机",
+          "复合机送纸",
+          "搓纸轮",
+          "搓纸辊",
+          "分纸垫",
+          "分离垫送纸",
+          "进纸器",
+          "进纸分离",
+          "分纸轮",
+          "进纸机构",
+          "两张纸一起走",
+          "只叼走一张",
+          "两张纸只进一张",
+          "一叠纸只进一张",
+          "进纸轮",
+          "送纸轮",
+          "打印卡纸",
+          "打印纸进纸",
+          "喷墨打印",
+          "激光打印",
+          "printer",
+          "photocopier",
+          "paper feed roller",
+          "paper separation pad",
+          "paper pickup roller"
+        ]
+      },
+      {
+        "id": "space_and_astronomy",
+        "scope": "No spaceflight or astronomy pitches, including scale comparisons disguised as daily examples. Ordinary ground-level devices and household solar power remain eligible.",
+        "terms": [
+          "太空",
+          "天文",
+          "宇宙",
+          "星系",
+          "银河系",
+          "黑洞",
+          "星云",
+          "土星",
+          "木星",
+          "冥王星",
+          "海王星",
+          "火星探测",
+          "火星上",
+          "火星车",
+          "金星大气",
+          "水星轨道",
+          "天王星",
+          "太阳系",
+          "恒星",
+          "行星",
+          "中子星",
+          "白矮星",
+          "卫星轨道",
+          "人造卫星",
+          "空间站",
+          "航天",
+          "宇航",
+          "月球",
+          "月亮",
+          "日食",
+          "月食",
+          "彗星",
+          "陨石",
+          "流星雨",
+          "光年",
+          "登月",
+          "星际",
+          "星环",
+          "火箭发射",
+          "astronomy",
+          "astronomical",
+          "spaceflight",
+          "outer space",
+          "solar system",
+          "saturn",
+          "jupiter",
+          "galaxy",
+          "galaxies",
+          "black hole",
+          "moon",
+          "planet",
+          "space station",
+          "astronaut"
+        ]
+      },
+      {
+        "id": "declined_assembly_angle",
+        "scope": "Retire the rejected ball-loading puzzle, including renamed variants. Other applications require a genuinely different everyday question.",
+        "all_groups": [
+          [
+            "轴承",
+            "内外圈",
+            "内圈外圈",
+            "bearing"
+          ],
+          [
+            "偏心装球",
+            "钢珠",
+            "滚珠",
+            "钢球",
+            "装球",
+            "塞球",
+            "装珠",
+            "ball loading",
+            "insert balls"
+          ]
+        ]
+      },
+      {
+        "id": "declined_can_angle",
+        "scope": "Retire drawing a seamless beverage-can body from sheet stock.",
+        "all_groups": [
+          [
+            "易拉罐",
+            "饮料罐",
+            "两片罐",
+            "铝罐",
+            "beverage can"
+          ],
+          [
+            "铝片",
+            "铝板",
+            "罐底",
+            "接缝",
+            "无缝",
+            "冲杯",
+            "拉深",
+            "拉伸成型",
+            "冷冲压",
+            "sheet metal",
+            "seamless"
+          ]
+        ]
+      },
+      {
+        "id": "declined_rail_angle",
+        "scope": "Retire the railway wheelset turning puzzle.",
+        "all_groups": [
+          [
+            "火车",
+            "轮对",
+            "高铁",
+            "列车",
+            "铁轨",
+            "铁路",
+            "train wheel",
+            "railway"
+          ],
+          [
+            "转弯",
+            "过弯",
+            "拐弯",
+            "外轮",
+            "外侧车轮",
+            "滚动半径",
+            "踏面",
+            "curve",
+            "turning"
+          ]
+        ]
+      },
+      {
+        "id": "declined_cart_groove_angle",
+        "scope": "Retire the one-step shopping cart brake reveal and shallow-versus-deep groove variations. Do not exclude unrelated questions about shopping or transport.",
+        "all_groups": [
+          [
+            "购物车",
+            "超市手推车",
+            "超市推车",
+            "shopping cart",
+            "shopping trolley"
+          ],
+          [
+            "斜坡",
+            "电梯",
+            "扶梯",
+            "槽深",
+            "刹车块",
+            "自动人行道",
+            "travelator",
+            "brake shoe"
+          ]
+        ]
+      },
+      {
+        "id": "declined_drum_couple_angle",
+        "scope": "Retire the washer pitch about equal or apparently balanced laundry and drum shake caused by front-to-back offset. Keep unrelated washer and appliance topics eligible.",
+        "all_groups": [
+          [
+            "洗衣机",
+            "洗衣機",
+            "滚筒内",
+            "滚筒里",
+            "甩干",
+            "脱水时",
+            "washing machine",
+            "washer"
+          ],
+          [
+            "一边一半",
+            "一边一团",
+            "同样重",
+            "一样重",
+            "等重",
+            "两边一样",
+            "前后错位",
+            "一前一后",
+            "对角偏载",
+            "对角偏心",
+            "力偶不平衡",
+            "couple imbalance",
+            "equal loads"
+          ],
+          [
+            "跳",
+            "抖",
+            "晃",
+            "震动",
+            "振动",
+            "扭摆",
+            "偏载",
+            "对角偏心",
+            "不平衡",
+            "vibration",
+            "shake",
+            "couple imbalance"
+          ]
+        ]
+      },
+      {
+        "id": "simple_two_bag_pairing",
+        "scope": "Exclude the two-bag number pairing puzzle even when presented as packaging automation. Other manufacturing questions remain eligible.",
+        "all_groups": [
+          [
+            "坚果",
+            "零食",
+            "组合秤",
+            "秤斗",
+            "称重斗",
+            "包装机",
+            "装袋",
+            "weigher"
+          ],
+          [
+            "两袋",
+            "第二袋",
+            "两个袋",
+            "两包装",
+            "两包",
+            "two bags"
+          ],
+          [
+            "凑",
+            "100克",
+            "一百克",
+            "101克",
+            "配对",
+            "分成两袋",
+            "四个秤斗",
+            "四斗",
+            "100g",
+            "pairing"
+          ]
+        ]
+      },
+      {
+        "id": "simple_elevator_stop_count",
+        "scope": "Exclude counting stops by grouping passengers with matching destinations. Keep distinct building and transport engineering eligible.",
+        "all_groups": [
+          [
+            "电梯",
+            "派梯",
+            "elevator"
+          ],
+          [
+            "楼层键",
+            "楼层按钮",
+            "同层",
+            "同一层",
+            "分组",
+            "同楼层",
+            "先报楼层",
+            "目的层",
+            "目的楼层",
+            "相同楼层",
+            "same floor"
+          ],
+          [
+            "少停",
+            "省几站",
+            "停几次",
+            "省不了",
+            "几次停靠",
+            "停几站",
+            "fewer stops"
+          ]
+        ]
+      }
+    ],
+    "question_framing": "Start with a routine shared across households. Test the obvious guess against one ordinary change of conditions, then show which interaction explains the difference. A laboratory setup can reveal the effect, not manufacture its relevance.",
+    "scope_discipline": "Keep one accessible question. For every open pitch or outline item require interacting mechanisms, distinct source-backed failures when each is absent, and a consequential prediction. Reject single-rule reveals, toy arithmetic, step lists and cosmetic variations before showing them. Never fill a quota."
   },
   "design": {
-    "direction": "Visual-first science videos — never illustrated audiobooks. Route by finished style and commission: local realistic video uses MoneyPrinterTurbo (automatically adding supporting vork 3D/simulation passes when needed), controlled 3D animation uses Blender or vork selected automatically by the agent by mechanism, field/simulation and asset fit, and commissioned cloud production uses Google Flow with paired Chinese and English editions. Ground every episode in an authentic, bright, lived-in real-world environment and true physical host; use dark environments ONLY when the explained physical phenomenon genuinely occurs in darkness (never flat gray/black studio void backdrops). Render actual exposed finishes finely, with true sculpted silhouettes, causal context-preserving framing, scientific relationships and continuous action.",
+    "direction": "Visual-first science videos — never illustrated audiobooks or procedural toy-block schematics. Route strictly by physical morphology and commission: (A) hard-surface rigid mechanisms (valves, locks, ratchets, levers, gears, switches) use Controlled 3D (Blender + Colab Cycles) with verified high-poly CAD/glTF hosts and high-contrast dark-graphite industrial studio cutaways; (B) natural fluids, weather, and everyday real-life contrasts use Google Flow / Gemini API cloud realism (1080p) + clean 2D precision vector annotations; (C) invisible physical fields (acoustics, thermodynamics, phase change, EM) combine realistic host footage (Google Flow / local realism) with CG optical field layers (vork GPU particle-density/volumetric shaders or 2D precision wave/thermal overlays) — NEVER solid plastic tubes/noodles, egg-head mannequins, white soap-bar appliances, or cheap procedural checkerboard toy rooms. Series covers are decoupled from body brightness and locked strictly to the unified dark high-contrast baseline (dark_terracotta / dark_ocean_gold, upper-left luma <= 0.22).",
     "design_board": "project_specific_board_based_on_selected_style",
     "design_board_scope": "record the actual current board version/hash and reviewed scope; palettes and art guides set direction only",
     "lighting_material_standard": {
@@ -46,7 +431,7 @@
       "palette_start_points": "../assets/style/bright-premium-palettes.json",
       "composition": "specific_observation_target; causal_context_preserving_framing_28_to_60mm; color_roles; meaningful_depth; authentic_real_world_environment_in_depth_of_field; no_texture_or_bright_spot_competition",
       "cleanliness": "diagnose_sampling_grain_fireflies_shader_texture_aliasing_denoise_and_encoding_separately; no_default_film_grain",
-      "background_value": "authentic_real_world_environment_default; dark_only_when_phenomenon_requires_darkness; zero_flat_void_backdrops",
+      "background_value": "real_world_host_anchor_plus_high_contrast_dark_industrial_studio_cutaways; unified_dark_series_covers; zero_flat_void_backdrops; zero_toy_primitive_rooms",
       "lighting": "shape_with_key_light; fill_only_needed_structure; control_spill_and_reflection_shapes; preserve_shadows_blacks_and_highlight_detail; no_background_or_global_exposure_brightness_substitute",
       "low_light_observation": "preserve_actual_scientific_observation_conditions; do_not_add_light_that_changes_the_explained_phenomenon"
     }
@@ -65,7 +450,7 @@
     "runtime_policy": "reuse_existing_confirmed_project_workflow_environment_and_weights",
     "voice_policy": "reuse_confirmed_full_narration",
     "repository_policy": "bind_user_selected_or_existing_checkout_origin_and_commit; do_not_replace_or_clone_by_name",
-    "routing_precedence": "current_explicit_user_instruction > commissioned_production_route > selected_video_style > default_style; topic_is_not_a_router",
+    "routing_precedence": "current_explicit_user_instruction > commissioned_production_route > physics_morphology_router (Type_A_rigid_mechanics -> controlled_3d; Type_B_natural_fluids_weather_everyday_realism -> google_flow + 2D_precision_overlays; Type_C_invisible_fields_acoustics_thermodynamics -> google_flow_host + vork_or_2D_optical_field_layers) > default_style",
     "cloud_route": {
       "id": "google_flow",
       "production_project": "Google Flow",
@@ -140,7 +525,7 @@
           "ban_primitive_box_hero_substitutes": true,
           "ban_blind_contextless_macro_slivers": true,
           "ban_legacy_episode_template_reuse": true,
-          "visual_benchmark": "True high-poly industrial 3D teardown caliber grounded continuously in bright real-world spaces and recognizable hosts (Apple Keynote teardown / Branch Education / real automotive & mechanical CAD): import verified open-licensed high-poly glTF/CAD hosts FIRST (e.g. CarConcept.glb, Poly Haven CC0) + multi-part curved/cast/CNC sculpted mechanisms (>=64-segment hero cylinders, 96-128 hero rings, real 0.15-0.8 mm machined chamfers & 1-3 mm cast fillets, WeightedNormal/EdgeSplit, real wall thickness, 0.15-0.5 mm panel shadow gaps, applied uniform scale, authentic ISO fasteners/knurling/fittings; ZERO rectangular box substitutes for curved hardware); keep real-world rooms/hosts continuously visible in depth of field across in-situ cutaways (ZERO hidden environments or flat gray/black backdrop planes); frame driver + mechanism + outcome + host anchor together in 28-60 mm storytelling lenses (ZERO blind >75 mm 2 cm corner slivers); neural 3D (TRELLIS.2 --geometry-only / Hunyuan3D 2.1) strictly for organic/soft/matte props; distinct anodized/cast/machined/polymer/rubber PBR with backlight visible_transmission=false and phone-legible (>=1.5%-3% frame height) physical deformation & directional flow cues; deterministic quaternion-baked Blender physics for strided Colab parity.",
+          "visual_benchmark": "True high-poly industrial 3D teardown caliber for Type-A rigid mechanical assemblies (Apple Keynote teardown / Branch Education / precision automotive & mechanical CAD — aligned with the approved fuel-nozzle, washer-balance-ring, gas-stove-thermocouple, and turn-signal benchmarks): import verified open-licensed high-poly glTF/CAD hosts FIRST (e.g. CarConcept.glb, Poly Haven CC0) + multi-part curved/cast/CNC sculpted mechanisms (>=64-segment hero cylinders, 96-128 hero rings, real 0.15-0.8 mm machined chamfers & 1-3 mm cast fillets, WeightedNormal/EdgeSplit, real wall thickness, 0.15-0.5 mm panel shadow gaps, applied uniform scale, authentic ISO fasteners/knurling/fittings; ZERO rectangular box substitutes, soap-bar appliances, egg-head mannequins, or solid plastic wave/airflow noodles); anchor Frame 0 in the recognizable real host and stage body cutaways either in-situ on the CAD host or in a sculpted high-contrast dark-graphite industrial studio set (ZERO cheap procedural checkerboard/box-furniture toy rooms and ZERO 2-triangle gray cardboard cards); frame driver + mechanism + outcome + host anchor together in 28-60 mm storytelling lenses; require human visual approval on 3-4 full-res 1920x1080 sample stills + dark cover before full-sequence Colab rendering.",
           "geometry_standards": {
             "hero_cylinder_min_segments": 64,
             "macro_hero_ring_segments": [96, 128],
@@ -166,7 +551,7 @@
             "denoising_input_passes": "RGB_ALBEDO_NORMAL",
             "strided_physics_mode": "baked_quaternion_fcurves_without_active_rigidbody_world"
           },
-          "preflight_requirement": "Visual-First order: (1) design the complete silent causal visual storyboard and lock real open-licensed 3D host silhouettes + sculpted high-poly CAD mechanism (zero void backdrops, zero box substitutes, zero legacy templates); (2) pass local scripts/colab_cli.py audit-blend --strict across Frame 0 + body frames; (3) render 1920x1080 Colab preflight stills across every beat via scripts/colab_cli.py blender-stills and pass a 100% muted <1 s recognition and principle check BEFORE locking narration; (4) synthesize lean continuous narration + timed captions.srt, run scripts/build_visual_review.py beat-board to pass the 1-Second Layperson Pointing Test on every beat, verify the 0-5 s hook sample, then dispatch full-sequence Colab GPU renders."
+          "preflight_requirement": "Visual-First + Human Sample-Frame Gate: (1) verify Type-A rigid-mechanical fit (route fluids, weather, acoustics, thermodynamics, and human/everyday exteriors to google_flow + CG optical/2D layers instead of procedural Blender); (2) lock open-licensed 3D host silhouettes + sculpted high-poly CAD mechanism (zero cheap toy rooms, zero solid wave/airflow noodles, zero box appliances) and pass local scripts/colab_cli.py audit-blend --strict; (3) render 3-4 full-resolution 1920x1080 Colab sample stills (Frame 0 + core cutaway aha frame + comparison/climax + dark cover) via scripts/colab_cli.py blender-stills and present clickable local links to the creator for human visual sign-off BEFORE full-sequence Colab GPU rendering or multi-episode expansion; (4) synthesize lean continuous narration + timed captions.srt, run scripts/build_visual_review.py beat-board, verify the 0-5 s hook sample, then dispatch full-sequence Colab GPU renders."
         },
         "postproduction": "existing_audio_caption_mix_encode_tools; not_a_replacement_for_controlled_3d_rendering",
         "guide": "references/engineering-blender.md"
@@ -185,7 +570,7 @@
     "pitch": "+0Hz",
     "volume": "+0%",
     "instruct": "用自然、温和、平视交流的中文口语，像站在朋友身边聊一件日常里很有意思的现象那样从容讲述。画面负责演发生了什么，旁白负责讲为什么反常、内部受力与临界代价，绝不“看图说话”复述表层画面；拆解复杂内部机械前先用大白话定清“谁不动、谁在动”的两部分心智模型和日常直觉基准，每句提到的部件、动作与受力必须与当前画面一一指代锁定、一眼能指出来，严禁自说自话；先立常理再破反差（用“按理说……可……”与生活体感切入替代抬杠式“你以为”），前8秒钩子与观看承诺同段连合、抛线索绝不提前剧透谜底，8–15秒直入首个实测动作，严禁静态“主要由三部分组成”式构造盘点；用“于是/可问题是/光靠这一步还不够”的因果递进、0.5秒温和脑内预判与连锁难题推进节奏，每句最多推进一个新实体或带体感参照的数字、先演物理现象再落专业术语，以长短句交替和揭示前自然停顿带出好奇韵律；让画面自然切入剖面或微距，旁白顺着观众的因果好奇往下讲，严禁“顺着截面往里看”“切开截面”“剖开就能看到”“放大这个小切口”“把镜头拉近”等突兀的旁白镜头指令，也不堆砌“此外/另外/与此同时”式百科罗列或“其实原理很简单/揭开秘密”式剧透空话；结尾严禁“总结一下/所以说到底/这就是为什么”等提前收尾信号词，最后一句直接落到改变日常眼光的认知翻转上干净收口；不逐字念稿、不端播音腔或说明书腔、不压缩成生硬电报短句，也不争辩、不质问、不命令说教、不用粗暴夸张措辞，严禁“里面既没插电也没装传感器”“既没插电也没装电机/芯片”等套路化伪悬念废话，严禁“凭什么”“凭啥”“偏要”“别傻了”等挑衅或硬邦邦的反问与营销号反差腔、生造缩略词、对称排比或口号式收尾。",
-    "runtime_parameters": "Default Mandarin across all routes: local IndexTTS-2.5 voice clone (IndexTeam/IndexTTS-2.5, duration_factor=1.0, interval_silence=220, paragraph_silence_s=0.55, use_emo_text=false) via scripts/synthesize_indextts2.py + #5 whole-track speech polish (mandarin-clone-polish-v1) via scripts/prepare_voice_master.py --polish; Microsoft Edge edge-tts handles paired English (en-US-AndrewMultilingualNeural +4%) and cloud Mandarin fallback (zh-CN-YunxiNeural +4%) via scripts/synthesize_edge_tts.py.",
+    "runtime_parameters": "Mandarin narration across all routes MUST use the creator's local voice clone — either local IndexTTS-2.5 (IndexTeam/IndexTTS-2.5, preset mandarin-indextts25-clone-polished-v1) via scripts/synthesize_indextts2.py OR local Qwen3-TTS-12Hz-1.7B-Base voice clone (Qwen/Qwen3-TTS-12Hz-1.7B-Base, preset mandarin-qwen3-base-clone-polished-v1) via scripts/synthesize_qwen3_clone.py per private voice-baseline.json — followed by #5 whole-track speech polish (mandarin-clone-polish-v1) via scripts/prepare_voice_master.py --polish. Silent fallback to edge-tts (zh-CN-YunxiNeural) or any non-clone cloud Mandarin voice is FORBIDDEN — if local runtime, checkpoints, or reference prompt are missing, STOP and ask the creator. Microsoft Edge edge-tts via scripts/synthesize_edge_tts.py is strictly for paired English (en-US-AndrewMultilingualNeural +4%) unless the creator explicitly authorizes a one-off Chinese override (--allow-chinese-fallback + narration.voice_override).",
     "reuse_matching_audio": true,
     "backend": "local_indextts2",
     "provider": "IndexTTS",
@@ -196,6 +581,8 @@
       "confirmation_scope": "available_context",
       "prefer_existing_project": true,
       "missing_location_action": "ask_user",
+      "allow_silent_mandarin_fallback": false,
+      "chinese_fallback_requires_explicit_user_override": true,
       "modes": [
         "local_project",
         "service"
@@ -223,6 +610,35 @@
       "speech_polish_preset": "mandarin-clone-polish-v1",
       "pronunciation_markup": "<字|PINYIN4>"
     },
+    "qwen3_tts_clone": {
+      "adapter": "scripts/synthesize_qwen3_clone.py",
+      "provider": "Qwen3-TTS",
+      "backend": "local_qwen3_tts_clone",
+      "model_id": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+      "voice_preset_id": "mandarin-qwen3-base-clone-polished-v1",
+      "speaker": "user_clone",
+      "reference_prompt_policy": "private_local_only_from_voice_baseline_or_explicit_arg; requires_verbatim_ref_text; max_effective_duration_s=15",
+      "runtime": {
+        "device_map": "cuda:0",
+        "dtype": "bfloat16",
+        "attn_implementation": "eager",
+        "local_files_only": true
+      },
+      "generation_params": {
+        "language": "Chinese",
+        "temperature": 0.72,
+        "top_p": 0.92,
+        "repetition_penalty": 1.05,
+        "max_new_tokens": 2048,
+        "interval_silence": 220,
+        "paragraph_silence_s": 0.55,
+        "target_cps": 4.4,
+        "min_cps": 3.2,
+        "max_cps": 5.8,
+        "max_takes": 3
+      },
+      "speech_polish_preset": "mandarin-clone-polish-v1"
+    },
     "edge_fallback": {
       "voice_preset_id": "mandarin-yunxi-plus4-v1",
       "provider": "Microsoft Edge",
@@ -235,7 +651,9 @@
       "pitch": "+0Hz",
       "volume": "+0%",
       "service_endpoint": "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1",
-      "scope": "default_english_edition_and_cloud_chinese_fallback_when_local_clone_unavailable_or_overridden"
+      "allow_chinese_without_explicit_override": false,
+      "chinese_override_required": true,
+      "scope": "default_english_edition_only_unless_explicit_user_mandarin_fallback_override"
     },
     "voice_preset_id": "mandarin-indextts25-clone-polished-v1",
     "speech_polish_preset": {

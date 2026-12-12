@@ -7,7 +7,7 @@
     {
       "owner_id": "topic",
       "file": "references/topic-contract.md",
-      "sha256": "7f735c534f0446ad85d71f33ad341d88b3e7e544ccfbf4c7a770ecbaed0cd1b9",
+      "sha256": "ccc2524d8a75f08dcc0d3af36d262e7dc9414613ac399561ebf6e2de59be0876",
       "anchors": [
         "preserve-the-original-topic-question-type-and-delivery-scope-during-local-revisions",
         "preserve-the-original-anchor",
@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "ce869b21e86379f5cf52695bcf8cbbef03023d9e7502db53a5ca6532b19f2aaa",
+      "sha256": "bdd5e70bdf97139708c5233203e7ebbf81d9976059e1e2134079a9093b2affc8",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -55,7 +55,7 @@
     {
       "owner_id": "science-rights",
       "file": "references/science-and-rights.md",
-      "sha256": "e9203fbad691719f95be706610c20c75c41cd68558170fc25075311df8db45be",
+      "sha256": "2de2ae62ae607dc6d8128091f9676db1b941aa9221ae4112f3972d16c266159f",
       "anchors": [
         "facts-asset-rights-and-production-statements",
         "original-visual-provenance-contract",
@@ -92,7 +92,7 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "ded649d09c9e6ba6dc2b6c4c33fc15e7e0560e9e3c32a9ae6c8d7efd7d8311e4",
+      "sha256": "ad4f05ac1760f0fda7b35471a321f4054bf0d6f32459aa8ad851776eb811311e",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
@@ -108,7 +108,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "7506944bd9e259c67fb68815ce44a97f24c8780a1d3a43a1969f389b559a7db1",
+      "sha256": "d68cb45366ebd2ee4701e2e8865411d7ffb6dfca5cb6ab66e901716579b6f66a",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -153,7 +153,7 @@
     {
       "owner_id": "production",
       "file": "references/viewer-retention-design.md",
-      "sha256": "6218eaf161bf70c609a4dcc21374fc85aacb0f5afcb52d0562d8497eb2c781db",
+      "sha256": "4f798bfbd893e649c1c3a049115f1b599dd9894e5415b4171a7ed2178c393fc1",
       "anchors": [
         "sustained-viewing-organize-explanation-as-rewarding-discovery",
         "direct-the-whole-film-before-polishing-its-parts",
@@ -166,6 +166,7 @@
         "connect-the-opening-to-the-first-body-observation",
         "engineering-example-from-application-to-chip-etching",
         "locate-resistance-to-continued-viewing-first",
+        "anti-swipe-timeline-plan-it-at-g1-check-it-at-g2g5",
         "why-watch-the-next-section-after-this-one",
         "express-relationships-through-shots-use-montage-as-needed",
         "stage-key-discoveries-in-sound-and-picture",
@@ -178,7 +179,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "5d20b3e3cbedeb1aa6be062aec9e38b8239e864b845af720b1e6b63fd67ebcca",
+      "sha256": "2dcb56b83609d70a3a496864053ded3bfe53d129719d520852dfd24d7b95ceb1",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
@@ -193,7 +194,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "404eadaea8cceb1d04a875a3e40e22f2e99311fbc53dda1c5b043363b9da9643",
+      "sha256": "47dbaf07310d5b7186220a7b78a57ecd47542346972705f76c53b834af63232e",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
@@ -325,10 +326,10 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "5b844190278f825ed6fa55a21579ff5b30373833b4cc42f44a5616d96f4bec99",
+      "sha256": "440c76bd42897152b1db0012687e79751a7b9508fef6af2370bad1e7be8594e7",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
-        "invocation-location-and-confirmation",
+        "invocation-location-and-hard-stop-on-missing-clone-assets",
         "check-the-script-before-full-episode-synthesis",
         "edit-narration-and-dialogue-for-the-ear",
         "reuse-the-accepted-voice-before-making-new-auditions",
@@ -366,7 +367,7 @@
     {
       "owner_id": "quality",
       "file": "references/quality-acceptance.md",
-      "sha256": "1c0760c1564ab4718c5a820165d4d297757d3e940274927966afdaab71e2adf6",
+      "sha256": "dc21c75a6106089c44de0cc91f24f841e98191ffc2c2c4a0c53ba92b180c6f88",
       "anchors": [
         "quality-acceptance-references-behavior-evidence-and-return-conditions",
         "establish-traceable-references-first",
@@ -459,7 +460,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "4180d4e3beafda8d9b14d34f6118d4fa990f7f7796bee9b9e3356919b72f4c8b",
+      "sha256": "e84aba91d6050fc7ed9dc0271aaeca06d99bd4e9ac60df59a1f77b02809dfb01",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft-v20",
         "five-iron-laws-of-controlled-3d-zero-exceptions",
@@ -469,6 +470,7 @@
         "cinema-grade-blender-visual-richness-replicating-live-action-magnetism-in-cycles",
         "motivated-camera-choreography--eased-physical-timing-ban-dead-tripods--global-linear",
         "mandatory-captioned-sentence-to-keyframe-beat-review-before-full-colab-render",
+        "voice-locked-timeline-shot-distinctness-native-916-cameras-and-sharded-colab-renders",
         "physical-state-integrity-f-curve-semantics-and-pre-colab-numerical-audit",
         "actual-execution-of-bright-lighting-and-materials",
         "blender-backgrounds-and-spatial-completion",
@@ -502,7 +504,7 @@
     {
       "owner_id": "tools",
       "file": "references/tool-routing.md",
-      "sha256": "0481daa1702295a821d417cc33d7f7b6211ad5753977bc7c038a8b6c07a83005",
+      "sha256": "f84a13094b753f04524c83d5511f082a475c5443913fac7ffd71e5e3c2bc419e",
       "anchors": [
         "invoke-tools-by-production-scenario",
         "lock-the-primary-tool-by-final-film-style",

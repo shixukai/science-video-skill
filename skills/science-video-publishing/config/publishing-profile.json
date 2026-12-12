@@ -82,6 +82,12 @@
       "fanqie_novel": "番茄小说"
     }
   },
+  "xiaohongshu": {
+    "enabled": true,
+    "mode": "agent_submission",
+    "video_aspect_ratio": "16:9",
+    "cover_aspect_ratio": "4:3"
+  },
   "video_download": {
     "allow_download": false,
     "platforms": ["douyin", "toutiao", "fanqie_novel", "xiaohongshu", "xigua"],

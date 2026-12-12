@@ -587,9 +587,16 @@ def _is_google_flow_tool(tool_val: Any) -> bool:
         return False
     raw = tool_val.strip()
     low = raw.lower()
+    stem = Path(raw.replace("\\", "/")).stem.lower()
+    if low in (
+        "qwen3_tts_clone",
+        "synthesize_qwen3_clone",
+        "synthesize_qwen3_clone.py",
+        "scripts/synthesize_qwen3_clone.py",
+    ) or stem == "synthesize_qwen3_clone":
+        return True
     if any(bad in low for bad in ("synthesize_voice", "qwen", "os_tts")):
         return False
-    stem = Path(raw.replace("\\", "/")).stem.lower()
     if low in (
         "indextts2",
         "synthesize_indextts2",
@@ -649,8 +656,10 @@ def _check_flow_origin_purity(
     is_indextts2_zh = (
         edition == "zh"
         and isinstance(gen_data, dict)
-        and gen_data.get("provider") == "IndexTTS"
-        and gen_data.get("backend") == "local_indextts2"
+        and (
+            (gen_data.get("provider") == "IndexTTS" and gen_data.get("backend") == "local_indextts2")
+            or (gen_data.get("provider") == "Qwen3-TTS" and gen_data.get("backend") == "local_qwen3_tts_clone")
+        )
     )
     if exc:
         mode = exc.get("mode")
@@ -666,6 +675,19 @@ def _check_flow_origin_purity(
             if isinstance(loc, str) and loc.strip() and not _is_google_flow_url(loc):
                 reasons.append("non_flow_execution_location")
     if isinstance(gen_data, dict) and not is_indextts2_zh:
+        if edition == "zh":
+            placeholders = {"", "pending", "not_reviewed", "blocked", "auto", "fallback", "default", "n/a", "none", "待审", "待验"}
+            has_override = False
+            for src_obj in (nar, gen_data):
+                ov = src_obj.get("voice_override") if isinstance(src_obj, dict) else None
+                if isinstance(ov, dict) and (ov.get("authorized_chinese_fallback") is True or ov.get("authorized_non_clone_mandarin") is True):
+                    auth_ref = ov.get("user_authorization_reference") or ov.get("confirmation_reference")
+                    ref_s = str(auth_ref or "").strip().lower()
+                    if ref_s and ref_s not in placeholders and "series default" not in ref_s:
+                        has_override = True
+                        break
+            if not has_override:
+                reasons.append("silent_chinese_voice_fallback_forbidden")
         prov = gen_data.get("provider")
         if isinstance(prov, str) and prov.strip() and prov not in (
             "Microsoft Edge",

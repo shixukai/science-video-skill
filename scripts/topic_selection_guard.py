@@ -31,6 +31,137 @@ def selection_context_sha256(data):
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
+def series_check_issue(check):
+    """Keep archive coverage distinct from the public saturation assessment."""
+    row = obj(check)
+    status = row.get("status")
+    count = row.get("index_count")
+    if row.get("editorial_exclusion"):
+        return "series lookup reports an excluded editorial subject"
+    if row.get("duplicate") or status == "duplicate":
+        return "series lookup found an existing episode"
+    if row.get("index_exists") is not True or type(count) is not int or count < 1:
+        return "series index unchecked or empty"
+    if status == "possible_overlap" and row.get("distinct_angle_verified") is True and meaningful(row.get("note")):
+        return None
+    if status != "clear":
+        return "series lookup unresolved or missing the reviewed distinction"
+    return None
+
+
+def editorial_subject_fields(screen):
+    """Screen the proposed mechanism, not comparisons, prior feedback or rejected rivals."""
+    details = obj(screen)
+    review = obj(details.get("depth_review"))
+    return (
+        details.get("everyday_incident"), details.get("visible_test"), details.get("causal_link"),
+        obj(details.get("daily_reach")).get("routine"), review.get("everyday_change"),
+        *(obj(link).get("mechanism") for link in seq(review.get("dependencies"))),
+    )
+
+
+def editorial_screen_errors(screen, question=None):
+    """Structural evidence check only. The editor must inspect each source and judge the claim."""
+    if not isinstance(screen, dict) or not screen:
+        return ["editorial_screen required before suggesting or selecting an open topic"]
+    errors = []
+
+    def filled(value):
+        return meaningful(value) and not value.strip().startswith("<")
+
+    def distinct(values):
+        return {"".join(c for c in v.casefold() if c.isalnum()) for v in seq(values) if filled(v)} - {""}
+
+    def source_key(value):
+        if not filled(value):
+            return ""
+        value = value.strip()
+        if value.startswith("evidence:") and filled(value[9:]):
+            return value
+        try:
+            parsed = urlparse(value)
+            if parsed.scheme in ("http", "https") and parsed.hostname and parsed.path.strip("/"):
+                return parsed.hostname.removeprefix("www.") + parsed.path.rstrip("/")
+        except ValueError:
+            pass
+        return ""
+
+    for field in ("everyday_incident", "expected_result", "visible_test", "new_judgment",
+                  "strongest_objection", "why_it_survives", "coverage_limits"):
+        if not filled(screen.get(field)):
+            errors.append("editorial_screen needs " + field)
+    reach = obj(screen.get("daily_reach"))
+    if reach.get("audience") != "general_public" or reach.get("frequency") not in ("daily", "most_days"):
+        errors.append("daily_reach needs a general-public experience on most days, not an occasional or niche activity")
+    reach_claims = distinct([reach.get("routine"), reach.get("basis")])
+    if len(reach_claims) != 2 or reach_claims & distinct([screen.get("everyday_incident"), question]):
+        errors.append("daily_reach needs the common routine and a separate basis for how widely the outcome recurs")
+    support = source_key(reach.get("source"))
+    if not support or support == source_key(screen.get("incident_source")) or not filled(reach.get("inspected_at")):
+        errors.append("daily_reach needs an inspected source independent of the single incident")
+    if screen.get("single_reveal_sufficient") is not False:
+        errors.append("single-reveal or unreviewed explanation cannot qualify")
+    depth_fields = ("first_explanation", "unresolved_result", "causal_link", "new_judgment")
+    if len(distinct([screen.get(k) for k in depth_fields])) != len(depth_fields):
+        errors.append("depth test needs a distinct first explanation, unresolved result, causal link and prediction")
+    # An outline row, stand-alone pitch and production record all use this test.
+    # Evidence for a necessary mechanism includes the observable loss without it.
+    review = obj(screen.get("depth_review"))
+    if not review:
+        errors.append("depth_review required for every editorial question, including outlines")
+    else:
+        if not distinct([question]) or distinct([question]) != distinct([review.get("question")]):
+            errors.append("depth review missing or bound to a different question")
+        change = distinct([review.get("everyday_change")])
+        if not change or change & (reach_claims | distinct([question, screen.get("visible_test")])):
+            errors.append("depth needs an everyday_change outside the demonstration that tests the first explanation")
+        if len(distinct([screen.get("expected_result"), screen.get("unresolved_result"), screen.get("new_judgment")])) != 3:
+            errors.append("depth needs a failed everyday prediction, a contrasting result and a new judgment")
+        if review.get("disqualifiers") != []:
+            errors.append("depth disqualifiers or incomplete review block this question")
+        links = seq(review.get("dependencies"))
+        claims = [obj(link).get(field) for link in links for field in ("mechanism", "loss_if_removed")]
+        repeated = distinct([screen.get(k) for k in depth_fields]) | distinct([question])
+        if (len(links) < 2 or len(distinct(claims)) != len(claims)
+                or distinct(claims) & repeated):
+            errors.append("depth needs two distinct indispensable mechanisms and different losses if removed")
+        anchors = set()
+        for i, link in enumerate(links, 1):
+            key = source_key(obj(link).get("source"))
+            at = distinct([obj(link).get("inspected_at")])
+            anchor = (key, next(iter(at), ""))
+            if not key or not at or anchor in anchors:
+                errors.append(f"depth dependency {i} needs its own traceable source passage or timestamp")
+            anchors.add(anchor)
+    if not source_key(screen.get("incident_source")):
+        errors.append("everyday incident needs a traceable source or evidence ID")
+    try:
+        if date.fromisoformat(screen.get("checked_on", "")) > date.today():
+            raise ValueError
+    except (TypeError, ValueError):
+        errors.append("editorial_screen needs an actual non-future search date")
+    if len(distinct(screen.get("queries"))) < 2:
+        errors.append("search both everyday and mechanism formulations")
+    if len(distinct(screen.get("surfaces"))) < 2:
+        errors.append("check independent search surfaces and report any Douyin access limits")
+    seen = set()
+    for i, raw in enumerate(seq(screen.get("comparisons")), 1):
+        item = obj(raw)
+        key = source_key(item.get("source"))
+        if not key or key in seen:
+            errors.append(f"comparison {i} needs a distinct original work, not a duplicate URL")
+        else:
+            seen.add(key)
+        for field in ("inspected_at", "answer", "visible_proof", "remaining_gap"):
+            if not filled(item.get(field)):
+                errors.append(f"comparison {i} needs {field}")
+        if item.get("same_payoff") is not False:
+            errors.append(f"comparison {i} has a recycled or unverified payoff")
+    if len(seen) < 2:
+        errors.append("inspect at least two distinct closest or adjacent works before selection")
+    return errors
+
+
 def validate_topic_selection(checks):
     """Require current selection before plan/G1/render; no legacy/render exemption."""
     data = checks.data; brief = obj(data.get("brief")); card = obj(brief.get("topic_selection"))
@@ -57,6 +188,20 @@ def validate_topic_selection(checks):
     valid_reasons = isinstance(reasons, list) and all(isinstance(x, str) and x in DISQUALIFIERS for x in reasons)
     need(valid_reasons and (not reasons or (user_selected and set(reasons) <= preference_only)), "declared factual/feasibility disqualifiers block selection; editorial taste alone cannot veto a user-requested topic")
     if not user_selected:
+        if __package__:
+            from .topic_index import editorial_exclusion
+        else:
+            from topic_index import editorial_exclusion
+        current = obj(obj(data.get("topic")).get("current"))
+        exclusion = editorial_exclusion(current.get("title"), current.get("question"), current.get("subject"),
+                                        card.get("conflict_or_question"), card.get("causal_visualization"),
+                                        *editorial_subject_fields(card.get("editorial_screen")))
+        need(not exclusion, f"creator excluded this automatic topic ({exclusion})")
+        lookup_issue = series_check_issue(card.get("duplicate_check"))
+        if lookup_issue:
+            need(False, lookup_issue)
+        for issue in editorial_screen_errors(card.get("editorial_screen"), current.get("question")):
+            need(False, issue)
         alternatives = card.get("alternatives")
         need(isinstance(alternatives, list) and bool(alternatives), "editorial choice needs a feasible alternative question and comparison reason")
         question = obj(obj(data.get("topic")).get("current")).get("question")

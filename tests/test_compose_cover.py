@@ -29,13 +29,13 @@ class ComposeCoverTests(unittest.TestCase):
         Image.new("RGB", size, rgb).save(p, "PNG")
         return p
 
-    def test_compose_3_4_daylight_terracotta_and_receipt_contract(self):
-        raw = self._make_bg("raw_3_4.png", (1080, 1440), (235, 240, 244))
+    def test_compose_3_4_default_dark_terracotta_and_receipt_contract(self):
+        raw = self._make_bg("raw_3_4_dark.png", (1080, 1440), (16, 20, 26))
         out = self.dir / "cover-3x4.png"
         rep = self.dir / "cover-3x4.json"
         receipt = compose_cover.compose_cover(
             raw, "cover_3_4", "加油枪", "油一满，没电线的枪嘴\n怎么知道该停？", out, rep,
-            palette="daylight_terracotta", lang="zh",
+            lang="zh",
         )
         self.assertTrue(out.is_file())
         self.assertTrue((self.dir / "cover-3x4-background.png").is_file())
@@ -51,9 +51,9 @@ class ComposeCoverTests(unittest.TestCase):
         self.assertEqual(typo["subtitle_weight"], 740)
         self.assertEqual(typo["main_size_px"], 114)
         self.assertEqual(typo["subtitle_size_px"], 60)
-        self.assertEqual(typo["palette"], "daylight_terracotta")
-        self.assertEqual(typo["main_color_hex"], "#994B37")
-        self.assertEqual(typo["subtitle_color_hex"], "#193E4B")
+        self.assertEqual(typo["palette"], "dark_terracotta")
+        self.assertEqual(typo["main_color_hex"], "#E39B78")
+        self.assertEqual(typo["subtitle_color_hex"], "#EAE4D8")
         self.assertFalse(typo["stroke_shadow_or_backing"])
         self.assertGreaterEqual(receipt["measurements"]["main_contrast_ratio"], 3.2)
         self.assertGreaterEqual(receipt["measurements"]["subtitle_contrast_ratio"], 4.5)
@@ -61,10 +61,10 @@ class ComposeCoverTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             compose_cover.compose_cover(
                 raw, "cover_3_4", "加油枪", "油一满，没电线的枪嘴\n怎么知道该停？", out, rep,
-                palette="daylight_terracotta", lang="zh",
+                palette="dark_terracotta", lang="zh",
             )
 
-    def test_compose_4_3_dark_presets_and_16_9_english(self):
+    def test_compose_4_3_dark_presets_and_16_9_english_plus_explicit_light_override(self):
         raw_dark = self._make_bg("raw_4_3_dark.png", (1440, 1080), (14, 34, 48))
         out43 = self.dir / "cover-4x3.png"
         rep43 = self.dir / "cover-4x3.json"
@@ -77,12 +77,20 @@ class ComposeCoverTests(unittest.TestCase):
         self.assertEqual(r43["typography"]["main_color_hex"], "#F2C14E")
         self.assertEqual(r43["typography"]["subtitle_color_hex"], "#E6F1F5")
 
-        raw_169 = self._make_bg("raw_16_9.png", (1920, 1080), (242, 238, 228))
+        # Light presets are blocked by default unless allow_light_override=True is passed
+        raw_169_light = self._make_bg("raw_16_9.png", (1920, 1080), (242, 238, 228))
+        with self.assertRaisesRegex(ValueError, "unified dark series cover baseline"):
+            compose_cover.compose_cover(
+                raw_169_light, "cover_16_9", "Fuel Nozzles", "Zero Wires Inside:\nHow Does It Click Off?",
+                self.dir / "blocked.png", self.dir / "blocked.json",
+                palette="daylight_navy", lang="en",
+            )
+
         out169 = self.dir / "cover-16x9-en.png"
         rep169 = self.dir / "cover-16x9-en.json"
         r169 = compose_cover.compose_cover(
-            raw_169, "cover_16_9", "Fuel Nozzles", "Zero Wires Inside:\nHow Does It Click Off?", out169, rep169,
-            palette="daylight_navy", lang="en",
+            raw_169_light, "cover_16_9", "Fuel Nozzles", "Zero Wires Inside:\nHow Does It Click Off?", out169, rep169,
+            palette="daylight_navy", lang="en", allow_light_override=True,
         )
         self.assertEqual(r169["typography"]["font_family"], "Noto Sans / Noto Sans SC")
         self.assertEqual(r169["typography"]["main_size_px"], 108)
@@ -118,11 +126,11 @@ class ComposeCoverTests(unittest.TestCase):
                 raw_light, "cover_3_4", "加油枪", "第一行\n第二行", self.dir / "a.png", self.dir / "a.json",
                 palette="freestyle_neon",
             )
-        # Light palette on dark background rejected
+        # Light palette on dark background rejected (even when light override allowed)
         with self.assertRaisesRegex(ValueError, "dark upper-left"):
             compose_cover.compose_cover(
                 raw_dark, "cover_3_4", "加油枪", "第一行\n第二行", self.dir / "b.png", self.dir / "b.json",
-                palette="daylight_terracotta",
+                palette="daylight_terracotta", allow_light_override=True,
             )
         # Dark palette on bright background rejected
         with self.assertRaisesRegex(ValueError, "bright upper-left"):
@@ -133,20 +141,20 @@ class ComposeCoverTests(unittest.TestCase):
         # Wrong line counts rejected
         with self.assertRaisesRegex(ValueError, "single non-empty line"):
             compose_cover.compose_cover(
-                raw_light, "cover_3_4", "第一行\n第二行", "问一\n问二", self.dir / "d.png", self.dir / "d.json",
+                raw_dark, "cover_3_4", "第一行\n第二行", "问一\n问二", self.dir / "d.png", self.dir / "d.json",
             )
         with self.assertRaisesRegex(ValueError, "strictly 2"):
             compose_cover.compose_cover(
-                raw_light, "cover_3_4", "加油枪", "只有一行没有换行", self.dir / "e.png", self.dir / "e.json",
+                raw_dark, "cover_3_4", "加油枪", "只有一行没有换行", self.dir / "e.png", self.dir / "e.json",
             )
         # Overlong text rejected rather than silently shrunk (no_auto_shrink=true)
         with self.assertRaisesRegex(ValueError, "no_auto_shrink"):
             compose_cover.compose_cover(
-                raw_light, "cover_3_4", "这是一段刻意超长用来触发宽度拦截的标题文字", "第一行\n第二行",
+                raw_dark, "cover_3_4", "这是一段刻意超长用来触发宽度拦截的标题文字", "第一行\n第二行",
                 self.dir / "f.png", self.dir / "f.json",
             )
         # Stretched mismatched aspect ratio rejected
-        raw_wide = self._make_bg("wide.png", (1920, 1080), (245, 245, 245))
+        raw_wide = self._make_bg("wide.png", (1920, 1080), (15, 22, 30))
         with self.assertRaisesRegex(ValueError, "aspect ratio"):
             compose_cover.compose_cover(
                 raw_wide, "cover_3_4", "加油枪", "第一行\n第二行", self.dir / "g.png", self.dir / "g.json",
@@ -159,7 +167,10 @@ class ComposeCoverTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
-        self.assertEqual(payload["default_palette"], "daylight_terracotta")
+        self.assertEqual(payload["default_palette"], "dark_terracotta")
+        self.assertEqual(payload["series_baseline_tone"], "dark")
+        self.assertEqual(payload["series_allowed_palettes"], ["dark_terracotta", "dark_ocean_gold"])
+        self.assertTrue(payload["require_explicit_light_override"])
         self.assertEqual(payload["fonts"]["zh"]["family"], "Noto Sans SC")
         self.assertEqual(payload["fonts"]["en"]["family"], "Noto Sans / Noto Sans SC")
         self.assertEqual(set(payload["color_presets"]), {

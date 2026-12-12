@@ -34,7 +34,101 @@ def _run_cli(argv: list[str]) -> tuple[int, dict]:
     return rc, json.loads(buf.getvalue())
 
 
+fixtures = _load("topic_selection_fixture", ROOT / "scripts/tests/topic_selection_fixture.py")
+
+
 class DeliverEpisodeTests(unittest.TestCase):
+    def test_open_topic_manifest_rejects_unsupported_or_recycled_pitch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "input.json"
+            cmd = ["topic-manifest", "--slug", "synthetic-guard-test", "--out-dir", tmp,
+                   "--input-json", str(src)]
+            case = fixtures.synthetic_editorial_screen()
+            case["comparisons"][1]["same_payoff"] = True
+            simple = fixtures.synthetic_editorial_screen()
+            simple["single_reveal_sufficient"] = True
+            for item, reason in [
+                ({"topic":"普通物件"}, "editorial_screen required"),
+                ({"topic":"普通物件","editorial_screen":simple, "duplicate_check":{"index_exists":True,"index_count":9,"status":"clear"}}, "single-reveal"),
+                ({"topic":"普通物件","editorial_screen":fixtures.synthetic_editorial_screen()}, "series index unchecked"),
+                ({"topic":"普通物件","editorial_screen":case}, "recycled"),
+                ({"topic":"轴承","title":"最后一颗钢珠怎么进去"}, "excluded"),
+                ({"topic":"太空","title":"换个说法"}, "excluded"),
+                ({"topic":"进纸机构","title":"换个说法"}, "excluded"),
+            ]:
+                src.write_text(json.dumps(item), encoding="utf-8")
+                code, result = _run_cli(cmd)
+                self.assertEqual(code, 2)
+                self.assertIn(reason, result["message"])
+                self.assertFalse((Path(tmp) / "topic-decision.json").exists())
+            self.assertEqual(_run_cli(cmd+["--decision","reject"])[0], 0)
+            recorded = json.loads((Path(tmp)/"topic-decision.json").read_text(encoding="utf-8"))
+            self.assertEqual(recorded["duplicate_check"]["status"], "unchecked")
+
+
+    def test_batch_and_manifest_reject_shallow_even_with_a_complete_old_screen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "pitch.json"
+            batch = ["topic-outline","--input-json",str(src)]
+            single = ["topic-manifest","--slug","test-guard","--input-json",str(src),"--out-dir",tmp]
+            def row(question):
+                return {"topic":"一般物件","title":question,
+                        "editorial_screen":fixtures.synthetic_editorial_screen(question),
+                        "duplicate_check":{"index_exists":True,"index_count":9,"status":"clear"}}
+            good = row("Synthetic reviewed question")
+            src.write_text(json.dumps({"items":[good]}), encoding="utf-8")
+            self.assertEqual(_run_cli(batch)[0], 0)
+            old = row("Synthetic legacy question")
+            del old["editorial_screen"]["depth_review"]
+            thin = row("Another synthetic question")
+            thin["editorial_screen"]["depth_review"]["dependencies"].pop()
+            niche = row("Synthetic narrow question")
+            niche["editorial_screen"]["daily_reach"]["audience"] = "repair_technicians"
+            rare = row("Synthetic occasional question")
+            rare["editorial_screen"]["daily_reach"]["frequency"] = "occasional"
+            staged = row("Synthetic lab-only question")
+            del staged["editorial_screen"]["depth_review"]["everyday_change"]
+            disguised = row("Synthetic repackaged mechanism")
+            disguised["editorial_screen"]["depth_review"]["dependencies"][0]["mechanism"] = "单向啮合"
+            toy = row("装两袋坚果，为什么先凑够整整 100 克，反倒装不成了？")
+            for item, reason in ((old,"depth_review required"), (thin,"indispensable"),
+                                 (niche,"daily_reach"), (rare,"daily_reach"), (staged,"everyday_change"),
+                                 (disguised,"declined_ratchet_freewheel_family"),
+                                 (toy,"simple_two_bag_pairing")):
+                src.write_text(json.dumps({"items":[good,item]}), encoding="utf-8")
+                code, result = _run_cli(batch)
+                self.assertEqual(code, 2)
+                self.assertEqual([x["row"] for x in result["failed"]], [2])
+                self.assertIn(reason, str(result["failed"]))
+                self.assertNotIn(item["title"], str(result))
+                src.write_text(json.dumps(item),encoding="utf-8")
+                code, result = _run_cli(single)
+                self.assertEqual(code, 2)
+                self.assertIn(reason, result["message"])
+                self.assertFalse((Path(tmp)/"topic-decision.json").exists())
+            for rows in ([],[None],[good,good],[good,row("Renamed synthetic question")],
+                         [dict(good,decision="pending")],[dict(good,decision="user_commissioned")]):
+                src.write_text(json.dumps({"items":rows}), encoding="utf-8")
+                self.assertEqual(_run_cli(batch)[0], 2)
+
+    def test_commission_label_alone_is_no_escape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)/"pitch.json"
+            cmd = ["topic-manifest","--input-json",str(src),"--out-dir",tmp,
+                   "--slug","test-guard","--decision","user_commissioned"]
+            src.write_text("{}",encoding="utf-8")
+            self.assertEqual(_run_cli(cmd)[0], 2)
+            content = b'Synthetic commission for the specific example'
+            proof = Path(tmp)/"brief.txt"
+            proof.write_bytes(content)
+            src.write_text(json.dumps({"topic":"specific example",
+                "user_request_reference":"synthetic request", "scope_reason":"explicit example",
+                "user_request_evidence":{"file":"brief.txt","sha256":hashlib.sha256(content).hexdigest()}}),
+                encoding="utf-8")
+            self.assertEqual(_run_cli(cmd)[0],0)
+            proof.write_bytes(b'changed')
+            self.assertEqual(_run_cli(cmd)[0],2)
+
     def _seed_workspace(self, work: Path, slug: str) -> dict[str, Path]:
         work.mkdir(parents=True, exist_ok=True)
         master = work / f"{slug}-zh.mp4"
@@ -100,6 +194,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             # 1. Emit Manifest #1: Topic Decision (.json + .md)
             td_input = work / "topic-input.json"
             td_input.write_text(json.dumps({
+                "editorial_screen": fixtures.synthetic_editorial_screen("电水壶为什么水开就自动断电？"),
+                "duplicate_check": {"status":"clear", "index_exists":True, "index_count":1},
                 "topic": "电水壶双金属片",
                 "title": "电水壶为什么水开就自动断电？",
                 "mechanisms": ["双金属片受热弯曲", "蒸汽导管", "弹片跳闸开关"],
@@ -185,7 +281,9 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(res_loc["status"], "staged_local")
             self.assertTrue((local_out / slug / "delivery-manifest.json").is_file())
             self.assertTrue((local_out / slug / "delivery-manifest.md").is_file())
-            self.assertTrue((local_out / slug / "publish_kit" / "publish-manifest.json").is_file())
+            local_manifest = local_out / slug / "publish_kit" / "publish-manifest.json"
+            local_note = json.loads(local_manifest.read_text(encoding="utf-8"))["platforms"]["xiaohongshu"]
+            self.assertEqual(local_note["status"], "needs_4_3_cover")
             self.assertTrue((local_out / slug / "publish_kit" / "publish-manifest.md").is_file())
             self.assertFalse(archive_root.exists())
 
@@ -198,8 +296,14 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertTrue((rp_dir / f"{slug}-zh-feed916.mp4").is_file())
             self.assertTrue((rp_dir / "delivery-manifest.json").is_file())
             self.assertTrue((rp_dir / "delivery-manifest.md").is_file())
-            self.assertTrue((rp_dir / "publish_kit" / "publish-manifest.json").is_file())
-            self.assertTrue((rp_dir / "publish_kit" / "publish-manifest.md").is_file())
+            publish_kit = rp_dir / "publish_kit"
+            manifest = json.loads((publish_kit / "publish-manifest.json").read_text(encoding="utf-8"))
+            note = manifest["platforms"]["xiaohongshu"]
+            self.assertEqual(note["video_role"], "landscape_16_9")
+            self.assertEqual(note["cover_ratio"], "4:3")
+            self.assertEqual(note["status"], "ready_for_agent_submission")
+            summary = (publish_kit / "publish-manifest.md").read_text(encoding="utf-8")
+            self.assertIn(note["status"], summary)
             self.assertTrue((rp_dir / "materials" / "script" / "topic-decision.json").is_file())
             self.assertTrue((rp_dir / "materials" / "script" / "topic-decision.md").is_file())
             self.assertTrue((rp_dir / "materials" / "records" / "episode.json").is_file())
@@ -350,6 +454,260 @@ class DeliverEpisodeTests(unittest.TestCase):
         for code_path in (DELIVER_SCRIPT, STORAGE_SCRIPT, Path(__file__)):
             text = code_path.read_text(encoding="utf-8")
             self.assertIsNone(private_re.search(text), f"Private path in {code_path}")
+
+    def test_release_candidate_blocks_failed_g5_receipt_and_light_cover_palette(self):
+        slug = "20261210-rc-gate-check"
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            archive_root = base / "nas"
+            work = base / "work"
+            files = self._seed_workspace(work, slug)
+
+            # 1. Blocked G5 check receipt prevents direct stage into release-candidate
+            g5_blocked = files["qa_dir"] / "check-g5-v1.json"
+            g5_blocked.write_text(json.dumps({
+                "schema_version": 1,
+                "kind": "local_check_receipt",
+                "stage": "G5",
+                "result": "blocked",
+                "exit_code": 1,
+                "completed_at": "2026-12-10T01:00:00+00:00",
+            }), encoding="utf-8")
+            rc_blk, res_blk = _run_cli([
+                "stage",
+                "--archive-root", str(archive_root),
+                "--slug", slug,
+                "--target", "release-candidate",
+                "--master", str(files["master"]),
+                "--qa-dir", str(files["qa_dir"]),
+                "--yes",
+            ])
+            self.assertEqual(rc_blk, 2)
+            self.assertEqual(res_blk["status"], "error")
+            self.assertIn("check-g5-v1.json", res_blk["message"])
+            self.assertFalse((archive_root / "release-candidate" / slug).exists())
+
+            # Newer passing G5 receipt clears the G5 block, but a light-palette cover receipt is still blocked
+            (files["qa_dir"] / "check-g5-v2.json").write_text(json.dumps({
+                "schema_version": 1,
+                "kind": "local_check_receipt",
+                "stage": "G5",
+                "result": "passed",
+                "exit_code": 0,
+                "completed_at": "2026-12-10T02:00:00+00:00",
+            }), encoding="utf-8")
+            light_cov = files["qa_dir"] / "cover_3x4_v1_receipt.json"
+            light_cov.write_text(json.dumps({
+                "schema_version": 1,
+                "tool": "scripts/compose_cover.py",
+                "ratio_key": "cover_3_4",
+                "typography": {"palette": "daylight_terracotta"},
+            }), encoding="utf-8")
+            rc_lgt, res_lgt = _run_cli([
+                "stage",
+                "--archive-root", str(archive_root),
+                "--slug", slug,
+                "--target", "release-candidate",
+                "--master", str(files["master"]),
+                "--qa-dir", str(files["qa_dir"]),
+                "--yes",
+            ])
+            self.assertEqual(rc_lgt, 2)
+            self.assertIn("daylight_terracotta", res_lgt["message"])
+            self.assertFalse((archive_root / "release-candidate" / slug).exists())
+
+            # Dark-palette cover receipt allows clean promotion to release-candidate
+            (files["qa_dir"] / "cover_3x4_v2_receipt.json").write_text(json.dumps({
+                "schema_version": 1,
+                "tool": "scripts/compose_cover.py",
+                "ratio_key": "cover_3_4",
+                "typography": {"palette": "dark_terracotta"},
+            }), encoding="utf-8")
+            rc_ok, res_ok = _run_cli([
+                "stage",
+                "--archive-root", str(archive_root),
+                "--slug", slug,
+                "--target", "release-candidate",
+                "--master", str(files["master"]),
+                "--qa-dir", str(files["qa_dir"]),
+                "--yes",
+            ])
+            self.assertEqual(rc_ok, 0, res_ok)
+            self.assertEqual(res_ok["status"], "staged")
+            self.assertTrue((archive_root / "release-candidate" / slug / "delivery-manifest.json").is_file())
+
+    def test_release_candidate_blocks_silent_non_clone_mandarin_voice(self):
+        slug = "20261212-voice-gate-check"
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            archive_root = base / "nas"
+            work = base / "work"
+            files = self._seed_workspace(work, slug)
+
+            edge_gen = files["qa_dir"] / "tts-record-edge.json"
+            edge_gen.write_text(json.dumps({
+                "schema_version": 1,
+                "status": "generated",
+                "provider": "Microsoft Edge",
+                "backend": "edge-tts",
+                "model_id": "edge-tts",
+                "voice": {"speaker": "zh-CN-YunxiNeural", "language": "Chinese", "rate": "+4%"},
+            }), encoding="utf-8")
+
+            ep_data = json.loads(files["ep_json"].read_text(encoding="utf-8"))
+            ep_data["narration"] = {
+                "language": "zh-CN",
+                "status": "ready",
+                "voice_type": "synthetic",
+                "execution": {
+                    "status": "confirmed",
+                    "mode": "service",
+                    "location": "edge-tts-cloud-service",
+                    "confirmation_reference": "series default",
+                },
+                "generation_record": {"file": "qa/tts-record-edge.json"},
+            }
+            files["ep_json"].write_text(json.dumps(ep_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            # Direct release-candidate staging MUST block silent non-clone Chinese voice
+            rc_blk, res_blk = _run_cli([
+                "stage",
+                "--archive-root", str(archive_root),
+                "--slug", slug,
+                "--target", "release-candidate",
+                "--master", str(files["master"]),
+                "--qa-dir", str(files["qa_dir"]),
+                "--episode-json", str(files["ep_json"]),
+                "--yes",
+            ])
+            self.assertEqual(rc_blk, 2)
+            self.assertIn("non-clone voice", res_blk["message"])
+            self.assertFalse((archive_root / "release-candidate" / slug).exists())
+
+            # Staging into review-pending works, and approve MUST also block promotion until voice is fixed or overridden
+            rc_rp, _ = _run_cli([
+                "stage",
+                "--archive-root", str(archive_root),
+                "--slug", slug,
+                "--target", "review-pending",
+                "--master", str(files["master"]),
+                "--qa-dir", str(files["qa_dir"]),
+                "--episode-json", str(files["ep_json"]),
+                "--yes",
+            ])
+            self.assertEqual(rc_rp, 0)
+            rc_ap_blk, res_ap_blk = _run_cli([
+                "approve",
+                "--archive-root", str(archive_root),
+                "--slug", slug,
+                "--yes",
+            ])
+            self.assertEqual(rc_ap_blk, 2)
+            self.assertIn("non-clone voice", res_ap_blk["message"])
+
+            # Explicit --force overrides block on explicit creator override during approve
+            rc_ap_force, res_ap_force = _run_cli([
+                "approve",
+                "--archive-root", str(archive_root),
+                "--slug", slug,
+                "--force",
+                "--yes",
+            ])
+            self.assertEqual(rc_ap_force, 0, res_ap_force)
+
+            # Explicit voice_override allows release-candidate staging without --force
+            ep_ov = json.loads(json.dumps(ep_data))
+            ep_ov["narration"]["voice_override"] = {
+                "authorized_chinese_fallback": True,
+                "reason": "explicit creator override",
+                "user_authorization_reference": "creator explicit override #99",
+            }
+            ov_ep_path = work / "episode_override.json"
+            ov_ep_path.write_text(json.dumps(ep_ov, ensure_ascii=False, indent=2), encoding="utf-8")
+            rc_ov, res_ov = _run_cli([
+                "stage",
+                "--archive-root", str(archive_root),
+                "--slug", f"{slug}-override",
+                "--target", "release-candidate",
+                "--master", str(files["master"]),
+                "--qa-dir", str(files["qa_dir"]),
+                "--episode-json", str(ov_ep_path),
+                "--yes",
+            ])
+            self.assertEqual(rc_ov, 0, res_ov)
+
+            # Switching to local IndexTTS-2.5 clone passes cleanly into release-candidate
+            idx_gen = files["qa_dir"] / "tts-record-idx.json"
+            idx_gen.write_text(json.dumps({
+                "schema_version": 1,
+                "status": "generated",
+                "provider": "IndexTTS",
+                "backend": "local_indextts2",
+                "model_id": "IndexTeam/IndexTTS-2.5",
+                "voice": {"speaker": "user_clone", "language": "Chinese"},
+            }), encoding="utf-8")
+            ep_data["narration"] = {
+                "language": "zh-CN",
+                "status": "ready",
+                "voice_type": "synthetic",
+                "voice_preset_id": "mandarin-indextts25-clone-polished-v1",
+                "execution": {
+                    "status": "confirmed",
+                    "mode": "local_project",
+                    "location": "/fixture-only/indextts2",
+                    "confirmation_reference": "audition #5",
+                },
+                "generation_record": {"file": "qa/tts-record-idx.json"},
+            }
+            files["ep_json"].write_text(json.dumps(ep_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            rc_ok, res_ok = _run_cli([
+                "stage",
+                "--archive-root", str(archive_root),
+                "--slug", f"{slug}-clone",
+                "--target", "release-candidate",
+                "--master", str(files["master"]),
+                "--qa-dir", str(files["qa_dir"]),
+                "--episode-json", str(files["ep_json"]),
+                "--yes",
+            ])
+            self.assertEqual(rc_ok, 0, res_ok)
+            self.assertTrue((archive_root / "release-candidate" / f"{slug}-clone").is_dir())
+
+            # Switching to local Qwen3-TTS-Base voice clone also passes cleanly into release-candidate
+            q3_gen = files["qa_dir"] / "tts-record-q3.json"
+            q3_gen.write_text(json.dumps({
+                "schema_version": 1,
+                "status": "generated",
+                "provider": "Qwen3-TTS",
+                "backend": "local_qwen3_tts_clone",
+                "model_id": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+                "voice": {"speaker": "user_clone", "language": "Chinese"},
+            }), encoding="utf-8")
+            ep_q3 = json.loads(json.dumps(ep_data))
+            ep_q3["narration"].update({
+                "voice_preset_id": "mandarin-qwen3-base-clone-polished-v1",
+                "execution": {
+                    "status": "confirmed",
+                    "mode": "local_project",
+                    "location": "/fixture-only/qwen3-tts-base",
+                    "confirmation_reference": "recovered #5 Option 3",
+                },
+                "generation_record": {"file": "qa/tts-record-q3.json"},
+            })
+            q3_ep_path = work / "episode_q3.json"
+            q3_ep_path.write_text(json.dumps(ep_q3, ensure_ascii=False, indent=2), encoding="utf-8")
+            rc_q3, res_q3 = _run_cli([
+                "stage",
+                "--archive-root", str(archive_root),
+                "--slug", f"{slug}-q3clone",
+                "--target", "release-candidate",
+                "--master", str(files["master"]),
+                "--qa-dir", str(files["qa_dir"]),
+                "--episode-json", str(q3_ep_path),
+                "--yes",
+            ])
+            self.assertEqual(rc_q3, 0, res_q3)
+            self.assertTrue((archive_root / "release-candidate" / f"{slug}-q3clone").is_dir())
 
 
 if __name__ == "__main__":

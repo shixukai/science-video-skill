@@ -4,23 +4,408 @@
   "status": "active_editorial_focus",
   "preserves_user_commissioned_topics": true,
   "scope": "Default editorial positioning for unassigned topic discovery, framing and series identity; never overrides an explicit user-commissioned topic.",
-  "core_proposition": "Reveal the hidden physical or structural mechanism behind familiar everyday objects, common devices and observable natural phenomena through concrete visual demonstration.",
+  "core_proposition": "Require both a specific outcome most ordinary adults encounter daily or on most days and a non-obvious interaction that changes what they can predict. Familiar objects and rare faults are not enough.",
   "content_mix_guidance": {
     "primary_pillar": {
       "id": "everyday_objects_and_mechanisms",
-      "share_guidance": "~80%",
-      "focus": "Recognizable everyday objects, household or daily devices, packaging, kitchen physics, common materials and everyday safety/mechanical structures identifiable at frame 0."
+      "share_guidance": "first choice",
+      "focus": "Daily experiences, how everyday things are made and real mechanical behavior. Explain a familiar consequence, failure or choice that changes with a specific condition."
     },
     "secondary_pillar": {
       "id": "observable_scale_or_physical_paradoxes",
-      "share_guidance": "~20%",
-      "focus": "Immediately recognizable natural or physical phenomena framed around a stark concrete contradiction or physical limit (mass, height, force, pressure, phase or scale)."
+      "share_guidance": "only with a direct everyday stake",
+      "focus": "Other terrestrial physics only when grounded in a recognizable lived event with an unresolved practical question. Never fill a category quota."
     },
     "deprioritized_editorial_defaults": [
       "standalone_animal_trivia",
       "abstract_invisible_instrument_tutorials"
     ]
   },
-  "question_framing": "Lead with a concrete physical or structural contradiction rather than a flat encyclopedia 'how does X work' overview.",
-  "scope_discipline": "Scope each unassigned feed episode tightly to one core visible contradiction and primary mechanism; let clear explanation determine duration without any mandatory floor or ceiling."
+  "exclude_from_editorial_picks": [
+    {
+      "id": "declined_ratchet_freewheel_family",
+      "scope": "Exclude the one-way engagement mechanism across tools, bicycle freewheels and other hosts. Do not match ordinary gears or energy-storage flywheels by themselves.",
+      "terms": [
+        "棘轮",
+        "棘輪",
+        "棘爪",
+        "棘齿",
+        "棘齒",
+        "自行车飞轮",
+        "自行車飛輪",
+        "单车飞轮",
+        "单向飞轮",
+        "单向离合",
+        "单向传动",
+        "单向轴承",
+        "超越离合",
+        "单向啮合",
+        "自行车塔基",
+        "ratchet",
+        "ratcheting",
+        "freewheel",
+        "freehub",
+        "one way clutch",
+        "overrunning clutch"
+      ]
+    },
+    {
+      "id": "declined_cart_caster",
+      "scope": "Retire cart-pushing and caster-shimmy hooks including renamed rigs. Do not treat an unrelated wheel, shopping or transport in general as a match.",
+      "terms": [
+        "推车",
+        "推車",
+        "推着车",
+        "超市购物车",
+        "pushing a cart"
+      ],
+      "all_groups": [
+        [
+          "购物车",
+          "購物車",
+          "万向轮",
+          "萬向輪",
+          "脚轮",
+          "腳輪",
+          "shopping cart",
+          "trolley",
+          "caster",
+          "castor"
+        ],
+        [
+          "推行",
+          "轮子",
+          "抖",
+          "晃",
+          "摆振",
+          "摆动",
+          "乱甩",
+          "摇摆",
+          "震颤",
+          "shimmy",
+          "flutter",
+          "wobble",
+          "wobbly",
+          "wheel",
+          "侧摆",
+          "轮叉",
+          "偏摆",
+          "轮抖",
+          "脚轮摆幅",
+          "擺動",
+          "搖晃"
+        ]
+      ]
+    },
+    {
+      "id": "printers_and_paper_feed",
+      "scope": "Printers, print/copier paper handling and disguised printer feed, separation or jam demos. Apply before pitching, pilots and stock reuse.",
+      "terms": [
+        "打印机",
+        "印表机",
+        "印表機",
+        "打印機",
+        "打印头",
+        "复印机",
+        "复合机送纸",
+        "搓纸轮",
+        "搓纸辊",
+        "分纸垫",
+        "分离垫送纸",
+        "进纸器",
+        "进纸分离",
+        "分纸轮",
+        "进纸机构",
+        "两张纸一起走",
+        "只叼走一张",
+        "两张纸只进一张",
+        "一叠纸只进一张",
+        "进纸轮",
+        "送纸轮",
+        "打印卡纸",
+        "打印纸进纸",
+        "喷墨打印",
+        "激光打印",
+        "printer",
+        "photocopier",
+        "paper feed roller",
+        "paper separation pad",
+        "paper pickup roller"
+      ]
+    },
+    {
+      "id": "space_and_astronomy",
+      "scope": "No spaceflight or astronomy pitches, including scale comparisons disguised as daily examples. Ordinary ground-level devices and household solar power remain eligible.",
+      "terms": [
+        "太空",
+        "天文",
+        "宇宙",
+        "星系",
+        "银河系",
+        "黑洞",
+        "星云",
+        "土星",
+        "木星",
+        "冥王星",
+        "海王星",
+        "火星探测",
+        "火星上",
+        "火星车",
+        "金星大气",
+        "水星轨道",
+        "天王星",
+        "太阳系",
+        "恒星",
+        "行星",
+        "中子星",
+        "白矮星",
+        "卫星轨道",
+        "人造卫星",
+        "空间站",
+        "航天",
+        "宇航",
+        "月球",
+        "月亮",
+        "日食",
+        "月食",
+        "彗星",
+        "陨石",
+        "流星雨",
+        "光年",
+        "登月",
+        "星际",
+        "星环",
+        "火箭发射",
+        "astronomy",
+        "astronomical",
+        "spaceflight",
+        "outer space",
+        "solar system",
+        "saturn",
+        "jupiter",
+        "galaxy",
+        "galaxies",
+        "black hole",
+        "moon",
+        "planet",
+        "space station",
+        "astronaut"
+      ]
+    },
+    {
+      "id": "declined_assembly_angle",
+      "scope": "Retire the rejected ball-loading puzzle, including renamed variants. Other applications require a genuinely different everyday question.",
+      "all_groups": [
+        [
+          "轴承",
+          "内外圈",
+          "内圈外圈",
+          "bearing"
+        ],
+        [
+          "偏心装球",
+          "钢珠",
+          "滚珠",
+          "钢球",
+          "装球",
+          "塞球",
+          "装珠",
+          "ball loading",
+          "insert balls"
+        ]
+      ]
+    },
+    {
+      "id": "declined_can_angle",
+      "scope": "Retire drawing a seamless beverage-can body from sheet stock.",
+      "all_groups": [
+        [
+          "易拉罐",
+          "饮料罐",
+          "两片罐",
+          "铝罐",
+          "beverage can"
+        ],
+        [
+          "铝片",
+          "铝板",
+          "罐底",
+          "接缝",
+          "无缝",
+          "冲杯",
+          "拉深",
+          "拉伸成型",
+          "冷冲压",
+          "sheet metal",
+          "seamless"
+        ]
+      ]
+    },
+    {
+      "id": "declined_rail_angle",
+      "scope": "Retire the railway wheelset turning puzzle.",
+      "all_groups": [
+        [
+          "火车",
+          "轮对",
+          "高铁",
+          "列车",
+          "铁轨",
+          "铁路",
+          "train wheel",
+          "railway"
+        ],
+        [
+          "转弯",
+          "过弯",
+          "拐弯",
+          "外轮",
+          "外侧车轮",
+          "滚动半径",
+          "踏面",
+          "curve",
+          "turning"
+        ]
+      ]
+    },
+    {
+      "id": "declined_cart_groove_angle",
+      "scope": "Retire the one-step shopping cart brake reveal and shallow-versus-deep groove variations. Do not exclude unrelated questions about shopping or transport.",
+      "all_groups": [
+        [
+          "购物车",
+          "超市手推车",
+          "超市推车",
+          "shopping cart",
+          "shopping trolley"
+        ],
+        [
+          "斜坡",
+          "电梯",
+          "扶梯",
+          "槽深",
+          "刹车块",
+          "自动人行道",
+          "travelator",
+          "brake shoe"
+        ]
+      ]
+    },
+    {
+      "id": "declined_drum_couple_angle",
+      "scope": "Retire the washer pitch about equal or apparently balanced laundry and drum shake caused by front-to-back offset. Keep unrelated washer and appliance topics eligible.",
+      "all_groups": [
+        [
+          "洗衣机",
+          "洗衣機",
+          "滚筒内",
+          "滚筒里",
+          "甩干",
+          "脱水时",
+          "washing machine",
+          "washer"
+        ],
+        [
+          "一边一半",
+          "一边一团",
+          "同样重",
+          "一样重",
+          "等重",
+          "两边一样",
+          "前后错位",
+          "一前一后",
+          "对角偏载",
+          "对角偏心",
+          "力偶不平衡",
+          "couple imbalance",
+          "equal loads"
+        ],
+        [
+          "跳",
+          "抖",
+          "晃",
+          "震动",
+          "振动",
+          "扭摆",
+          "偏载",
+          "对角偏心",
+          "不平衡",
+          "vibration",
+          "shake",
+          "couple imbalance"
+        ]
+      ]
+    },
+    {
+      "id": "simple_two_bag_pairing",
+      "scope": "Exclude the two-bag number pairing puzzle even when presented as packaging automation. Other manufacturing questions remain eligible.",
+      "all_groups": [
+        [
+          "坚果",
+          "零食",
+          "组合秤",
+          "秤斗",
+          "称重斗",
+          "包装机",
+          "装袋",
+          "weigher"
+        ],
+        [
+          "两袋",
+          "第二袋",
+          "两个袋",
+          "两包装",
+          "两包",
+          "two bags"
+        ],
+        [
+          "凑",
+          "100克",
+          "一百克",
+          "101克",
+          "配对",
+          "分成两袋",
+          "四个秤斗",
+          "四斗",
+          "100g",
+          "pairing"
+        ]
+      ]
+    },
+    {
+      "id": "simple_elevator_stop_count",
+      "scope": "Exclude counting stops by grouping passengers with matching destinations. Keep distinct building and transport engineering eligible.",
+      "all_groups": [
+        [
+          "电梯",
+          "派梯",
+          "elevator"
+        ],
+        [
+          "楼层键",
+          "楼层按钮",
+          "同层",
+          "同一层",
+          "分组",
+          "同楼层",
+          "先报楼层",
+          "目的层",
+          "目的楼层",
+          "相同楼层",
+          "same floor"
+        ],
+        [
+          "少停",
+          "省几站",
+          "停几次",
+          "省不了",
+          "几次停靠",
+          "停几站",
+          "fewer stops"
+        ]
+      ]
+    }
+  ],
+  "question_framing": "Start with a routine shared across households. Test the obvious guess against one ordinary change of conditions, then show which interaction explains the difference. A laboratory setup can reveal the effect, not manufacture its relevance.",
+  "scope_discipline": "Keep one accessible question. For every open pitch or outline item require interacting mechanisms, distinct source-backed failures when each is absent, and a consequential prediction. Reject single-rule reveals, toy arithmetic, step lists and cosmetic variations before showing them. Never fill a quota."
 }

@@ -21,9 +21,11 @@
   - AI disclosure (`内容由 AI 生成`, optional category OFF): `verified`
   - Scheduled local time (if scheduled, respecting `>= 6 h` spacing):
   - Action taken: `submitted, creator review pending` | `ready for user submission`
-- **Xiaohongshu** (16:9 landscape video):
-  - Combined handoff given (title + `#科普` body + paste-ready 16:9 landscape video master & `4:3` cover directory/file paths): `yes / n/a`
-  - Action taken: `ready for user submission`
+- **Xiaohongshu** (Agent submission by default)
+  - Account, duplicate check, `16:9` master and `4:3` cover preview
+  - Final title, body, `科普` and attached topics
+  - AI disclosure, visibility, timing, download preference and unavailable controls
+  - Outcome — `submitted, creator review pending` | `manual handoff requested` | `skipped duplicate` | `blocked` | `uncertain` | `n/a`
 - **YouTube**:
   - `made_for_kids = false` applied & 16:9 master handed off: `yes / n/a`
 
