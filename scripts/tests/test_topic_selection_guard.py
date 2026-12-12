@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from topic_selection_fixture import attach_topic_selection_fixture, refresh_topic_selection_fixture
+from topic_selection_fixture import attach_topic_selection_fixture, refresh_topic_selection_fixture, synthetic_engineering_reach
 from topic_selection_guard import DISQUALIFIERS, selection_context_sha256, validate_topic_selection
 from stage_checks import Checks, check_stage
 import check_episode
@@ -82,6 +82,50 @@ class TopicSelectionTests(unittest.TestCase):
                 self.rejected('general-public')
         screen['daily_reach'] = dict(reach, frequency='daily')
         self.assertEqual(self.errors(), [])
+
+    def test_engineering_reach_needs_its_own_evidence_and_one_route(self):
+        screen = self.card['editorial_screen']
+        reach = synthetic_engineering_reach()
+        screen['engineering_reach'] = reach
+        self.rejected('choose one')
+        screen['daily_reach'] = None
+        self.assertEqual(self.errors(), [])
+        del screen['daily_reach']
+        self.assertEqual(self.errors(), [])
+        for field in reach:
+            with self.subTest(field=field):
+                screen['engineering_reach'] = dict(reach, **{field: '<placeholder>'})
+                self.rejected('engineering_reach')
+        for invalid in (dict(audience='specialists'), dict(source=screen['incident_source']),
+                        dict(decisive_frame=reach['visible_difference'])):
+            with self.subTest(invalid=invalid):
+                screen['engineering_reach'] = dict(reach, **invalid)
+                self.rejected('engineering_reach')
+        screen['engineering_reach'] = None
+        self.rejected('daily_reach')
+
+    def test_engineering_reach_keeps_depth_exclusions_and_review_binding(self):
+        screen = self.card['editorial_screen']
+        del screen['daily_reach']
+        reach = screen['engineering_reach'] = synthetic_engineering_reach()
+        self.assertEqual(self.errors(), [])
+        reach['decisive_frame'] = 'A different contact on the second run'
+        self.rejected('stale topic', refresh=False)
+        reach['tracked_subject'] = '被遮住的打印机'
+        self.rejected('creator excluded')
+        screen['engineering_reach'] = synthetic_engineering_reach()
+        screen['depth_review']['dependencies'].pop()
+        self.rejected('indispensable')
+
+    def test_missing_engineering_proof_stops_plan_and_g1(self):
+        screen = self.card['editorial_screen']
+        del screen['daily_reach']
+        screen['engineering_reach'] = synthetic_engineering_reach()
+        del screen['engineering_reach']['decisive_frame']
+        refresh_topic_selection_fixture(self.data)
+        plan, _ = check_episode.check(self.data, self.root, 'plan')
+        for errors in (plan, check_stage(self.data, self.root, 'G1')):
+            self.assertTrue(any('engineering_reach' in e for e in errors), errors)
 
     def test_single_incident_and_copied_claims_do_not_establish_reach(self):
         screen = self.card['editorial_screen']

@@ -8,6 +8,12 @@ Load this file ONLY when the user commissions platform analytics review or suppl
 - Preserve exact native field names, denominators, statistical windows, update timestamps, and `field_states` (`observed`, `missing`, `not_updated`, `unknown`). Never interpret an unconfirmed `0` or early retention drop as algorithmic throttling ([Douyin algorithm disclosure](https://trust.douyin.com/algorithm/)).
 - Keep the exact observed time grid: never interpolate missing retention seconds, equate final-sample retention to completion rate, or divide raw homepage visit events into unique-person conversion rates.
 
+### Compare like periods before calling a winner
+
+- Record account, exact post and edition, duration, local publication and snapshot times, traffic mix and field availability privately. Use one work-list snapshot for the cohort. Record exclusions and sample size. Keep live detail updates separate if the totals change. Mark new releases provisional.
+- Prefer equal elapsed windows, such as the first 24 hours, when actually available. With hourly cumulative exports take the value at the last comparable closed bucket. Never sum cumulative rows. Report actual elapsed times including any partial launch hour. Label incomplete windows, mixed traffic sources and differences in length. Do not compare a fresh cumulative count directly with a mature one as evidence of quality.
+- Give counts beside likes, saves and shares per 1,000 plays (count × 1,000 / plays). Mark missing or zero denominators unavailable. Keep each platform rate distinct from calculated ratios. Use peer medians and at least one contrasting work when available, including a strong opener with weaker continuation or a useful film with modest completion.
+
 ## 2. Diagnose entry, promise, and payoff separately
 
 First place the weakest signal on the five-stage viewer path, then use the table below to inspect the actual video. Treat each stage as a separate owner so one fix is never credited for another stage's gain:
@@ -31,6 +37,12 @@ First place the weakest signal on the five-stage viewer path, then use the table
 | Good completion but few likes, saves, shares, or comments | Check whether an aha frame exists and holds at phone scale, whether the insight passes a one-sentence retell, and whether the pinned comment offers a save tip or extension question | The topic was boring; adding a CTA to the video tail will help |
 | Replay or rewatch spike at one timestamp | Identify the shot there (usually the aha frame or a satisfying process) and reuse that visual type in the next brief | A replay spike means confusion without watching the shot |
 
+### Locate the first separation in the curves
+
+Align the actual published vertical cuts and their own retention data at shared observed seconds. Prefer 2, 5, 15 and 30 s where present, then inspect the decisive event, main answer and any extension. Show the two values and their gap in percentage points. Compare the fall from 5 to 15 s within each film. Keep curve values distinct from `2s跳出率`, `5s完播率` and `完播率`. Do not extend a shorter work past its last sample or pool different platform peer curves.
+
+If 2 s is similar but 15 s differs, play both openings through the first proof. Record what can be recognized, what changes, which earlier guess fails, the first verified causal step (`first_verified_payoff_s` with `payoff_evidence`) and what still motivates watching. Check for repeated questions, a lost subject, a hidden contact or a parts inventory. Inspect answer-to-end separately. Strong saves may suggest transferable value. Neither a save nor a time-aligned drop reveals a viewer’s motive.
+
 ## 2b. Compare creative patterns across episodes
 
 Tag every release with its creative choices (recorded in the release handoff): `hook.pattern`, `hook.format.id`, `narrative_frame`, dominant emotional payoff, `share_motive`, trust-cue type, timing tie-in, and title search words. Across several episodes, compare matched windows on the same metric for episodes that differ mainly in one tag, so the account learns which hook types and emotions work for its audience. Treat fewer than three comparable episodes per tag as a hypothesis, not a finding, and never credit a pattern for a gain that topic, timing, or traffic source explains better.
@@ -50,3 +62,5 @@ End every retrospective with ONE concrete next-episode handoff (feeding back int
 - **Owner (`topic` | `script/hook` | `visual/pacing` | `audio/captions`) & continuous review segment:**
 - **Original-name metric & matched comparison window to evaluate later:**
 - **What remains unmeasured / private limits:**
+
+For an opening-to-body issue, a useful single-variable trial is to move the first visible partial cause into 8–12 s while keeping the opening, subject treatment, length, voice and packaging as comparable as practical. At matched 24-hour snapshots compare 15 s retention and 5–15 s loss. Check 2 s bounce and saves per 1,000 plays for tradeoffs. Record uncertainty if the observations are unavailable. Never turn this trial into a universal timing rule or treat a new commission as permission to monitor accounts automatically.

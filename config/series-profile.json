@@ -9,7 +9,7 @@
     "status": "active_editorial_focus",
     "preserves_user_commissioned_topics": true,
     "scope": "Default editorial positioning for unassigned topic discovery, framing and series identity; never overrides an explicit user-commissioned topic.",
-    "core_proposition": "Require both a specific outcome most ordinary adults encounter daily or on most days and a non-obvious interaction that changes what they can predict. Familiar objects and rare faults are not enough.",
+    "core_proposition": "Prefer an overlooked consequence people personally experience most days. Also consider engineering where a non-specialist immediately sees a familiar problem, can predict an outcome and can follow its cause. Both require a non-obvious interaction that changes the prediction.",
     "content_mix_guidance": {
       "primary_pillar": {
         "id": "everyday_objects_and_mechanisms",
@@ -24,7 +24,12 @@
       "deprioritized_editorial_defaults": [
         "standalone_animal_trivia",
         "abstract_invisible_instrument_tutorials"
-      ]
+      ],
+      "engineering_pillar": {
+        "id": "heavy_and_precision_engineering",
+        "share_guidance": "credible alternative without a category quota",
+        "focus": "An infrequently encountered system can qualify through a widely recognizable situation. Show a visible discrepancy, one subject the viewer can track and the interaction that resolves it. Scale, beauty, a specialist fault or a generic analogy alone are insufficient."
+      }
     },
     "exclude_from_editorial_picks": [
       {
@@ -411,7 +416,7 @@
         ]
       }
     ],
-    "question_framing": "Start with a routine shared across households. Test the obvious guess against one ordinary change of conditions, then show which interaction explains the difference. A laboratory setup can reveal the effect, not manufacture its relevance.",
+    "question_framing": "Start with a recurring personal experience or a visually self-evident engineering problem. Change one real condition. Show where the obvious explanation fails and which interaction determines the result. Keep the same subject identifiable through the proof.",
     "scope_discipline": "Keep one accessible question. For every open pitch or outline item require interacting mechanisms, distinct source-backed failures when each is absent, and a consequential prediction. Reject single-rule reveals, toy arithmetic, step lists and cosmetic variations before showing them. Never fill a quota."
   },
   "design": {

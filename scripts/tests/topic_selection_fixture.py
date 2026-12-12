@@ -2,6 +2,18 @@
 from topic_selection_guard import selection_context_sha256
 
 
+def synthetic_engineering_reach():
+    return {
+        'audience': 'general_public',
+        'familiar_situation': 'Synthetic queue with uneven gaps',
+        'tracked_subject': 'The marked middle carrier',
+        'visible_difference': 'The carrier has space ahead while its follower closes in',
+        'decisive_frame': 'The moving guide takes over earlier on the delayed run',
+        'source': 'evidence:synthetic-lay-observation',
+        'inspected_at': 'Synthetic observation log, entry 2',
+    }
+
+
 def synthetic_editorial_screen(question="Synthetic topic question"):
     """Synthetic structural test data only. Never a real editorial claim."""
     return {

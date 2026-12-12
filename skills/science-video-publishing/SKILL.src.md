@@ -113,4 +113,4 @@ Record release settings and moves in `publish_kit/publish-manifest.{json,md}` an
 
 ## 5. Post-publish data retrospective (on demand)
 
-When the user commissions a platform performance review or supplies exported backend analytics, load [platform-retrospective.md](references/platform-retrospective.md) (and optionally run `platform_evidence.py` for exact-time curve alignment and comment deduplication). Close with a concise `next_production_brief` to feed back into `science-video-topic-selection` and `science-video-production`.
+When the user commissions a platform performance review or supplies exported backend analytics, load [platform-retrospective.md](references/platform-retrospective.md) (and optionally run `platform_evidence.py` for exact-time curve alignment and comment deduplication). Compare the same observed seconds on the exact released editions and separate early recognition, continued viewing, completion and useful takeaways. Close with a concise `next_production_brief` to feed back into `science-video-topic-selection` and `science-video-production`.

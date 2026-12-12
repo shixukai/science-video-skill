@@ -20,7 +20,12 @@ For narrow sample repairs (`scope.kind=local_sample`, `qa.visual_frames.animatio
 
 ## Topic selection for adult audiences
 
-For open topics, the experience must be widespread **and** routine before difficulty matters. In `editorial_screen.daily_reach` justify `audience=general_public` and `frequency=daily|most_days` for the actual effect, not just the product. Name the `routine`, explain the `basis`, and cite an independent inspected everyday-use `source` and `inspected_at` beyond the anecdote. If either breadth or recurrence is uncertain, do not pitch. In `depth_review.everyday_change` isolate a normal variation that makes the obvious explanation predict wrongly. Reject specialist use, rare failures, laboratory-only puzzles and previously declined causal families in new hardware. Preserve explicit user commissions.
+Choose one way into the question for a general audience. In `editorial_screen` populate one of the following, omitting the unused field or setting it to null. In both paths provide `audience=general_public` and independent `source` plus `inspected_at` beyond the incident. Inspect the evidence for relevance separately from the technical explanation.
+
+- `daily_reach` (preferred) requires `frequency=daily|most_days` for the specific effect. Give the shared `routine` and `basis` for recurrence across households.
+- `engineering_reach` can qualify an unfamiliar machine if the problem is immediately familiar. Supply `familiar_situation`, `tracked_subject`, `visible_difference` readable in the first two seconds muted, and `decisive_frame` demonstrating the interaction. Ground `everyday_incident` and `incident_source` in real operation. Test the link to broad experience with the independent source. A specialist-only result, a generic analogy or a rare fault cannot pass by switching fields.
+
+Both paths require a credible failed prediction under a natural change in use or operation (`depth_review.everyday_change`), coupled causes, distinct losses if removed, novelty, feasibility and the existing exclusions. Preserve explicit user commissions.
 
 Pre-script editorial discovery, channel positioning (everyday life, manufacturing and mechanical outcomes first, no category quota), closest-comparison novelty checks, and Hook Lab selection live in the standalone **[Science Video Topic Selection Skill](../skills/science-video-topic-selection/SKILL.src.md)** (`science-video-topic-selection`). Before selecting or pitching a new topic, run `scripts/topic_index.py check-duplicate` against `<archive_root>/已制作科普选题索引.md` (and `archive/` / `release-candidate/`) to avoid duplicating already-made series topics.
 
@@ -47,7 +52,7 @@ Examples of question-to-evidence openings (follow [SKILL.md's Route Isolation ga
 | Blue sky (frame 0: sunlit street tilting up to open blue sky): “阳光本身看起来近乎白色，可晴朗的天空为什么会是一整片蓝？一束白光穿过空气时，蓝光究竟在半路上拐了什么弯？” | White source vs blue sky from scattered light entering the eye. | Show sunlight → air → scattering → eye ([NASA](https://spaceplace.nasa.gov/blue-sky/en/)). Distinguish sky scattering from sunset path length. |
 | Delayed thunder (frame 0: lightning flash lighting clouds): “同一道闪电亮起来之后，雷声总要晚几秒才传到耳边。明明是同一次放电，画面和声音怎么会被拉开这么远？” | Seeing/hearing delay comes from propagation speed, not delayed thunder creation (earned in body, not spoiled in the hook). | Show heated air at discharge + light vs sound travel ([NOAA](https://www.nesdis.noaa.gov/about/k-12-education/severe-weather/what-causes-lightning-and-thunder)). Don't imply lightning waits to trigger thunder. |
 
-Keep one main question per episode; finish the main answer before optional extensions.
+Keep one main question per episode. Integrate a useful boundary case when testing the claim, then close on the answer. Reserve unrelated extensions for a separate brief.
 
 ## Recheck the original question in four places without keyword box-ticking
 

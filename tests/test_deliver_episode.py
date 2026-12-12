@@ -111,6 +111,35 @@ class DeliverEpisodeTests(unittest.TestCase):
                 src.write_text(json.dumps({"items":rows}), encoding="utf-8")
                 self.assertEqual(_run_cli(batch)[0], 2)
 
+    def test_engineering_outline_and_decision_require_visible_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "input.json"
+            screen = fixtures.synthetic_editorial_screen()
+            screen.pop("daily_reach")
+            reach = screen["engineering_reach"] = fixtures.synthetic_engineering_reach()
+            row = {"topic": "Synthetic transport device", "title": screen["depth_review"]["question"],
+                   "duplicate_check": {"status": "clear", "index_count": 2, "index_exists": True},
+                   "hook_lab": {"first_visible_change": "10 s, guide separates from carrier"},
+                   "editorial_screen": screen}
+            for key in ("decisive_frame", "source", None):
+                with self.subTest(missing=key):
+                    screen["engineering_reach"] = {k: v for k, v in reach.items() if k != key}
+                    src.write_text(json.dumps({"items": [row]}), encoding="utf-8")
+                    self.assertEqual(_run_cli(["topic-outline", "--input-json", str(src)])[0], 2 if key else 0)
+                    src.write_text(json.dumps(row), encoding="utf-8")
+                    code, msg = _run_cli(["topic-manifest", "--input-json", str(src),
+                                          "--out-dir", tmp, "--slug", "synthetic-transport"])
+                    self.assertEqual(code, 2 if key else 0, msg)
+                    if key:
+                        self.assertFalse((Path(tmp) / "topic-decision.json").exists())
+            manifest = json.loads(Path(msg["json_file"]).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["editorial_lane"], "heavy_and_precision_engineering")
+            self.assertEqual(manifest["editorial_screen"]["engineering_reach"], reach)
+            notes = Path(msg["md_file"]).read_text(encoding="utf-8")
+            for expected in (reach["tracked_subject"], reach["decisive_frame"], screen["unresolved_result"],
+                             row["hook_lab"]["first_visible_change"]):
+                self.assertIn(expected, notes)
+
     def test_commission_label_alone_is_no_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)/"pitch.json"

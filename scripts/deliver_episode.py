@@ -386,6 +386,8 @@ def _list_clean_files(directory: Path | None, exts: set[str] | None = None) -> l
 def render_topic_decision_md(manifest: dict[str, Any]) -> str:
     screen = manifest.get("editorial_screen")
     screen = screen if isinstance(screen, dict) else {}
+    engineering = screen.get("engineering_reach")
+    engineering = engineering if isinstance(engineering, dict) else {}
     pull = manifest.get("audience_pull") or {}
     hook = manifest.get("hook_lab") or {}
     fmt = hook.get("format") or {}
@@ -413,7 +415,15 @@ def render_topic_decision_md(manifest: dict[str, Any]) -> str:
             "## 生活场景与新意核查",
             "",
             f"- {screen.get('everyday_incident', '')}（{screen.get('incident_source', '')}）",
+            *([
+                f"- 大众熟悉的情境　{engineering.get('familiar_situation', '')}",
+                f"- 全程跟踪　{engineering.get('tracked_subject', '')}",
+                f"- 静音可见的差异　{engineering.get('visible_difference', '')}",
+                f"- 决定结果的画面　{engineering.get('decisive_frame', '')}",
+            ] if engineering else []),
             f"- 观众原先可能以为{screen.get('expected_result', '')}",
+            *([f"- 初步解释　{screen['first_explanation']}"] if screen.get('first_explanation') else []),
+            *([f"- 还解释不了　{screen['unresolved_result']}"] if screen.get('unresolved_result') else []),
             f"- 验证方法　{screen.get('visible_test', '')}",
             f"- 看完能判断什么　{screen.get('new_judgment', '')}",
             f"- 同题检索范围　{screen.get('checked_on', '')}　{screen.get('coverage_limits', '')}",
@@ -437,6 +447,7 @@ def render_topic_decision_md(manifest: dict[str, Any]) -> str:
         f"- **宿主关系 (`host_relation`)**: `{hook.get('host_relation', '')}`",
         f"- **Frame 0 与首句**: {hook.get('first_frame', '')} ｜ {hook.get('first_line', '')}",
         f"- **~8 s 不剧透观看承诺**: {hook.get('viewing_promise', '')}",
+        *([f"- 首个可验证的变化　{hook['first_visible_change']}"] if hook.get('first_visible_change') else []),
         f"- **置顶评论互动引子（不放视频尾部）**: {manifest.get('engagement_seed', '')}",
         "",
     ]
@@ -922,7 +933,10 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
             "topic": args.topic or base_data.get("topic") or "",
             "title": args.title or base_data.get("title") or "",
             "mechanisms": mechs_arg or base_mechs,
-            "editorial_lane": args.lane or base_data.get("editorial_lane") or "everyday_objects_and_mechanisms",
+            "editorial_lane": args.lane or base_data.get("editorial_lane") or (
+                "heavy_and_precision_engineering" if isinstance(base_data.get("editorial_screen"), dict)
+                and base_data["editorial_screen"].get("engineering_reach") is not None
+                else "everyday_objects_and_mechanisms"),
             "recommended_route": args.route or base_data.get("recommended_route") or "controlled_3d",
             "collection": args.collection or base_data.get("collection") or "",
             "one_sentence_answer": args.answer or base_data.get("one_sentence_answer") or "",

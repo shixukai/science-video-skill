@@ -82,6 +82,19 @@ Write the opening's final line and the body's first line together under [spoken-
 
 Use straight cuts when relationships already read clearly; follow the single commissioned route under [SKILL.md's Route Isolation gate](../SKILL.md#route-isolation-load-only-the-active-route).
 
+### Follow one subject through the proof
+
+For a mechanism story, use the existing `opening` and `payoff_steps` to plan what the viewer can judge before learning any part names. The opening may preview the corrected outcome while keeping the cause unresolved.
+
+1. **Identify the subject.** In the short muted sample, check which object a newcomer follows, the difference they notice and the result they expect. If a narrow gap reads as an impending accident, preserve the visible clearance and promptly show the actual outcome. Avoid misleading alarm sounds. Check again with audio.
+2. **Let the viewer learn something early.** Carry the same subject and a stable reference into the close-up. For the next pacing trial, try to show a verifiable partial cause around 8–12 s, within the existing 5–15 s handoff. A second question, a cutaway by itself or naming a part gives no proof. Keep an earlier clear result. Never delay the action, rush the explanation or impose a fixed runtime to hit this target.
+3. **Test the simple answer.** Where the evidence supports it, show the result it cannot explain before adding the missing interaction. Change one operating condition, hold the other relevant conditions fixed and let the viewer compare the outcomes. Use matched views or a legible side-by-side. Return to the opening subject once the cause is clear. Integrate an informative exception before resolution and cut unrelated branches.
+4. **Make the animation do the explaining.** Keep color, silhouette and direction coherent. Give each accent a job. In native portrait framing, make the contact and its consequence readable together or bridge them with an unmistakable reference. Use a restrained moving gap marker only when it tracks real endpoints. An accurate camera angle and unobstructed motion take priority over decorative detail.
+
+**Worked examples for internal review.** A turn-signal lever stays put on the way in and trips on return. Show the same pawl yielding, then meeting a stop. For the gondola spacing design, follow one contrasting cabin, show that an identical speed cycle leaves a timing error, and compare where a faster pusher reaches an early versus late cabin. Finish on the original gap now corrected. Preserve each mechanism’s actual range of operation.
+
+Review the real 0–15 s continuously at normal speed, muted then with sound, as part of existing rough-cut and export review. Compare the first verifiable change with the plan and note the frame, spoken line and remaining question. Check whether the closing answer resolves that question. Review only the available interval of a shorter cut or sample. A 0–5 s test cannot establish what happens later. This needs no additional render or approval round.
+
 ### Engineering example: from application to chip etching
 
 The hook lab must select an oriented opening and **not put anonymous fine lines first** while promising chip context later. The compact flow below is a **coherent alternative application-led route** (not mandatory preamble):

@@ -4,7 +4,7 @@
   "created_at_utc": "YYYY-MM-DDTHH:MM:SS+00:00",
   "decision": "select",
   "slug": "YYYYMMDD-topic-slug",
-  "topic": "<concrete everyday object or physical phenomenon>",
+  "topic": "<everyday object, engineering system or physical phenomenon>",
   "title": "<direct everyday question or title <= 30 chars>",
   "mechanisms": [
     "<core physical mechanism keyword 1>",
@@ -16,7 +16,7 @@
   "one_sentence_answer": "<what the viewer can explain or judge after watching>",
   "closest_comparison": "<strongest existing work/channel comparison and what remains unexplained>",
   "editorial_screen": {
-    "everyday_incident": "<actual situation and consequence>",
+    "everyday_incident": "<observed situation and consequence in daily life or real operation>",
     "incident_source": "<specific URL or evidence:ID>",
     "daily_reach": {
       "audience": "<general_public only if the outcome crosses occupations and household types>",
@@ -34,7 +34,7 @@
     "single_reveal_sufficient": null,
     "depth_review": {
       "question": "<same question as title and topic.current.question>",
-      "everyday_change": "<one naturally varying condition that defeats the obvious prediction outside the demonstration>",
+      "everyday_change": "<real change in use or operation that defeats the intuitive prediction>",
       "disqualifiers": null,
       "dependencies": [
         {
@@ -81,7 +81,8 @@
         "remaining_gap": "<specific unresolved prediction>",
         "same_payoff": null
       }
-    ]
+    ],
+    "engineering_reach": null
   },
   "duplicate_check": {
     "status": "unchecked",
@@ -94,7 +95,7 @@
   ],
   "narrative_frame": "everyday_problem_solving",
   "audience_pull": {
-    "relevance_radius": "<do viewers touch or see it this week?>",
+    "relevance_radius": "<recurring effect or familiar engineering situation recognized on sight>",
     "viewer_stake_ladder": "<feature -> consequence -> everyday stake>",
     "timing_window": "none",
     "dominant_emotion": "surprise",
@@ -118,7 +119,8 @@
     "host_relation": "standalone",
     "first_frame": "<already moving visual on Frame 0>",
     "first_line": "<warm conversational opening line + payload clause>",
-    "viewing_promise": "<concrete ~8 s non-spoiling viewing promise>"
+    "viewing_promise": "<concrete ~8 s non-spoiling viewing promise>",
+    "first_visible_change": "<planned time, subject, observable proof and remaining question>"
   },
   "engagement_seed": "<one natural pinned-comment question or same-collection next-episode teaser>"
 }

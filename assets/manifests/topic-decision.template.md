@@ -6,7 +6,7 @@
 - **剧集标识 (`slug`)**: `YYYYMMDD-topic-slug`
 - **主题对象**: `<concrete everyday object or physical phenomenon>`
 - **核心问题 / 标题**: `<direct everyday question or title <= 30 chars>`
-- **频道赛道 (`editorial_lane`)**: `everyday_objects_and_mechanisms` | `observable_scale_or_physical_paradoxes` | `user_commissioned`
+- **频道赛道 (`editorial_lane`)**: `everyday_objects_and_mechanisms` | `heavy_and_precision_engineering` | `observable_scale_or_physical_paradoxes` | `user_commissioned`
 - **推荐制作路线**: `google_flow` | `controlled_3d` | `local_realistic`
 - **抖音合集分类**: `<standing Douyin collection title>`
 - **核心机制关键词**: `<keyword 1>、<keyword 2>`
@@ -16,7 +16,8 @@
 
 - 真实遭遇、来源、原先的猜测、改变一个条件后的对照和看完能做的判断
 - 大多数人平常就会遇到的具体现象、频率和独立依据（`daily_reach`）。不能只证明物件常见，或某一群人天天用。
-- 日常哪一个条件变化会让直觉猜错（`depth_review.everyday_change`）？只在刻意搭的实验里才有疑问的题淘汰。
+- 工程题也可以靠观众一眼看懂的处境入选。两种依据选一项，另一项留空（`null`）或省略。采用 `engineering_reach` 时，给出 `audience=general_public`、熟悉情境 `familiar_situation`、跟踪主体 `tracked_subject`、静音可见的差异 `visible_difference`、能证明原因的画面 `decisive_frame`，以及独立依据 `source` 和核对位置 `inspected_at`。
+- 日常使用或实际运行中的哪一个条件变化会让直觉猜错（`depth_review.everyday_change`）？只在刻意搭的实验里才有疑问的题淘汰。
 - 先说出第一层答案，指出它仍解释不了的结果，再用同一个问题里的因果关系和对照实验解开。第一层已经讲完的题淘汰。
 - 最强的划走理由及仍值得看的依据
 - 两种搜法、独立检索渠道、核对日期和访问局限
@@ -28,7 +29,7 @@
 - **最强竞品与差异**: `<closest existing work + what remains unexplained>`
 
 ## 2. 观众拉力与转发设计
-- **生活半径**: `<do viewers touch/see it this week?>`
+- **生活半径**: `<recurring experience or familiar engineering problem>`
 - **三层为什么（Viewer Stake）**: `<feature -> consequence -> everyday stake>`
 - **时令/节点**: `none` | `<seasonal or calendar tie-in>`
 - **主导情绪**: `awe` | `surprise` | `satisfaction` | `relief_or_usefulness`
@@ -45,4 +46,5 @@
 - **宿主关系 (`host_relation`)**: `standalone` | `part_of_host`
 - **Frame 0 与首句**: `<already moving visual>` ｜ `<warm conversational opening line>`
 - **~8 s 不剧透观看承诺**: `<concrete non-spoiling promise>`
+- 首个可验证的变化（`hook_lab.first_visible_change`）　计划时间、主体、可见变化、还待解释的结果。
 - **置顶评论互动引子（不放视频尾部）**: `<one natural question or next-episode teaser>`

@@ -10,6 +10,8 @@
 - **Pinned Comment (`置顶评论`, required for feed releases — 1 concrete experience extension question, same-collection next-episode teaser, or bonus everyday tip; kept off the video tail to protect completion rate; may also offer the episode's ready-to-forward sharer line)**:
 - **Creative Tags (for later retrospective comparison)**: `hook.pattern` / `hook.format.id` / `narrative_frame` / dominant emotional payoff / `share_motive` / `hook.trust_cue` type / timing tie-in / title search words
 
+- **Private editorial notes for later comparison** — audience entry, tracked subject, observable opening difference, first verified change and time in this edition, strongest simple explanation and its failure, decisive frame, main answer time and any following branch. Reuse existing edit and QA notes. Keep these out of public copy.
+
 ## 2. Destination Controls Checked Pre-Submit
 - **Douyin Creator Center**:
   - Cross-posts selected: `抖音` / `西瓜视频` / `今日头条` / `番茄小说`

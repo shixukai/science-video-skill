@@ -3,7 +3,7 @@
 ## 1. Decision & Origin
 - **Decision**: `select` | `revise` | `reject` | `user_commissioned`
 - **Topic / Main Question**:
-- **Editorial Lane**: `everyday_objects_and_mechanisms` (first choice) | `observable_scale_or_physical_paradoxes` (direct everyday stake required) | `user_commissioned`
+- **Editorial Lane**: `everyday_objects_and_mechanisms` (first choice) | `heavy_and_precision_engineering` (familiar visible problem) | `observable_scale_or_physical_paradoxes` (direct everyday stake required) | `user_commissioned`
 - **One-Sentence Answer & Viewer Takeaway** (what viewers can explain/judge afterward):
 - **Required Scope (`R1..Rn`) vs Out-of-Scope / Misconceptions**:
 
@@ -11,9 +11,10 @@
 
 Keep the evidence and rejected rivals internal. Bind the same `editorial_screen` object in the decision input and production selection card. Follow the field names in `science-video-production/assets/manifests/topic-decision.template.json`.
 
-- **Everyday observation** — a specific lived incident, its traceable source and what the person plausibly expected
-- **Public reach** — `editorial_screen.daily_reach`: `audience=general_public`, `frequency=daily|most_days`, `routine`, `basis`, independent `source` and `inspected_at`. Check the repeated effect, not product recognition or niche users' habits.
-- **Natural contrast** — `depth_review.everyday_change`: which ordinary change makes the first prediction fail, without relying on a staged puzzle?
+- **Observation** — a specific lived incident or real engineering situation, its traceable source and what the person plausibly expected
+- **Public reach** — use just one route. For `editorial_screen.daily_reach`: `audience=general_public`, `frequency=daily|most_days`, `routine`, `basis`, independent `source` and `inspected_at`. Check the repeated effect, not product recognition or niche users' habits.
+- **Engineering alternative** — replace `daily_reach` with `engineering_reach` containing `audience=general_public`, `familiar_situation`, `tracked_subject`, `visible_difference` in the muted opening, `decisive_frame` that proves the interaction, independent `source` and `inspected_at` supporting general familiarity.
+- **Natural contrast** — `depth_review.everyday_change`: which change in everyday life or real operation makes the first prediction fail, without relying on a staged puzzle?
 - **Hard depth veto** — Applies to every proposed item even in a rough outline. Reveal the strongest simple explanation first. Remove artificial numbers, production spectacle and labels. If a single rule still predicts the result, reject it.
 - **Required depth evidence** — In `editorial_screen.depth_review`, copy the exact question, record `disqualifiers` (null until reviewed, [] only on a genuine pass) and list at least two interacting `dependencies`. Each requires `mechanism`, `loss_if_removed`, `source` and `inspected_at`. Use `causal_link` for the interaction. Distinguish two real failures, not two descriptions of one result. Require a successful `topic-outline` check before sharing.
 - **New payoff** — a one-variable test and what someone can now judge differently
@@ -22,7 +23,7 @@ Keep the evidence and rejected rivals internal. Bind the same `editorial_screen`
 - **Private comparison** — strongest rival, silent 0–2 s contrast, first 5–15 s payoff and selection reason before asset availability is considered
 
 ## 1b. Audience Pull Check (one honest sentence each)
-- **Relevance radius** (do viewers touch/see it this week?):
+- **Relevance radius** (recurring experience or recognizable engineering problem):
 - **Viewer stake / why-ladder** (feature → consequence → everyday stake; aim the angle at the top rung):
 - **Timing window** (real seasonal / calendar / verified current tie-in, or `none`):
 - **Dominant emotional payoff**: `awe` | `surprise` | `satisfaction` | `relief_or_usefulness`
@@ -64,4 +65,5 @@ Keep the evidence and rejected rivals internal. Bind the same `editorial_screen`
   - First spoken line + payload clause (warm conversational tone, no clickbait percentages or combative strawmen):
   - Muted / phone-feed read:
   - Concrete non-spoiling viewing promise (~8 s):
+  - `hook_lab.first_visible_change` — planned time and first observable result, then what remains unresolved. Try 8–12 s for mechanical stories.
 - **Post-Publish Engagement Seed (for pinned comment / copy, NOT video tail)**: 1 natural extension question or same-collection next-episode teaser

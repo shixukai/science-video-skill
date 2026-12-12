@@ -53,9 +53,12 @@ def editorial_subject_fields(screen):
     """Screen the proposed mechanism, not comparisons, prior feedback or rejected rivals."""
     details = obj(screen)
     review = obj(details.get("depth_review"))
+    engineering = obj(details.get("engineering_reach"))
     return (
         details.get("everyday_incident"), details.get("visible_test"), details.get("causal_link"),
         obj(details.get("daily_reach")).get("routine"), review.get("everyday_change"),
+        engineering.get("tracked_subject"), engineering.get("visible_difference"),
+        engineering.get("decisive_frame"),
         *(obj(link).get("mechanism") for link in seq(review.get("dependencies"))),
     )
 
@@ -90,15 +93,30 @@ def editorial_screen_errors(screen, question=None):
                   "strongest_objection", "why_it_survives", "coverage_limits"):
         if not filled(screen.get(field)):
             errors.append("editorial_screen needs " + field)
-    reach = obj(screen.get("daily_reach"))
-    if reach.get("audience") != "general_public" or reach.get("frequency") not in ("daily", "most_days"):
-        errors.append("daily_reach needs a general-public experience on most days, not an occasional or niche activity")
-    reach_claims = distinct([reach.get("routine"), reach.get("basis")])
-    if len(reach_claims) != 2 or reach_claims & distinct([screen.get("everyday_incident"), question]):
-        errors.append("daily_reach needs the common routine and a separate basis for how widely the outcome recurs")
+    # Older daily cards need no migration. Engineering is a separate evidence
+    # path, never an optional frequency value that relaxes the daily test.
+    engineering = screen.get("engineering_reach") is not None
+    reach_key = "engineering_reach" if engineering else "daily_reach"
+    reach = obj(screen.get(reach_key))
+    if engineering:
+        if screen.get("daily_reach") is not None:
+            errors.append("choose one of daily_reach or engineering_reach")
+        if reach.get("audience") != "general_public":
+            errors.append("engineering_reach needs an immediately legible general-public situation")
+        fields = ("familiar_situation", "tracked_subject", "visible_difference", "decisive_frame")
+        reach_claims = distinct([reach.get(k) for k in fields])
+        if (len(reach_claims) != len(fields)
+                or reach_claims & distinct([screen.get("everyday_incident"), question])):
+            errors.append("engineering_reach needs a distinct familiar_situation, tracked_subject, visible_difference and decisive_frame")
+    else:
+        if reach.get("audience") != "general_public" or reach.get("frequency") not in ("daily", "most_days"):
+            errors.append("daily_reach needs a general-public experience on most days, not an occasional or niche activity")
+        reach_claims = distinct([reach.get("routine"), reach.get("basis")])
+        if len(reach_claims) != 2 or reach_claims & distinct([screen.get("everyday_incident"), question]):
+            errors.append("daily_reach needs the common routine and a separate basis for how widely the outcome recurs")
     support = source_key(reach.get("source"))
     if not support or support == source_key(screen.get("incident_source")) or not filled(reach.get("inspected_at")):
-        errors.append("daily_reach needs an inspected source independent of the single incident")
+        errors.append(reach_key + " needs an inspected source independent of the single incident")
     if screen.get("single_reveal_sufficient") is not False:
         errors.append("single-reveal or unreviewed explanation cannot qualify")
     depth_fields = ("first_explanation", "unresolved_result", "causal_link", "new_judgment")
@@ -116,7 +134,8 @@ def editorial_screen_errors(screen, question=None):
         if not change or change & (reach_claims | distinct([question, screen.get("visible_test")])):
             errors.append("depth needs an everyday_change outside the demonstration that tests the first explanation")
         if len(distinct([screen.get("expected_result"), screen.get("unresolved_result"), screen.get("new_judgment")])) != 3:
-            errors.append("depth needs a failed everyday prediction, a contrasting result and a new judgment")
+            prediction = "intuitive" if engineering else "everyday"
+            errors.append(f"depth needs a failed {prediction} prediction, a contrasting result and a new judgment")
         if review.get("disqualifiers") != []:
             errors.append("depth disqualifiers or incomplete review block this question")
         links = seq(review.get("dependencies"))
@@ -134,7 +153,7 @@ def editorial_screen_errors(screen, question=None):
                 errors.append(f"depth dependency {i} needs its own traceable source passage or timestamp")
             anchors.add(anchor)
     if not source_key(screen.get("incident_source")):
-        errors.append("everyday incident needs a traceable source or evidence ID")
+        errors.append("observed incident needs a traceable source or evidence ID")
     try:
         if date.fromisoformat(screen.get("checked_on", "")) > date.today():
             raise ValueError

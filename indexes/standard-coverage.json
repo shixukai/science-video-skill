@@ -7,7 +7,7 @@
     {
       "owner_id": "topic",
       "file": "references/topic-contract.md",
-      "sha256": "ccc2524d8a75f08dcc0d3af36d262e7dc9414613ac399561ebf6e2de59be0876",
+      "sha256": "3b3bfdda781290aede7743f24898fec5f8612bf77a63b354dc05f7bfe7fa2057",
       "anchors": [
         "preserve-the-original-topic-question-type-and-delivery-scope-during-local-revisions",
         "preserve-the-original-anchor",
@@ -153,7 +153,7 @@
     {
       "owner_id": "production",
       "file": "references/viewer-retention-design.md",
-      "sha256": "4f798bfbd893e649c1c3a049115f1b599dd9894e5415b4171a7ed2178c393fc1",
+      "sha256": "c0b7f67fe8a50f6e4a77f93e40efd23323de1e4bcff409ae7ecc432fed0a860a",
       "anchors": [
         "sustained-viewing-organize-explanation-as-rewarding-discovery",
         "direct-the-whole-film-before-polishing-its-parts",
@@ -164,6 +164,7 @@
         "make-opening-pictures-deliver-the-application-context",
         "select-an-opening-point-of-interest-from-this-topic",
         "connect-the-opening-to-the-first-body-observation",
+        "follow-one-subject-through-the-proof",
         "engineering-example-from-application-to-chip-etching",
         "locate-resistance-to-continued-viewing-first",
         "anti-swipe-timeline-plan-it-at-g1-check-it-at-g2g5",
