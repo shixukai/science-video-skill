@@ -21,7 +21,7 @@ import check_episode
 class CoverGuardTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.root = Path(self.tmp.name)
-        self.data = {}; self.record = attach_cover_fixture(self.data, self.root)
+        self.data = {}; self.record = attach_cover_fixture(self.data, self.root, prior=True)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -66,6 +66,18 @@ class CoverGuardTests(unittest.TestCase):
     def test_missing_baseline_approval_trace_fails(self):
         self.record["baseline"].pop("approval_evidence")
         self.assertTrue(any("approval evidence" in e for e in self.errors()))
+
+    def test_cover_permission_is_separate_from_old_approval_and_film_style(self):
+        self.data['design']['prior_episode_permissions']=[]
+        self.assertIn("explicit user permission",str(self.errors()))
+        grant=self.root/'synthetic-cover-permission.json'
+        current=json.loads(grant.read_text(encoding='utf-8'))
+        grant.write_text(json.dumps(dict(current,scope='visuals')),encoding='utf-8')
+        self.data['design']['prior_episode_permissions']=[ref(self.root, grant.name)]
+        self.assertIn("explicit user permission",str(self.errors()))
+        self.record['baseline']['kind']='initial_style_reference'
+        self.record['baseline']['selection_reason']='Synthetic frame only'
+        self.assertIn("explicit user permission",str(self.errors()))
 
     def test_generic_style_reference_not_approved_cover_fails(self):
         self.record["baseline"]["kind"] = "generic_style_reference"

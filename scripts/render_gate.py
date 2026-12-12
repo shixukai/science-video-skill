@@ -12,6 +12,8 @@ import subprocess
 import sys
 
 from video_storage import LOCAL_CONFIG
+from episode_reference_guard import permission_refs, validate_project_references
+from scene_context_guard import frame_refs, validate_scene_context
 
 LIMITS = "Records and execution checks do not prove actual viewing, taste, hearing, science or authorization. A rendered candidate remains unreviewed."
 SKILL_ROOT = Path(__file__).resolve().parents[1]
@@ -126,6 +128,9 @@ def input_snapshot(checks, shot_ids, phase=None):
         refs.append(({"file": design.get("board_reference"), "sha256": design.get("board_sha256")}, "design board"))
     execution = obj(data.get("execution")); baseline = obj(design.get("approved_film_reference"))
     refs += [(execution.get(k), k) for k in ("entrypoint", "skill_lock")]
+    refs += [(ref, "prior episode permission") for ref in seq(permission_refs(data))]
+    if phase in ("sample", "full"):
+        refs.extend(frame_refs(data))
     if phase == "roughcut":
         pass
     elif baseline.get("kind") == "initial_style_reference":
@@ -288,6 +293,8 @@ def preflight(data, root, phase, shot_ids):
     if phase in ("sample", "full"):
         output_target(data, c.need, "execution " + phase + " output")
     validate_topic_selection(c)
+    validate_project_references(c)
+    validate_scene_context(c, inspect_frames=phase in ("sample", "full"))
     from label_permission_guard import validate_three_d_frame_text
     for item in seq(obj(data.get('presentation_text')).get('items')):
         validate_three_d_frame_text(c, obj(item), shot_ids)
@@ -328,6 +335,7 @@ def preflight(data, root, phase, shot_ids):
 
 def validate_final_execution(checks):
     """G5-G7 reuse their full playback records; keep three results separate."""
+    validate_scene_context(checks, inspect_frames=True)
     from realism_guard import validate_realism
     validate_realism(checks, [obj(s).get('id') for s in seq(checks.data.get('shots'))], 'full')
     from origin_guard import validate_origin

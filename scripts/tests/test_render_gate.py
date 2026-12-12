@@ -48,6 +48,10 @@ pathlib.Path('invoked.json').write_text(json.dumps(vars(a)))
 shutil.copyfile('baseline.mp4',a.output)
 ''')
         gate.make_lock(self.root / 'skill-lock.json')
+        (self.root/'permission.json').write_text(json.dumps({
+            'kind':'explicit_user_episode_reference', 'source_episode_id':'SYNTH-OLD',
+            'target_episode_id':'SYNTHETIC', 'scope':'visuals', 'allowed_aspects':'synthetic lighting only',
+            'user_instruction':'Synthetic fixture only. Use SYNTH-OLD lighting for SYNTHETIC.'}))
         view = {**self.ref('baseline.mp4'), 'duration': .5, 'ranges': [[0,.5]],
                 'method': 'continuous_playback', 'playback_speed': 1, 'watched': True, 'heard': True,
                 'reviewer': 'synthetic baseline reviewer', 'capability': 'synthetic fixture, no perception',
@@ -56,14 +60,17 @@ shutil.copyfile('baseline.mp4',a.output)
                      'shots': [{'id': 'SH1', 'shotbook': {key: 'synthetic concrete ' + key for key in
                           ('claim_support','subject','action','attention_target','viewer_takeaway')}}],
                      'execution': {'skill_lock': self.ref('skill-lock.json'), 'entrypoint': self.ref('adapter.py')},
-                     'design': {'approved_film_reference': {'kind': 'approved_finished_film',
+                     'design': {'prior_episode_permissions': [self.ref('permission.json')],
+                         'approved_film_reference': {'kind': 'approved_finished_film',
+                         'reference_source': 'prior_episode', 'source_episode_id':'SYNTH-OLD',
                          'approval_reference': 'synthetic approval reference', 'approval_evidence': self.ref('approval.txt'),
                          'approved_media_sha256': view['sha256'], 'applicable_style': 'synthetic same style test', 'viewing': view}},
                      'qa': {'visual_frames': {'status': 'pending', 'animation': {'next_action': 'repair_sample'}}}}
         self.data['shots'][0]['shotbook']['connections']={'applicable':False,'not_applicable_reason':'Synthetic shape has no connector.','links':[]}
         # Explicit synthetic non-realistic fixture exception; never a real approval.
         self.data['design']['visual_intent'] = {
-            'target': 'scientific_realism', 'style_reference': self.ref('baseline.mp4'),
+            'target': 'scientific_realism', 'style_reference': dict(self.ref('baseline.mp4'),
+                reference_source='prior_episode', source_episode_id='SYNTH-OLD'),
             'scientific_constraints': 'Synthetic fixture checks records only, not scientific truth.'}
         self.data['shots'][0]['shotbook']['realism'] = {
             'role': 'main', 'medium': 'pure_2d', 'renderer': 'raster_animation',
@@ -124,8 +131,36 @@ shutil.copyfile('baseline.mp4',a.output)
         baseline = self.data['design']['approved_film_reference']
         baseline['viewing'].update(self.ref('baseline.mp4'))
         baseline['approved_media_sha256'] = self.ref('baseline.mp4')['sha256']
-        self.data['design']['visual_intent']['style_reference'] = self.ref('baseline.mp4')
+        self.data['design']['visual_intent']['style_reference'].update(self.ref('baseline.mp4'))
         return self.visual_only_baseline()
+
+    def test_past_approval_alone_never_starts_the_renderer(self):
+        self.data['design'].pop('prior_episode_permissions')
+        code,record=self.run_sample()
+        self.assertEqual(code,1,record)
+        self.assertIn('explicit user permission',str(record['preflight_errors']))
+        self.assertFalse((self.root/'invoked.json').exists())
+
+    def test_reference_permission_is_for_one_source_project_and_scope(self):
+        path=self.root/'permission.json'
+        original=json.loads(path.read_text())
+        for key,value in [('source_episode_id','SOME-OTHER'),('target_episode_id','OLD-TARGET'),
+                          ('kind','positive_feedback'),('scope','cover'),('user_instruction',''),
+                          ('allowed_aspects',''),('source_episode_id','*')]:
+            with self.subTest(key=key,value=value):
+                path.write_text(json.dumps({**original,key:value}))
+                self.data['design']['prior_episode_permissions']=[self.ref('permission.json')]
+                errs=gate.preflight(self.data,self.root,'sample',['SH1'])
+                self.assertIn('prior episode',str(errs))
+
+    def test_stale_permission_and_anonymized_still_do_not_pass(self):
+        (self.root/'permission.json').write_text('{}')
+        errors=gate.preflight(self.data,self.root,'sample',['SH1'])
+        self.assertTrue(any('permission' in e and 'hash stale' in e for e in errors),errors)
+        self.data['design']['prior_episode_permissions']=[]
+        self.data['design']['approved_film_reference']['reference_source']='current_episode'
+        self.assertIn('film baseline needs explicit user permission',
+                      str(gate.preflight(self.data,self.root,'sample',['SH1'])))
 
     def test_actual_silent_film_is_valid_appearance_only_baseline(self):
         self.silent_visual_baseline()

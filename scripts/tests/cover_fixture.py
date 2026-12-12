@@ -20,7 +20,7 @@ def ref(root, name):
     return {"file": name, "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
 
 
-def attach_cover_fixture(data, root):
+def attach_cover_fixture(data, root, *, prior=False):
     root = Path(root); root.mkdir(parents=True, exist_ok=True)
     qa = data.setdefault("qa", {}); exports = data.setdefault("deliverables", {})
     hashes = qa.setdefault("reviewed_sha256", {})
@@ -30,11 +30,23 @@ def attach_cover_fixture(data, root):
     record = {"schema_version": 1, "status": "pass", "producer": "synthetic producer",
               "reviewer": "synthetic independent reviewer", "reviewed_at": "2026-01-01T00:00:00Z",
               "independent_review": True, "method": "actual_images_and_mobile_comparison",
-              "baseline": {"kind": "approved_cover", "scope": "cover_appearance", "image": baseline,
-                           "approval_evidence": ref(root, "synthetic-cover-approval.txt"),
-                           "approval_reference": "synthetic fixture only, not real approval",
-                           "approved_image_sha256": baseline["sha256"], "actually_opened": True,
+              "baseline": {"kind": "initial_style_reference", "scope": "cover_appearance", "image": baseline,
+                           "reference_source": "current_episode", "selection_reason": "Synthetic trial",
+                           "actually_opened": True,
                            "observation": "Synthetic observation fixture; no actual perception."}, "variants": {}}
+    if prior:
+        grant = "synthetic-cover-permission.json"
+        (root / grant).write_text(json.dumps({
+            "kind": "explicit_user_episode_reference", "source_episode_id": "SYNTH-COVER",
+            "target_episode_id": data.setdefault("episode_id", "SYNTH-CURRENT"),
+            "scope": "cover", "allowed_aspects": "synthetic contrast only",
+            "user_instruction": "Synthetic fixture only. Use SYNTH-COVER contrast for this cover."
+        }), encoding="utf-8")
+        data.setdefault("design", {}).setdefault("prior_episode_permissions", []).append(ref(root, grant))
+        record["baseline"].update(kind="approved_cover", reference_source="prior_episode",
+                                  source_episode_id="SYNTH-COVER", approved_image_sha256=baseline["sha256"],
+                                  approval_evidence=ref(root, "synthetic-cover-approval.txt"),
+                                  approval_reference="Synthetic fixture only, not real approval")
     for name, ratio in VARIANTS.items():
         if not exports.get(name) or Path(exports[name]).suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
             exports[name] = name + ".png"

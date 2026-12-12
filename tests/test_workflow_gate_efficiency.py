@@ -78,7 +78,7 @@ class GatesRegression(unittest.TestCase):
   d['qa']['topic_alignment']={'status':'pass','reviewer_role':'independent',**{key:{'status':'pass','note':'synthetic declaration','evidence':'fixture only'} for key in ('opening_title','opening_voiceover','coverage','ending')}}
   d['qa']['topic_alignment']['opening_voiceover'].update(review_scope='final_export',heard_question='synthetic question',heard_answer_route='synthetic answer')
   self.d=stage_fixture.upgrade(d,self.root)
-  self.d['design']['approved_film_reference']={'kind':'initial_style_reference','reference':{'file':'p.png','sha256':stage.file_digest(self.root/'p.png')},'actually_opened':True,'selection_reason':'synthetic test reference only','applicable_style':'synthetic test shape','observation':'synthetic declaration, no perception','reviewer':'synthetic fixture','reviewed_at':'2026-01-01T00:00:00Z'}
+  self.d['design']['approved_film_reference']={'kind':'initial_style_reference','reference_source':'current_episode','reference':{'file':'p.png','sha256':stage.file_digest(self.root/'p.png')},'actually_opened':True,'selection_reason':'synthetic test reference only','applicable_style':'synthetic test shape','observation':'synthetic declaration, no perception','reviewer':'synthetic fixture','reviewed_at':'2026-01-01T00:00:00Z'}
   origin_fixture.attach_origin_fixture(self.d,self.root)
   stage_fixture.refresh(self.d)
   self.d['qa']['shotbook']['reviewed_sha256']=check.shotbook_sha256(self.d)

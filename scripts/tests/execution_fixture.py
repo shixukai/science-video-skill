@@ -21,7 +21,8 @@ def attach_execution_fixture(data, root):
     style['visual_intent'] = {
         'target': 'scientific_realism',
         'scientific_constraints': 'Synthetic fixture verifies consistency only, never science or actual appearance.',
-        'style_reference': {'file': style['board_reference'], 'sha256': style['board_sha256']}}
+        'style_reference': {'file': style['board_reference'], 'sha256': style['board_sha256'],
+                            'reference_source': 'current_episode'}}
     review = root / 'synthetic-independent-review.json'
     review.write_text(json.dumps({
         'fixture_only': 'FABRICATED SOFTWARE FIXTURE, NO REAL VIEWING OR LISTENING',

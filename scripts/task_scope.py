@@ -15,6 +15,10 @@ def cover_keys(data):
 
 
 def validate_scope(checks):
+    from episode_reference_guard import validate_project_references
+    validate_project_references(checks)
+    from scene_context_guard import validate_scene_context
+    validate_scene_context(checks)
     selected = scope(checks.data)
     checks.need(selected in ('video_only', 'release_package'), 'delivery_scope must be video_only or release_package')
     if 'requested_cover_keys' in checks.data:

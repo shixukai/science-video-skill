@@ -290,7 +290,8 @@ class RealAnchorPolicyTests(unittest.TestCase):
         path.write_text("Synthetic structural fixture, not user approval", encoding="utf-8")
         ref = {"file": path.name, "sha256": motion.sha(path)}
         self.data["design"] = {"visual_intent": {"target": "scientific_realism",
-                              "scientific_constraints": "Synthetic constraints only", "style_reference": ref}}
+                              "scientific_constraints": "Synthetic constraints only",
+                              "style_reference": dict(ref, reference_source="current_episode")}}
         shot = self.data["shots"][0]
         shot["modality"] = "pure_2d"
         shot["shotbook"] = {"realism": {"role": "main", "medium": "pure_2d", "renderer": "raster_animation",

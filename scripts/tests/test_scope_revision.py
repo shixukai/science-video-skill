@@ -37,7 +37,11 @@ class BootstrapTests(unittest.TestCase):
         self.f=render_fixture.RenderGateTests(); self.f.setUp()
         self.addCleanup(self.f.tearDown)
         png(self.f.root/'initial.png',48,64)
+        self.f.data['design'].pop('prior_episode_permissions')
+        self.f.data['design']['visual_intent']['style_reference']=dict(
+            ref(self.f.root,'initial.png'),reference_source='current_episode')
         self.f.data['design']['approved_film_reference']={
+            'reference_source':'current_episode',
             'kind':'initial_style_reference', 'reference':ref(self.f.root,'initial.png'),
             'selection_reason':'Synthetic first-sample design choice', 'applicable_style':'Synthetic shape reference',
             'actually_opened':True,'observation':'Synthetic observation, not real perception',
@@ -48,6 +52,16 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(code,0,record)
         self.assertEqual(record['result'],'rendered_unreviewed')
         self.assertEqual(self.f.data['qa']['visual_frames']['status'],'pending')
+
+    def test_initial_still_and_visual_intent_keep_their_provenance(self):
+        design=self.f.data['design']
+        for ref in [design['approved_film_reference'],design['visual_intent']['style_reference']]:
+            old=ref.pop('reference_source')
+            self.assertIn('reference_source',str(render_gate.preflight(self.f.data,self.f.root,'sample',['SH1'])))
+            ref.update(reference_source='prior_episode',source_episode_id='SYNTH-OLD')
+            self.assertIn('explicit user permission',str(render_gate.preflight(self.f.data,self.f.root,'sample',['SH1'])))
+            ref.pop('source_episode_id')
+            ref['reference_source']=old
 
     def test_first_sample_does_not_waive_actual_reference_observation(self):
         self.f.data['design']['approved_film_reference']['actually_opened']=False
@@ -154,9 +168,9 @@ class OutputScopeTests(unittest.TestCase):
 
     def test_first_cover_reference_does_not_require_invented_prior_approval(self):
         data={};review=attach_cover_fixture(data,self.root)
-        review['baseline']['kind']='initial_style_reference'
-        review['baseline']['selection_reason']='Synthetic first cover reference'
-        for key in ('approval_evidence','approval_reference','approved_image_sha256'):review['baseline'].pop(key)
+        self.assertEqual(review['baseline']['kind'],'initial_style_reference')
+        self.assertNotIn('prior_episode_permissions',data.get('design',{}))
+        self.assertNotIn('approval_evidence',review['baseline'])
         save_cover_fixture(data,self.root,review)
         c=stage_checks.Checks(data,self.root);validate_cover_review(c)
         self.assertEqual(c.errors,[])

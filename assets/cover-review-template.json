@@ -8,6 +8,7 @@
   "method": "pending",
   "baseline": {
     "kind": "initial_style_reference",
+    "reference_source": "current_episode",
     "scope": "cover_appearance",
     "image": {
       "file": "",

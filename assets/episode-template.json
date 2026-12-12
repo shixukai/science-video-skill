@@ -175,10 +175,20 @@
     "font_version": "",
     "color_spaces": { "source": "", "working": "", "output": "" },
     "keyframe_scales": {},
+    "scene_context": {
+      "setting": "",
+      "activity": "",
+      "why_here": "",
+      "support_and_drive": "",
+      "local_reveal": "",
+      "return_to_host": ""
+    },
     "planned_cut_times_s": [],
     "vertical_strategy": "",
+    "prior_episode_permissions": [],
     "approved_film_reference": {
       "kind": "initial_style_reference",
+      "reference_source": "current_episode",
       "reference": { "file": "", "sha256": "" },
       "selection_reason": "",
       "applicable_style": "",
@@ -189,7 +199,7 @@
     },
     "visual_intent": {
       "target": "scientific_realism",
-      "style_reference": { "file": "", "sha256": "" },
+      "style_reference": { "file": "", "sha256": "", "reference_source": "current_episode" },
       "scientific_constraints": ""
     },
     "approval": { "status": "pending", "reviewer": "", "actual_feedback_ref": "", "scope": {} }

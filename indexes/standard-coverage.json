@@ -109,7 +109,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "d68cb45366ebd2ee4701e2e8865411d7ffb6dfca5cb6ab66e901716579b6f66a",
+      "sha256": "dcbe4c4479522f2826794300415472afd8617af144657dba29079c65ec681734",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -118,6 +118,7 @@
         "match-each-sections-picture-sound-and-in-picture-text",
         "3-stage-progression-and-representative-samples",
         "4-arrange-understanding-rhythm-around-actual-narration",
+        "prior-episode-permissions",
         "start-lock-and-actual-rendering-entry",
         "5-sole-entry-for-quality-judgments",
         "6-check-from-export-through-actual-platform-completion",
@@ -196,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "47dbaf07310d5b7186220a7b78a57ecd47542346972705f76c53b834af63232e",
+      "sha256": "e34494d1e54a6d0c3645bb17c84fff360d3f599221648cf1d3ef244b1afe84a9",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
@@ -398,7 +399,7 @@
     {
       "owner_id": "realism",
       "file": "references/realistic-production.md",
-      "sha256": "f8d5dc06500c96f76106377f0c0af45a159d9f0379216d13523256b95f720182",
+      "sha256": "87d39d703172e8e7b2bb9b5fccd90d4071a31d62c4d87ab33ed2c69156090f41",
       "anchors": [
         "realistic-production-contract",
         "main-imagery-and-tool-boundaries",
@@ -462,7 +463,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "e84aba91d6050fc7ed9dc0271aaeca06d99bd4e9ac60df59a1f77b02809dfb01",
+      "sha256": "433abe41f9497cd05635a4bf395c9e932d5f41317988dbd7ada2e47f0d850b00",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft-v20",
         "five-iron-laws-of-controlled-3d-zero-exceptions",
@@ -476,6 +477,7 @@
         "physical-state-integrity-f-curve-semantics-and-pre-colab-numerical-audit",
         "actual-execution-of-bright-lighting-and-materials",
         "blender-backgrounds-and-spatial-completion",
+        "scene-logic-and-assembly-continuity",
         "character-rigging-motion-capture-and-lip-sync",
         "bounded-trials-and-reliable-reuse",
         "qualify-critical-assets-before-whole-film-integration",

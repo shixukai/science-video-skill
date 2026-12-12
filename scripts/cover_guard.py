@@ -172,6 +172,8 @@ def validate_cover_review(checks):
         checks.need(False, "covers reviewed_at invalid")
 
     baseline = obj(record.get("baseline"))
+    from episode_reference_guard import read_permissions, validate_source
+    validate_source(checks, baseline, "cover", read_permissions(checks), "cover baseline")
     initial = baseline.get("kind") == "initial_style_reference"
     checks.need((initial or baseline.get("kind") == "approved_cover") and baseline.get("scope") == "cover_appearance",
                 "covers baseline must be an approved cover or explicit initial style reference")

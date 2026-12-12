@@ -65,12 +65,20 @@ Advance through [G1–G7](#actual-g1g7-progression-records) strictly to the comm
 
 Under [continuous narration](voice-reference.md#continuous-narration-and-synthesis-units), finish the full script first, split by understanding tasks, and time shots from actual narration audio — never accelerate narration or delete necessary explanations to hit an arbitrary runtime. Keep observation holds clear while trimming dead branches under [viewer retention](viewer-retention-design.md).
 
+### Prior episode permissions
+
+Build from the active Skill, the present commission, scientific sources, independently acquired assets and current-episode trials. Never search the archive for a style example or choose another episode yourself. This covers drafts, stills, covers, scripts, prompts, assets, scene files, edits, sound and instructions to collaborators. Index lookups for duplicate topics, requested retrospective analysis and aggregate metrics stay separate from creative inputs. A user asking why another episode looked good authorizes that analysis only. An instruction such as “这期只参考第十二期的环境光” authorizes that episode's environmental lighting for this commission only. No instruction means independent production without a confirmation detour.
+
+Before using an authorized episode, record the user's actual instruction privately. Put each evidence file's `{file, sha256}` in `design.prior_episode_permissions` (default `[]`). Each file is a UTF-8 JSON object with `kind=explicit_user_episode_reference`, `source_episode_id`, `target_episode_id` matching this commission's `episode_id`, `scope` (one of `visuals`, `cover`, `script`, `editing`, `sound`, `assets`), `allowed_aspects` and the verbatim `user_instruction`. Record only scopes explicitly covered by the request. A specific episode and clear permission to use it suffice, even if no particular aspect is singled out. Do not infer permission from popularity, praise, past approvals, availability, an analysis request or another project's authorization. Review the instruction itself. File checks cannot establish intent. Remove a revoked use from active inputs and reassess the affected work.
+
+Declare `reference_source` on the film baseline, the cover baseline and `design.visual_intent.style_reference`. Use `current_episode` for original work in progress, `independent_asset` for a separate non-episode source, or `prior_episode` with the exact `source_episode_id` and matching permission. Extracting a frame, copying a file or labeling it an initial study does not change its origin. An `approved_finished_film` or `approved_cover` additionally needs its existing approval evidence. Never treat the old approval as a new instruction.
+
 ### Start lock and actual rendering entry
 
 This entry governs assembled stage media (`roughcut`, `sample`, `full`). Intermediate silent assets (single frames, stems, model checks) keep source/task receipts without requiring narration or prior G3, and cannot masquerade as voiced approvals.
 
 - **Rule lock:** Create a write-once lock per session via `render_gate.py lock` (`execution.skill_lock`) invoking the [single global Skill](global-skill-installation.md); never copy executable Skill snapshots into projects. Explicitly migrate on resume after global rule changes.
-- **Style baseline (`design.approved_film_reference`):** Bind either an accepted finished film (`kind=approved_finished_film`, allowing `method=frame_samples` / `purpose=appearance_only` when inspecting appearance stills without claiming continuous playback) OR an inspected first-trial reference (`kind=initial_style_reference` with `actually_opened=true` and observation). Both paths require G3 sample validation before expansion.
+- **Style baseline (`design.approved_film_reference`):** Default to a viewed original trial still made for this episode (`kind=initial_style_reference`, `reference_source=current_episode`, `actually_opened=true` and an observation). An approved finished film needs [separate explicit permission for this use](#prior-episode-permissions) before opening it. Keep `method=frame_samples` and `purpose=appearance_only` for visual-only inspection. G3 sample validation still applies.
 - **Adapter & phase receipts (`execution.entrypoint` + `render_gate.py run`):** Accepts `--episode`, `--phase roughcut|sample|full`, `--shot-ids`, `--output`. Nonzero exit blocks bypassing the gate; exit 0 records `rendered_unreviewed` only.
   - `roughcut` (`execution.roughcut_receipt`, `contract_version=2`): full voiced rough cut after G1; apply [moving animatics](quality-acceptance.md#moving-animatics-and-user-review) before user review.
   - `sample` (`execution.sample_receipt`): high-risk representative segment (for feed films, first build the 0–5 s [hook sample](viral-appeal-and-packaging.md#produce-and-test-the-hook-first), measured via `opening_hook.py` and cold-tested before G3 expansion).
@@ -216,7 +224,7 @@ G2 shotbooks must continuously cover `0` through the full audio track end. Befor
 
 ## From learning a reference to actual improvement
 
-When closing a concrete gap from a reference: (1) actually watch/listen to the reference interval (checking science and rights separately), (2) map the transferable method to the exact defect without copying media or breaking locked style, (3) test on the affected G2/G3 sample (maintenance-only runs keep methods as unverified candidates), and (4) compare before/after under matched conditions in the [art record](../assets/art-direction-template.md).
+Apply [prior episode permissions](#prior-episode-permissions) first. With a permitted reference, (1) actually watch/listen to the reference interval (checking science and rights separately), (2) map the transferable method to the exact defect without copying media or breaking locked style, (3) test on the affected G2/G3 sample (maintenance-only runs keep methods as unverified candidates), and (4) compare before/after under matched conditions in the [art record](../assets/art-direction-template.md).
 
 ## E02–E07: Explanation design before refinement
 

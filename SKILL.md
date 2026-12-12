@@ -5,6 +5,10 @@ description: Plan, produce, review or repair science videos, covers and 3D asset
 
 # Science Video Production (v2.5)
 
+**The setting must support the action.** Explain why the subject is there, how it is supported, and what drives it. For a mechanism installed in a larger object, [show the complete host, attached part and local reveal](references/engineering-blender.md#scene-logic-and-assembly-continuity) in that order. Check the return to the intact host. A scenic background cannot justify a floating mechanism, missing structure or an unexplained disassembly. Repair these before showing the sample.
+
+**Prior episodes are off by default.** Create each episode from this Skill, the current brief and independently sourced evidence. Before opening or using any other episode for production, require the user's explicit direction identifying that episode and permitting its use for this project. Apply only the requested aspects. Praise, a mention, a request to analyze a past result, publication or previous approval grants no creative permission. Keep requested analysis separate. With no permission, proceed independently without asking for a reference. This applies to the entire team, from scripts and assets through picture, sound, covers and review. Use index metadata for duplicate checks. See [reference permissions](references/production-checkpoints.md#prior-episode-permissions).
+
 **We make visual science videos — NOT illustrated audiobooks or low-poly procedural toy schematics.** Start from a concrete physical question, route it to the medium that renders its physics convincingly, and prove its answer through **continuous visible causality** that a muted viewer can follow at `1.0×` speed.
 
 ## Eight Non-Negotiable Laws: CG-Grounded Routing, High-Contrast Craft & Cloned Voice Lock (Read Before Anything Else)

@@ -12,6 +12,8 @@ Industrial products and hardware use clean industrial studio lighting: broad sof
 
 ## Current Baseline and References
 
+Apply [prior episode permissions](production-checkpoints.md#prior-episode-permissions) before selecting or inspecting any example. Default to the Skill's specifications and this project's own look tests for both picture and covers. Keep the environment decision explicit in the visual plan. For an exterior mechanism, show a credible location and host in a context frame, retain a consistent light direction and reflections in the close view, and check that the contact still reads at phone size. A dark series cover does not determine the body's setting.
+
 Follow the commissioned route under [SKILL.md's Route Isolation gate](../SKILL.md#route-isolation-load-only-the-active-route). Pure-2D rules below apply only to explicitly authorized 2D scopes; covers always follow [cover standards](#design-the-two-cover-ratios-independently). Use [series profile](../config/series-profile.json) and [bright premium palettes](../assets/style/bright-premium-palettes.json) as starting points, keeping private design boards and originals inside the project.
 
 ### Visual Anchors of the Approved Style
@@ -121,7 +123,7 @@ Every commissioned cover across all ratios, languages, and routes MUST follow th
 
 ### Actual Cover Image Binding and Release
 
-Bind `qa.covers.visual_review {file, sha256}` using [cover-review-template.json](../assets/cover-review-template.json) (`approved_cover` or `initial_style_reference`), each ratio's locked `typography` block from `compose_cover.py` (checked by `scripts/cover_guard.py`), phone previews, and baseline comparisons. Record realistic-setting observations in `observations.style_match` and fail stylized/unrelated backgrounds. Validate with `scripts/check_episode.py <episode.json> --stage covers --report <new.json>`.
+Bind `qa.covers.visual_review {file, sha256}` using [cover-review-template.json](../assets/cover-review-template.json) (`initial_style_reference` for a current cover, `approved_cover` only with specific user permission), each ratio's locked `typography` block from `compose_cover.py` (checked by `scripts/cover_guard.py`), phone previews, and baseline comparisons. Record realistic-setting observations in `observations.style_match` and fail stylized/unrelated backgrounds. Validate with `scripts/check_episode.py <episode.json> --stage covers --report <new.json>`.
 
 ### Series Cover Consistency at Publication
 
