@@ -45,7 +45,7 @@ Write and edit every spoken script in a **warm, unhurried, peer-level conversati
 | “别掀盖、别端锅，等它凉透。” | “盖严之后先别急着掀开，也别端着锅走动，等油温慢慢降下来就稳妥了。” |
 
 **Thirteen mechanical/editorial screens before synthesis** (screened by `scripts/google_flow_audit.py`, `scripts/opening_hook.py`, `scripts/presentation_checks.py`, `scripts/compose_cover.py`, and `scripts/feed_package.py`):
-1. **`clickbait_contrast_hook`:** Zero `凭什么`/`凭啥` anywhere in titles, covers, feed headers, narration, or captions; zero fake-percentage clickbait (`90%/99%的人都被误导/都不知道`), marketing formulas (`圆出口竟能拉出方便便，袋熊是怎么做到的？`), or stacked pre-noun modifiers (`油一满，没电线的加油枪怎么知道该停？` → `加油枪怎么知道油加满了而跳枪？`).
+1. **`clickbait_contrast_hook`:** Zero `凭什么`/`凭啥` anywhere in titles, covers, feed headers, narration, or captions; zero fake-percentage clickbait (`90%/99%的人都被误导/都不知道`), marketing formulas (`圆出口竟能拉出方便便，袋熊是怎么做到的？`), or stacked pre-noun modifiers (`油一满，没电线的加油枪怎么知道该停？` → `油箱加满了，加油枪为什么会自动跳枪？`).
 2. **`blunt_or_harsh_tone`:** Strip `偏要`, `别傻了`, `真以为`, `千万别再`, `听好了`, `看好了`, `说穿了`, `先说结论`, `一秒看懂`, `一句话告诉你`, bare imperative chains, and crude violent verbs (`干爆`/`直接干掉`/`狠狠砸碎`).
 3. **`no_power_sensor_cliche` (HARD BAN across ALL surfaces):** Permanently forbid `"里面既没插电也没装传感器"` and all formulaic `"既没/没插电也没装传感器/电机/马达/芯片/电路/电脑/遮光"` templates across titles, covers, feed headers, hooks, narration, and captions. State the real physical paradox directly without crutch phrases about missing plugs or sensors.
 4. **`abrupt_camera_stage_direction`:** Strip unmotivated narrator camera/cutaway/zoom orders (`顺着截面往里看`, `切开…截面`, `剖开…就能看到`, `放大…截面/小切口/来看`, `把…放大到…这一层`, `凑近…看`, `把镜头拉近`, `仔细看…里面`); let the visuals cut in while narration follows the causal reason.

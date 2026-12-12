@@ -20,6 +20,11 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
+if __package__:
+    from .title_wording import title_wording_issue
+else:
+    from title_wording import title_wording_issue
+
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATH = ROOT / "config" / "production-policy.json"
 RATIO_ALIASES = {
@@ -130,6 +135,8 @@ def parse_lines(title: str, question: str) -> tuple[str, list[str]]:
         raise ValueError(
             f"Question subtitle must be strictly 2 non-empty lines separated by \\n (got {len(q_lines)} line(s))."
         )
+    if issue := title_wording_issue(clean_title, "".join(q_lines)):
+        raise ValueError(issue)
     if BANNED_RHETORICAL_RE.search(clean_title) or any(BANNED_RHETORICAL_RE.search(ln) for ln in q_lines):
         raise ValueError(
             "Banned confrontational interrogative ('凭什么'/'凭啥') or 'no-power/no-sensor' cliché "

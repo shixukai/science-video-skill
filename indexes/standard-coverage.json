@@ -23,11 +23,12 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "bdd5e70bdf97139708c5233203e7ebbf81d9976059e1e2134079a9093b2affc8",
+      "sha256": "97517df62ae3633a525ef8a9003278253a7706ab866ded88e3b564bf9b7d7493",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
         "design-the-package-before-the-script",
+        "read-each-chinese-title-on-its-own",
         "win-the-first-two-seconds",
         "why-openings-lose-viewers",
         "the-opening-beat-sheet",
@@ -327,7 +328,7 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "440c76bd42897152b1db0012687e79751a7b9508fef6af2370bad1e7be8594e7",
+      "sha256": "6dcbf9b45c2eab160d5232803f53a50b906075ed1e32f71aad39af85a4bbbea5",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",

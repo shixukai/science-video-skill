@@ -5,7 +5,7 @@
 - **16:9 Landscape Master Path & SHA-256** (Xiaohongshu / YouTube / Archive):
 - **9:16 Feed Package (`-feed916`) Path & SHA-256** (Douyin composer group):
 - **Covers (`3:4` / `4:3` / `16:9` / `1:1`) Paths & SHA-256**:
-- **Final Title (`<= 30` codepoints)**:
+- **Final Title (`<= 30` codepoints)** (read the final field alone, check who acts and what changes, and preserve qualifiers after edits):
 - **Final Description & Tags (`<= 1000` codepoints, `#科普` included, lines 1–2 non-spoiling, optional extension question / teaser below line 2, zero production credits/mentions)**:
 - **Pinned Comment (`置顶评论`, required for feed releases — 1 concrete experience extension question, same-collection next-episode teaser, or bonus everyday tip; kept off the video tail to protect completion rate; may also offer the episode's ready-to-forward sharer line)**:
 - **Creative Tags (for later retrospective comparison)**: `hook.pattern` / `hook.format.id` / `narrative_frame` / dominant emotional payoff / `share_motive` / `hook.trust_cue` type / timing tie-in / title search words

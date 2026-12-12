@@ -2,7 +2,7 @@
 
 ## 1. Decision & Origin
 - **Decision**: `select` | `revise` | `reject` | `user_commissioned`
-- **Topic / Main Question**:
+- **Topic / Main Question** (read the question without the label and check who acts, what moves and which result needs explaining):
 - **Editorial Lane**: `everyday_objects_and_mechanisms` (first choice) | `heavy_and_precision_engineering` (familiar visible problem) | `observable_scale_or_physical_paradoxes` (direct everyday stake required) | `user_commissioned`
 - **One-Sentence Answer & Viewer Takeaway** (what viewers can explain/judge afterward):
 - **Required Scope (`R1..Rn`) vs Out-of-Scope / Misconceptions**:
@@ -49,7 +49,7 @@ Keep the evidence and rejected rivals internal. Bind the same `editorial_screen`
 - **Safety / Feasibility Flags** (keep human skin intact, avoid graphic gore or unproducible precision shots):
 
 ## 4. Package & 0–5 s Hook Lab
-- **Title Candidates (3–5, direct everyday phrasing) & Selected Title**:
+- **Title Candidates (3–5) & Selected Title** (each must make sense on first hearing, with no missing relationships or ambiguous shorthand after shortening):
 - **Cover Concept (Unified Dark Series Baseline)**: large sculpted subject + dark-toned realistic/industrial topic-matched setting (`upper-left luma <= 0.22`, `dark_terracotta` default or `dark_ocean_gold` cool-dark twin) + upper-left 1-line noun + 2-line question; depicted state: `question_state` | `contrast_state` (never the solved answer)
 - **Vertical framing (Douyin-primary)**: `native_9x16` (how the subject re-frames tall) | `letterbox_ok` (reason):
 - **host_relation**: `standalone` | `part_of_host` (`host_system` + `whole_to_part_bridge`):

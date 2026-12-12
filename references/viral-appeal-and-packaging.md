@@ -9,17 +9,26 @@ Carry forward the Topic Decision Card's two core hooks from [science-video-topic
 ## Design the package before the script
 
 Before locking the G1 script, finalize:
-1. **3–5 sourced titles** (`<= 30` CJK codepoints) in direct, single-breath everyday speech — lead with a concrete physical/structural contradiction, relatable everyday friction, or overlooked decisive detail, keep familiar everyday verbs, and place the object noun people actually search (`加油枪`, `不粘锅`) early in the title so search and feed traffic both find it (`加油枪怎么知道油加满了而跳枪？` instead of `油一满，没电线的加油枪怎么知道该停？`), and ban clickbait (`震惊`, `90%/99%的人都不知道/被误导`, `凭什么`, `凭啥`), invented danger, or unfulfilled promises.
+1. **3–5 sourced titles** (`<= 30` CJK codepoints) in direct, single-breath everyday speech. Lead with a physical contradiction, everyday frustration or an overlooked detail. [Read each title on its own](#read-each-chinese-title-on-its-own) and use familiar verbs and object names where they fit (`油箱加满了，加油枪为什么会自动跳枪？`). Ban clickbait (`震惊`, `90%/99%的人都不知道/被误导`, `凭什么`, `凭啥`), invented danger, or unfulfilled promises.
 2. **Cover concept:** one large recognizable subject in a topic-matched realistic setting + upper-left 1-line topic noun & 2-line question composed strictly via `scripts/compose_cover.py` ([cover standards](visual-system.md#finished-cover-standards-for-engineering-and-manufacturing-topics)). The cover shows the **question state or a contrast** (the jammed pin, the two look-alike keys), never the solved answer state (`depicted_state` in the cover review; `cover_guard.py` blocks `answer_state`).
 3. **0–5 s Hook Lab:** 3+ genuinely distinct hook candidates across >= 2 patterns pairing moving Frame 0, first sound, and natural first line. Keep title, cover, first frame, and first line promising the same question ([cover-to-opening alignment](topic-contract.md#continuously-check-the-covers-question-against-the-actual-opening)).
 
 | Pattern | Example title |
 | --- | --- |
-| Everyday structural contradiction | 瓶盖一拧就断，当初怎么装上去的？ |
+| Everyday structural contradiction | 第一次拧开瓶盖时，下面那圈塑料为什么会断？ |
 | Surprise physical contradiction | 冰明明是固体，为什么会浮在水上？ |
-| Everyday mechanism | 电磁炉隔着玻璃，怎么把锅烧热的？ |
+| Everyday mechanism | 隔着一层玻璃，电磁炉是怎么把锅烧热的？ |
 | Extreme scale / limit paradox | 百米高树没有水泵，怎么把水送上树顶？ |
 | Visible comparison | 同样是轮胎，为什么花纹差这么多？ |
+
+## Read each Chinese title on its own
+
+Read the exact wording as a listener would hear it, without the picture, search keywords or production notes. Do this before proposing a question and after editing the title, cover or feed. Read a two-line question as one sentence. Treat the topic label as a caption outside that sentence.
+
+- Identify who performs each action, what moves and the visible outcome. Chinese can omit an obvious actor. Reject an object pressed into service as the operator, a missing destination or a verb that changes the event. If the listener has to reconstruct the intended sentence, rewrite it.
+- For a gear shift, `自行车换大盘，链条怎么有时要等一下才爬上去？` can suggest replacing the chainring. `拨了变速杆，链条为什么有时不能马上挂上大齿盘？` separates the rider's input from the chain's response. Preserve limits such as `有时`. Use the hardware actually shown.
+- Apply the same test across subjects. Replace `电梯按了关门键，门怎么还没关？` with `按了关门键，电梯门为什么没马上关上？`. A machine can perform its own motion, as in `缆车进站后为什么会慢下来？`.
+- If the full question runs long, cut a secondary detail or move a search term to the description. Keep the connecting words needed to understand the action. Recheck the final text against the first scene. The narrow checks in `scripts/title_wording.py` catch known errors only. A clean scan cannot judge natural speech.
 
 ## Win the first two seconds
 

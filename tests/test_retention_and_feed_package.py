@@ -171,6 +171,18 @@ class FontResolutionTests(unittest.TestCase):
 
 
 class FeedLayoutTests(unittest.TestCase):
+    def test_title_wording_across_header_lines(self):
+        class Header:
+            policy = FEED
+            topic_font = question_font = None
+
+            def width(self, text, font):
+                return 100
+
+        with self.assertRaisesRegex(ValueError, "title wording"):
+            feed_package.Renderer.check_header(Header(), "电梯门", ["电梯按了", "关门键会怎样？"])
+        feed_package.Renderer.check_header(Header(), "电梯", ["按了关门键", "门怎么还没关？"])
+
     def test_default_layout_keeps_full_width_without_crop(self):
         geo = feed_package.layout(FEED, 1920, 1080, 1.0)
         self.assertEqual(geo["scaled_w"], 1080)

@@ -44,6 +44,11 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .title_wording import title_wording_issue
+else:
+    from title_wording import title_wording_issue
+
 CLOSING = set("，。！？、；：,.!?;:”’）)》」』】…—%")
 OPENING = set("“‘（(《「『【")
 # Abstract textbook/discipline labels weaken 1-second scroll recognition in vertical feeds;
@@ -386,6 +391,8 @@ class Renderer:
 
     def check_header(self, topic, question_lines):
         h = self.policy["header"]
+        if issue := title_wording_issue(topic, "".join(question_lines)):
+            raise ValueError(issue)
         if ABSTRACT_DISCIPLINE_TOPIC_RE.fullmatch(topic.strip()):
             raise ValueError(
                 "abstract textbook/discipline label is forbidden as the vertical-feed topic noun; "

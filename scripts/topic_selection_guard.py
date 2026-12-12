@@ -4,6 +4,11 @@ import json
 from urllib.parse import urlparse
 from datetime import date
 
+if __package__:
+    from .title_wording import title_wording_issue
+else:
+    from title_wording import title_wording_issue
+
 LIMITS = "Topic checks verify a declared editorial decision and its inputs, not real audience interest, scientific truth or production approval."
 DISQUALIFIERS = {"common_knowledge_only", "definition_only", "title_only_change", "asset_led", "unsupported_hook", "no_explanatory_payoff", "unvisualizable", "unfeasible", "specialist_only_hook", "no_viewer_entry"}
 
@@ -65,9 +70,11 @@ def editorial_subject_fields(screen):
 
 def editorial_screen_errors(screen, question=None):
     """Structural evidence check only. The editor must inspect each source and judge the claim."""
-    if not isinstance(screen, dict) or not screen:
-        return ["editorial_screen required before suggesting or selecting an open topic"]
     errors = []
+    if issue := title_wording_issue(question):
+        errors.append(issue)
+    if not isinstance(screen, dict) or not screen:
+        return errors + ["editorial_screen required before suggesting or selecting an open topic"]
 
     def filled(value):
         return meaningful(value) and not value.strip().startswith("<")
@@ -191,7 +198,10 @@ def validate_topic_selection(checks):
     known = obj(brief.get("audience_start")).get("assumed_knowledge")
     need(isinstance(known, list) and bool(known) and all(meaningful(k) for k in known), "explicit audience prior knowledge required")
     need(meaningful(brief.get("one_sentence_answer")) and meaningful(obj(brief.get("understanding_targets")).get("transfer")), "concrete answer and explanatory payoff required")
-    need(meaningful(obj(obj(data.get("topic")).get("current")).get("question")), "specific topic question required")
+    current = obj(obj(data.get("topic")).get("current"))
+    need(meaningful(current.get("question")), "specific topic question required")
+    if issue := title_wording_issue(data.get("title"), current.get("title")):
+        need(False, issue)
     for field in ("conflict_or_question", "adult_relevance", "knowledge_increment", "causal_visualization"):
         need(meaningful(card.get(field)), field + " must explain why this question merits production")
     feasibility = obj(card.get("feasibility"))
@@ -211,7 +221,6 @@ def validate_topic_selection(checks):
             from .topic_index import editorial_exclusion
         else:
             from topic_index import editorial_exclusion
-        current = obj(obj(data.get("topic")).get("current"))
         exclusion = editorial_exclusion(current.get("title"), current.get("question"), current.get("subject"),
                                         card.get("conflict_or_question"), card.get("causal_visualization"),
                                         *editorial_subject_fields(card.get("editorial_screen")))

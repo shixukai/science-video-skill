@@ -40,6 +40,23 @@ class TopicSelectionTests(unittest.TestCase):
         self.assertEqual(self.errors(), [])
         self.assertNotIn('popularity', self.card)
 
+    def test_title_wording_is_checked_separately_from_topic_merit(self):
+        current = self.data["topic"]["current"]
+        for question in ("自行车 换大盘，链条怎么没上去？", "为什么公路车切到大盘时链条会响？",
+                         "电梯按了关门键，门怎么还没关？"):
+            with self.subTest(question=question):
+                current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = question
+                self.rejected("title wording")
+        for question in ("给自行车换大盘需要拆链条吗？", "骑自行车换挡时，链条为什么会响？",
+                         "电梯门为什么又开了？", "按了关门键，电梯门为什么没马上关上？",
+                         "缆车进站后为什么会慢下来？"):
+            current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = question
+            self.assertEqual(self.errors(), [], question)
+        for obj in (current, self.data):
+            obj["title"] = "自行车换大盘，链条怎么没上去？"
+            self.rejected("title wording")
+            del obj["title"]
+
     def test_excluded_subject_in_open_pilot_or_demonstration(self):
         for title in ("打 印 机进纸为何不停？", "Laser-printers feed", "搓纸轮为什么不打滑？",
                       "两张纸一起走，下面那张怎么停住了？"):

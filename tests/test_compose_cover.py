@@ -16,6 +16,12 @@ import compose_cover  # noqa: E402
 
 
 class ComposeCoverTests(unittest.TestCase):
+    def test_title_wording_across_cover_lines_keeps_label_separate(self):
+        with self.assertRaisesRegex(ValueError, "title wording"):
+            compose_cover.parse_lines("链条", "自行车换\n大盘时会怎样？")
+        self.assertEqual(compose_cover.parse_lines("自行车", "换挡时链条\n怎么没跟上？"),
+                         ("自行车", ["换挡时链条", "怎么没跟上？"]))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)

@@ -54,6 +54,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import topic_index  # noqa: E402
+from title_wording import title_wording_issue
 from topic_selection_guard import editorial_screen_errors, editorial_subject_fields, meaningful, series_check_issue
 
 SCHEMA_VERSION = 1
@@ -974,6 +975,8 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
             if issues:
                 raise ValueError("Open topic not selected. " + " / ".join(issues))
         elif manifest["decision"] == "user_commissioned":
+            if issue := title_wording_issue(manifest["title"]):
+                raise ValueError(issue)
             # An open pilot cannot acquire a depth exemption through a CLI flag.
             from stage_checks import Checks
             proof = base_data.get("user_request_evidence")
@@ -1050,6 +1053,8 @@ def cmd_stage(args: argparse.Namespace) -> int:
         meta = _extract_episode_meta(ep_json, td_json)
         topic_name = args.topic or meta["topic"] or slug
         title = args.title or meta["title"]
+        if issue := title_wording_issue(title):
+            raise ValueError(issue)
         mechanisms = args.mechanisms or meta["mechanisms"]
         collection = args.collection or meta["collection"]
         route = args.route or meta["production_route"]

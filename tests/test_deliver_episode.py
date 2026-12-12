@@ -38,6 +38,33 @@ fixtures = _load("topic_selection_fixture", ROOT / "scripts/tests/topic_selectio
 
 
 class DeliverEpisodeTests(unittest.TestCase):
+    def test_ambiguous_title_stops_pitch_selection_and_late_override(self):
+        bad = "自行车换大盘，链条怎么有时要等一下才爬上去？"
+        good = "拨了变速杆，链条为什么有时不能马上挂上大齿盘？"
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "topic.json"
+            for title, expected in ((bad, 2), (good, 0)):
+                row = {"topic": "自行车变速", "title": title,
+                       "editorial_screen": fixtures.synthetic_editorial_screen(title),
+                       "duplicate_check": {"index_exists": True, "index_count": 9, "status": "clear"}}
+                for command, data in ((["topic-outline"], {"items": [row]}),
+                                      (["topic-manifest", "--slug", "test-gear", "--out-dir", tmp], row)):
+                    src.write_text(json.dumps(data), encoding="utf-8")
+                    code, result = _run_cli(command + ["--input-json", str(src)])
+                    self.assertEqual(code, expected, result)
+                    if expected:
+                        self.assertIn("title wording", str(result))
+                        self.assertNotIn(bad, str(result))
+                        self.assertFalse((Path(tmp) / "topic-decision.json").exists())
+            master = Path(tmp) / "test.mp4"
+            master.write_bytes(b"synthetic")
+            code, result = _run_cli(["stage", "--slug", "test-gear", "--local-only",
+                                     "--local-out-dir", tmp, "--master", str(master),
+                                     "--topic-decision", str(Path(tmp) / "topic-decision.json"), "--title", bad])
+            self.assertEqual(code, 2)
+            self.assertIn("title wording", str(result))
+            self.assertFalse((Path(tmp) / "test-gear").exists())
+
     def test_open_topic_manifest_rejects_unsupported_or_recycled_pitch(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "input.json"

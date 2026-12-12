@@ -5,7 +5,7 @@
   "decision": "select",
   "slug": "YYYYMMDD-topic-slug",
   "topic": "<everyday object, engineering system or physical phenomenon>",
-  "title": "<direct everyday question or title <= 30 chars>",
+  "title": "<natural standalone question, clear action and result, <= 30 chars>",
   "mechanisms": [
     "<core physical mechanism keyword 1>",
     "<core physical mechanism keyword 2>"
