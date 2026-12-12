@@ -40,10 +40,11 @@ fixtures = _load("topic_selection_fixture", ROOT / "scripts/tests/topic_selectio
 class DeliverEpisodeTests(unittest.TestCase):
     def test_ambiguous_title_stops_pitch_selection_and_late_override(self):
         bad = "自行车换大盘，链条怎么有时要等一下才爬上去？"
-        good = "拨了变速杆，链条为什么有时不能马上挂上大齿盘？"
+        missing = "拨了变速杆，链条为什么有时不能马上挂上大齿盘？"
+        good = "骑自行车换挡，链条为什么有时不能马上挂上大齿盘？"
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "topic.json"
-            for title, expected in ((bad, 2), (good, 0)):
+            for title, expected in ((bad, 2), (missing, 2), (good, 0)):
                 row = {"topic": "自行车变速", "title": title,
                        "editorial_screen": fixtures.synthetic_editorial_screen(title),
                        "duplicate_check": {"index_exists": True, "index_count": 9, "status": "clear"}}
@@ -54,16 +55,47 @@ class DeliverEpisodeTests(unittest.TestCase):
                     self.assertEqual(code, expected, result)
                     if expected:
                         self.assertIn("title wording", str(result))
-                        self.assertNotIn(bad, str(result))
+                        self.assertNotIn(title, str(result))
                         self.assertFalse((Path(tmp) / "topic-decision.json").exists())
+            decision = Path(tmp) / "topic-decision.json"
+            self.assertEqual(json.loads(decision.read_text(encoding="utf-8"))["title_subject"], "自行车")
             master = Path(tmp) / "test.mp4"
             master.write_bytes(b"synthetic")
-            code, result = _run_cli(["stage", "--slug", "test-gear", "--local-only",
-                                     "--local-out-dir", tmp, "--master", str(master),
-                                     "--topic-decision", str(Path(tmp) / "topic-decision.json"), "--title", bad])
-            self.assertEqual(code, 2)
-            self.assertIn("title wording", str(result))
-            self.assertFalse((Path(tmp) / "test-gear").exists())
+            for title in (bad, missing):
+                code, result = _run_cli(["stage", "--slug", "test-gear", "--local-only",
+                                         "--local-out-dir", tmp, "--master", str(master),
+                                         "--topic-decision", str(decision), "--topic", "链条", "--title", title])
+                self.assertEqual(code, 2)
+                self.assertIn("title wording", str(result))
+                self.assertFalse((Path(tmp) / "test-gear").exists())
+
+    def test_title_subject_survives_compound_topic_and_public_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "input.json"
+            cmd = ["topic-manifest", "--slug", "test-cabin", "--out-dir", tmp, "--input-json", str(src)]
+            for text, expected in (("进站后，车厢为什么会慢下来？", 2),
+                                   ("进站后，缆车为什么会慢下来？", 0)):
+                row = {"topic": "脱挂式客运索道进站减速", "title_subject": "缆车", "title": text,
+                       "editorial_screen": fixtures.synthetic_editorial_screen(text),
+                       "duplicate_check": {"index_exists": True, "index_count": 9, "status": "clear"}}
+                src.write_text(json.dumps(row), encoding="utf-8")
+                code, result = _run_cli(cmd)
+                self.assertEqual(code, expected, result)
+                if expected:
+                    self.assertIn("title_subject", str(result))
+            decision = Path(tmp) / "topic-decision.json"
+            self.assertEqual(json.loads(decision.read_text(encoding="utf-8"))["title_subject"], "缆车")
+            self.assertIn("标题中要写明的对象**　缆车", (Path(tmp) / "topic-decision.md").read_text(encoding="utf-8"))
+            master = Path(tmp) / "test.mp4"
+            master.write_bytes(b"synthetic")
+            stage = ["stage", "--slug", "test-cabin", "--local-only", "--local-out-dir", tmp,
+                     "--master", str(master), "--topic-decision", str(decision)]
+            self.assertEqual(_run_cli(stage + ["--title", "进站后，车厢为什么会慢下来？"])[0], 2)
+            self.assertEqual(_run_cli(stage)[0], 0)
+            published = Path(tmp) / "test-cabin" / "publish_kit" / "publish-manifest.json"
+            copy = json.loads(published.read_text(encoding="utf-8"))["public_copy"]
+            self.assertEqual(copy["title_subject"], "缆车")
+            self.assertEqual(copy["title"], text)
 
     def test_open_topic_manifest_rejects_unsupported_or_recycled_pitch(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -253,6 +285,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "editorial_screen": fixtures.synthetic_editorial_screen("电水壶为什么水开就自动断电？"),
                 "duplicate_check": {"status":"clear", "index_exists":True, "index_count":1},
                 "topic": "电水壶双金属片",
+                "title_subject": "电水壶",
                 "title": "电水壶为什么水开就自动断电？",
                 "mechanisms": ["双金属片受热弯曲", "蒸汽导管", "弹片跳闸开关"],
                 "collection": "透视日常造物",

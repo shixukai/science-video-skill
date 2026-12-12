@@ -7,7 +7,7 @@
     {
       "owner_id": "topic",
       "file": "references/topic-contract.md",
-      "sha256": "3b3bfdda781290aede7743f24898fec5f8612bf77a63b354dc05f7bfe7fa2057",
+      "sha256": "85fb14a2194418def48cb6ac7cccb04deaeffb96e57ef73857cc79b0f9e26b9d",
       "anchors": [
         "preserve-the-original-topic-question-type-and-delivery-scope-during-local-revisions",
         "preserve-the-original-anchor",
@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "97517df62ae3633a525ef8a9003278253a7706ab866ded88e3b564bf9b7d7493",
+      "sha256": "cbd0e1c2f54bc37856297944b7c18d58bf0c255c5042b59de4c4a8280829abe5",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",

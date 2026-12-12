@@ -9,7 +9,7 @@ Carry forward the Topic Decision Card's two core hooks from [science-video-topic
 ## Design the package before the script
 
 Before locking the G1 script, finalize:
-1. **3–5 sourced titles** (`<= 30` CJK codepoints) in direct, single-breath everyday speech. Lead with a physical contradiction, everyday frustration or an overlooked detail. [Read each title on its own](#read-each-chinese-title-on-its-own) and use familiar verbs and object names where they fit (`油箱加满了，加油枪为什么会自动跳枪？`). Ban clickbait (`震惊`, `90%/99%的人都不知道/被误导`, `凭什么`, `凭啥`), invented danger, or unfulfilled promises.
+1. **3–5 sourced titles** (`<= 30` CJK codepoints) in direct, single-breath everyday speech. Lead with a physical contradiction, everyday frustration or an overlooked detail. [Read each title on its own](#read-each-chinese-title-on-its-own) and name the featured object or phenomenon in natural spoken language (`油箱加满了，加油枪为什么会自动跳枪？`). Ban clickbait (`震惊`, `90%/99%的人都不知道/被误导`, `凭什么`, `凭啥`), invented danger, or unfulfilled promises.
 2. **Cover concept:** one large recognizable subject in a topic-matched realistic setting + upper-left 1-line topic noun & 2-line question composed strictly via `scripts/compose_cover.py` ([cover standards](visual-system.md#finished-cover-standards-for-engineering-and-manufacturing-topics)). The cover shows the **question state or a contrast** (the jammed pin, the two look-alike keys), never the solved answer state (`depicted_state` in the cover review; `cover_guard.py` blocks `answer_state`).
 3. **0–5 s Hook Lab:** 3+ genuinely distinct hook candidates across >= 2 patterns pairing moving Frame 0, first sound, and natural first line. Keep title, cover, first frame, and first line promising the same question ([cover-to-opening alignment](topic-contract.md#continuously-check-the-covers-question-against-the-actual-opening)).
 
@@ -25,10 +25,11 @@ Before locking the G1 script, finalize:
 
 Read the exact wording as a listener would hear it, without the picture, search keywords or production notes. Do this before proposing a question and after editing the title, cover or feed. Read a two-line question as one sentence. Treat the topic label as a caption outside that sentence.
 
+- Ask what the episode is about before checking who performs the action. Point to the everyday name of that object or phenomenon in the title itself. Carry `title_subject` from the topic decision to `topic.current.title_subject` and the final public copy. When the story is about a device, its components alone cannot identify the subject. Cover art, tags and category labels cannot supply missing words. A cover or feed may show the name once in its visible topic label.
 - Identify who performs each action, what moves and the visible outcome. Chinese can omit an obvious actor. Reject an object pressed into service as the operator, a missing destination or a verb that changes the event. If the listener has to reconstruct the intended sentence, rewrite it.
-- For a gear shift, `自行车换大盘，链条怎么有时要等一下才爬上去？` can suggest replacing the chainring. `拨了变速杆，链条为什么有时不能马上挂上大齿盘？` separates the rider's input from the chain's response. Preserve limits such as `有时`. Use the hardware actually shown.
+- For a gear shift, `自行车换大盘，链条怎么有时要等一下才爬上去？` can suggest replacing the chainring. A rewrite that mentions only the lever, chain and chainring still omits the bicycle. Use `骑自行车换挡，链条为什么有时不能马上挂上大齿盘？`. Here `自行车` identifies the subject of the episode and `链条` performs the motion. Preserve limits such as `有时`. Use the hardware actually shown.
 - Apply the same test across subjects. Replace `电梯按了关门键，门怎么还没关？` with `按了关门键，电梯门为什么没马上关上？`. A machine can perform its own motion, as in `缆车进站后为什么会慢下来？`.
-- If the full question runs long, cut a secondary detail or move a search term to the description. Keep the connecting words needed to understand the action. Recheck the final text against the first scene. The narrow checks in `scripts/title_wording.py` catch known errors only. A clean scan cannot judge natural speech.
+- If the full question runs long, cut a secondary detail or move a secondary search term to the description. Keep the featured subject in the title. Keep the connecting words needed to understand the action. Recheck the final text against the first scene. The narrow checks in `scripts/title_wording.py` catch known errors only. A clean scan cannot judge natural speech.
 
 ## Win the first two seconds
 

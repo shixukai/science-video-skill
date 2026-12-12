@@ -54,7 +54,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import topic_index  # noqa: E402
-from title_wording import title_wording_issue
+from title_wording import title_subject_for, title_wording_issue
 from topic_selection_guard import editorial_screen_errors, editorial_subject_fields, meaningful, series_check_issue
 
 SCHEMA_VERSION = 1
@@ -401,6 +401,7 @@ def render_topic_decision_md(manifest: dict[str, Any]) -> str:
         f"- **决策结果**: `{manifest.get('decision', 'select')}`",
         f"- **剧集标识 (`slug`)**: `{manifest.get('slug', '')}`",
         f"- **主题对象**: {manifest.get('topic', '')}",
+        *([f"- **标题中要写明的对象**　{manifest['title_subject']}"] if manifest.get("title_subject") else []),
         f"- **核心问题 / 标题**: {manifest.get('title', '')}",
         f"- **频道赛道 (`editorial_lane`)**: `{manifest.get('editorial_lane', '')}`",
         f"- **推荐制作路线**: `{manifest.get('recommended_route', '')}`",
@@ -571,6 +572,7 @@ def render_publish_manifest_md(manifest: dict[str, Any]) -> str:
         "",
         "## 2. 公开文案与防剧透检查",
         f"- **发布标题（`<= 30` 字）**: {copy_blk.get('title', '')}",
+        *([f"- **标题中要写明的对象**　{copy_blk['title_subject']}"] if copy_blk.get("title_subject") else []),
         f"- **文案文件**: `{copy_blk.get('copy_file', 'publish_kit/publish_copy.md')}`",
         f"- **前两行防剧透检查**: `{copy_blk.get('lines_1_2_non_spoiling', True)}`",
         f"- **置顶评论草稿（含互动问题 / 转发金句）**: {copy_blk.get('pinned_comment', '')}",
@@ -664,6 +666,8 @@ def _extract_episode_meta(episode_json: Path | None, topic_decision_json: Path |
         mechs_str = str(raw_mechs or "")
     return {
         "topic": str(topic_name or ""),
+        "title_subject": title_subject_for(td.get("topic") or cur_topic.get("subject"),
+                                           td.get("title_subject") or cur_topic.get("title_subject")),
         "title": str(title or ""),
         "mechanisms": mechs_str,
         "collection": str(collection or ""),
@@ -872,7 +876,8 @@ def _pitch_errors(item: dict[str, Any]) -> list[str]:
     )
     if exclusion:
         errors.append(f"Creator excluded this automatic topic ({exclusion}). Choose a different question.")
-    errors.extend(editorial_screen_errors(screen, question))
+    subject = title_subject_for(item.get("topic"), item.get("title_subject"))
+    errors.extend(editorial_screen_errors(screen, question, title_subject=subject))
     issue = series_check_issue(item.get("duplicate_check"))
     if issue:
         errors.append(issue)
@@ -933,6 +938,7 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
             "slug": slug,
             "topic": args.topic or base_data.get("topic") or "",
             "title": args.title or base_data.get("title") or "",
+            "title_subject": title_subject_for(args.topic or base_data.get("topic"), base_data.get("title_subject")),
             "mechanisms": mechs_arg or base_mechs,
             "editorial_lane": args.lane or base_data.get("editorial_lane") or (
                 "heavy_and_precision_engineering" if isinstance(base_data.get("editorial_screen"), dict)
@@ -975,7 +981,7 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
             if issues:
                 raise ValueError("Open topic not selected. " + " / ".join(issues))
         elif manifest["decision"] == "user_commissioned":
-            if issue := title_wording_issue(manifest["title"]):
+            if issue := title_wording_issue(manifest["title"], title_subject=manifest["title_subject"]):
                 raise ValueError(issue)
             # An open pilot cannot acquire a depth exemption through a CLI flag.
             from stage_checks import Checks
@@ -1053,7 +1059,8 @@ def cmd_stage(args: argparse.Namespace) -> int:
         meta = _extract_episode_meta(ep_json, td_json)
         topic_name = args.topic or meta["topic"] or slug
         title = args.title or meta["title"]
-        if issue := title_wording_issue(title):
+        title_subject = meta.get("title_subject") or title_subject_for(args.topic)
+        if issue := title_wording_issue(title, title_subject=title_subject):
             raise ValueError(issue)
         mechanisms = args.mechanisms or meta["mechanisms"]
         collection = args.collection or meta["collection"]
@@ -1162,6 +1169,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 "covers": cover_rows,
                 "public_copy": {
                     "title": title,
+                    "title_subject": title_subject,
                     "copy_file": pk_files[0]["rel_path"] if pk_files else "publish_kit/publish_copy.md",
                     "lines_1_2_non_spoiling": True,
                     "pinned_comment": args.pinned_comment or meta["pinned_comment"],

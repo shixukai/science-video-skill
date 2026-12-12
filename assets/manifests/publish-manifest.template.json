@@ -43,7 +43,8 @@
     }
   ],
   "public_copy": {
-    "title": "<video title <= 30 chars>",
+    "title_subject": "<everyday subject name from the topic decision>",
+    "title": "<video title naming the subject, <= 30 chars>",
     "copy_file": "publish_kit/publish_copy.md",
     "lines_1_2_non_spoiling": true,
     "pinned_comment": "<extension question or same-collection next-episode teaser>"

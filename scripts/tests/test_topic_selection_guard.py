@@ -57,6 +57,23 @@ class TopicSelectionTests(unittest.TestCase):
             self.rejected("title wording")
             del obj["title"]
 
+    def test_title_subject_in_question_and_export_without_forcing_it_first(self):
+        current = self.data["topic"]["current"]
+        current["title_subject"] = "自行车"
+        for text, valid in (("骑自行车换挡，链条为什么有时不能马上挂上大齿盘？", True),
+                            ("换挡时，自行车链条为什么会响？", True),
+                            ("换挡时，链条为什么会响？", False)):
+            current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = text
+            if valid:
+                self.assertEqual(self.errors(), [])
+            else:
+                self.rejected("title_subject")
+        current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = "自行车链条为什么会响？"
+        self.data["title"] = "链条为什么会响？"
+        self.rejected("title_subject")
+        self.data["title"] = "Why does the chain on a bicycle make noise?"
+        self.assertEqual(self.errors(), [])
+
     def test_excluded_subject_in_open_pilot_or_demonstration(self):
         for title in ("打 印 机进纸为何不停？", "Laser-printers feed", "搓纸轮为什么不打滑？",
                       "两张纸一起走，下面那张怎么停住了？"):

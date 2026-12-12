@@ -5,7 +5,8 @@
 - **决策结果**: `select` | `revise` | `reject` | `user_commissioned`
 - **剧集标识 (`slug`)**: `YYYYMMDD-topic-slug`
 - **主题对象**: `<concrete everyday object or physical phenomenon>`
-- **核心问题 / 标题**: `<natural standalone question, clear action and result, <= 30 chars>`
+- **标题中要写明的对象**（`title_subject`）　写观众熟悉的名称。讲自行车换挡，标题里要有“自行车”。
+- **核心问题 / 标题**　`<standalone question naming the subject, clear action and result, <= 30 chars>`
 - **频道赛道 (`editorial_lane`)**: `everyday_objects_and_mechanisms` | `heavy_and_precision_engineering` | `observable_scale_or_physical_paradoxes` | `user_commissioned`
 - **推荐制作路线**: `google_flow` | `controlled_3d` | `local_realistic`
 - **抖音合集分类**: `<standing Douyin collection title>`

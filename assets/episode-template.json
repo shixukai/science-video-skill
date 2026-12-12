@@ -17,6 +17,7 @@
     "current": {
       "version": "1",
       "title": "",
+      "title_subject": null,
       "question": "",
       "intent": "",
       "required_scope": [

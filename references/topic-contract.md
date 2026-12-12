@@ -6,6 +6,8 @@ Recover the original topic, intent, and required answer scope from the original 
 
 Copy `assets/topic-anchor-template.json` to `topic-anchor.json` (`version`, `title`, `question`, `intent`, `required_scope: [{id, answer_requirement}]`). Bind `topic.origin_reference`, `topic.anchor_sha256 = canonical_sha256(anchor)`, and `topic.current / current_sha256`. On an explicit user topic change, record `change_approval` (`status=explicit_user_request`, request ref, `from_sha256`, `to_sha256`) while keeping the original anchor intact.
 
+For a new Chinese episode, copy the decision's `title_subject` into both the original anchor and `topic.current` before computing their hashes. [Read the standalone title](viral-appeal-and-packaging.md#read-each-chinese-title-on-its-own) and check that its everyday subject survives each rewrite. Preserve existing signed anchors when reviewing older work.
+
 ## Complete chains and duration for engineering and manufacturing topics
 
 - **No mandatory minimum or maximum duration or word count:** Tell the story clearly; let explanation clarity, visible proof, and natural observation time determine runtime. Never pad narration to hit a length floor, and never skip steps or speed up speech to squeeze a fixed duration.
