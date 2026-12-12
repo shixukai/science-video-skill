@@ -8,6 +8,11 @@
 - **Active baseline / reference** (path/hash, approved scope, actually opened `yes/no`):
 - **Reviewer, viewing scale/device & method**: continuous normal-speed AV | full-res `1920×1080` stills | phone thumbnail (`270/360 px`); state perceptual limits honestly.
 
+## Independent background check
+
+- [ ] **是否使用电影感 2D 背景？ / Use a cinematic 2D background?** Yes / No. Reason and shot range ______. Visible source and treatment or alternative ______.
+- [ ] Inspect the actual frame at full and phone size. Check perspective, scale, light, occlusion, contact and focus. Check movement/parallax in the cut. Record evidence, observation, pass or repair ______. Cover art, a location name or depth of field alone cannot answer the question.
+
 ## 2. Visual Checks (Fill Applicable Items Only)
 | Area | Shot / Time | Observed state (form, light, space, motion, detail) | Defect / Gap | Action & Recheck |
 | --- | --- | --- | --- | --- |

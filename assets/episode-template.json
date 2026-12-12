@@ -175,6 +175,15 @@
     "font_version": "",
     "color_spaces": { "source": "", "working": "", "output": "" },
     "keyframe_scales": {},
+    "cinematic_2d_background": {
+      "use": null,
+      "reason": "",
+      "treatment": "",
+      "shot_scope": "",
+      "source": "",
+      "depth_and_occlusion": "",
+      "review": { "status": "pending", "frame": { "file": "", "sha256": "" }, "observation": "" }
+    },
     "scene_context": {
       "setting": "",
       "activity": "",

@@ -197,12 +197,14 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "e34494d1e54a6d0c3645bb17c84fff360d3f599221648cf1d3ef244b1afe84a9",
+      "sha256": "29497f2948ae48a6ab987e2dfb0012a5a1da19aecac16003ff6c04ff7d1a9dc0",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
         "industrial-product-studio-material-standard",
         "current-baseline-and-references",
+        "cinematic-2d-background",
+        "current-project-sources",
         "visual-anchors-of-the-approved-style",
         "from-visual-anchors-to-actual-assets",
         "from-cover-finish-to-controllable-dynamic-scenes",

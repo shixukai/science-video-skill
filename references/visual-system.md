@@ -12,6 +12,16 @@ Industrial products and hardware use clean industrial studio lighting: broad sof
 
 ## Current Baseline and References
 
+### Cinematic 2D background
+
+Check **是否使用电影感 2D 背景？** separately at G1. Record `design.cinematic_2d_background.use` as a JSON boolean. A blank decision is incomplete. Always give `reason`, `shot_scope` and `treatment`. Choose from the subject's real operating conditions, independently of the cover palette and whether the host is assembled correctly. Resolve this from the brief without requesting an extra approval.
+
+- **Yes** when a visible image layer supplies the setting. Describe the method accurately, such as a flat plate, layered matte painting or a spherical panorama visible in camera. Distinguish a panoramic world projection from a flat overlay. Specify the independently authorized `source`, shot coverage and `depth_and_occlusion` plan. Keep foreground supports, moving hardware and causal interfaces spatially grounded. For mixed shots, describe which views use the background and what replaces it elsewhere.
+- **No** for native scenery, a lighting-only environment texture, or a treatment with no visible image backdrop. Describe the chosen alternative and why it better serves the explanation. A lens blur, gradient, cover, caption or the name of a location does not establish a visible 2D background.
+- **Verify the decision.** Before a voiced sample inspect an actual representative frame, record `review.frame` (file and SHA-256), `review.observation` and `review.status=pass` only on a match. The existing whole-scene frame may serve both checks. Compare perspective, scale, light, focus, occlusion and grounding at phone and full size. Check for sliding, impossible parallax, seams or a floating subject during motion review. Repair discrepancies. This decision gives no exception to route isolation, footage rights, prior-episode permission or the ban on flat placeholder geometry.
+
+### Current project sources
+
 Apply [prior episode permissions](production-checkpoints.md#prior-episode-permissions) before selecting or inspecting any example. Default to the Skill's specifications and this project's own look tests for both picture and covers. Keep the environment decision explicit in the visual plan. For an exterior mechanism, show a credible location and host in a context frame, retain a consistent light direction and reflections in the close view, and check that the contact still reads at phone size. A dark series cover does not determine the body's setting.
 
 Follow the commissioned route under [SKILL.md's Route Isolation gate](../SKILL.md#route-isolation-load-only-the-active-route). Pure-2D rules below apply only to explicitly authorized 2D scopes; covers always follow [cover standards](#design-the-two-cover-ratios-independently). Use [series profile](../config/series-profile.json) and [bright premium palettes](../assets/style/bright-premium-palettes.json) as starting points, keeping private design boards and originals inside the project.
