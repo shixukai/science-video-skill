@@ -16,6 +16,7 @@ from connection_guard import validate_connection_review
 from feedback_guard import validate_feedback
 from opening_alignment_guard import check_opening_plan, validate_opening_review
 from opening_hook import validate_opening_hook
+from narration_wording import narration_wording_issue
 from presentation_checks import validate_text_plan, validate_text_review, validate_voice_continuity
 
 def review_identity_errors(qa):
@@ -417,10 +418,12 @@ class Checks:
      self.need(before is not None and after is not None and (before[1]<after[0] or (before[1]==after[0] and order[predecessor]<order[ident])),ident+' prerequisite must be established before use in viewing order')
     else:self.need(False,ident+' prerequisite source must be audience_prior or step')
  def narration_sequence(self,path):
-  """Bind shot excerpts to the ordered master text; this is not a semantic review."""
+  """Check the spoken master and excerpt order. Semantic review remains separate."""
   if path is None:return
   try:master=path.read_text(encoding='utf-8')
   except (OSError,UnicodeError):self.need(False,'narration master script must be readable UTF-8');return
+  issue=narration_wording_issue(master)
+  if issue:self.need(False,'narration master '+issue)
   excerpts=[]
   for shot in seq(self.data.get('shots')):
    excerpt=obj(obj(shot).get('shotbook')).get('narration_exact_text')

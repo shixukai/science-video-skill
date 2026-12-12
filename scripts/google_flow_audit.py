@@ -13,6 +13,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+if __package__:
+    from .narration_wording import narration_wording_issue
+else:
+    from narration_wording import narration_wording_issue
+
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 POLICY_PATH = SKILL_ROOT / "config" / "production-policy.json"
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
@@ -869,6 +874,9 @@ def _check_speech_and_holds(
         ai_reasons = []
         raw_sents = [s.strip() for s in re.split(r"[。！？!?]+", script_source_text) if s.strip()]
         if edition == "zh":
+            if narration_wording_issue(script_source_text) or narration_wording_issue("\n".join(
+                    str(cue.get("text", "")) for cue in cues)):
+                ai_reasons.append("ambiguous_spoken_action")
             if PROMPT_COLON_RE.search(script_source_text):
                 ai_reasons.append("prompt_header_colon")
             if CLICKBAIT_HOOK_RE.search(script_source_text):

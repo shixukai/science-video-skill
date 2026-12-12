@@ -1367,7 +1367,7 @@ def validation_resources():
     root = Path(__file__).resolve().parents[1]
     names = (
         "scripts/task_scope.py", "scripts/check_episode.py", "scripts/stage_checks.py", "scripts/video_storage.py", "scripts/render_gate.py", "scripts/realism_guard.py", "scripts/origin_guard.py", "scripts/topic_selection_guard.py", "scripts/connection_guard.py", "scripts/cover_guard.py", "scripts/feedback_guard.py", "scripts/opening_alignment_guard.py", "scripts/opening_hook.py", "scripts/subject_motion.py", "scripts/presentation_checks.py", "scripts/label_permission_guard.py",
-        "config/production-policy.json", "config/series-profile.json",
+        "scripts/narration_wording.py", "config/production-policy.json", "config/series-profile.json",
         "assets/production-asset.schema.json", "indexes/rule-owners.json",
     )
     return {name: file_sha256(root / name) for name in names}

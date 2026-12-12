@@ -3,6 +3,7 @@ import re
 import html
 import unicodedata
 from task_scope import cover_keys
+from narration_wording import narration_wording_issue
 from pathlib import Path
 from subject_motion import text as meaningful
 from label_permission_guard import (validate_label_plan, validate_overlay_review, marking_cue,
@@ -148,6 +149,12 @@ def validate_text_plan(checks):
             checks.evidence(review.get('evidence'), 'scientific subject/condition semantic review')
     for surface in SURFACES:
         channel = obj(channels.get(surface)); state = channel.get("status")
+        if surface in ("voiceover", "caption"):
+            wording = "\n".join(item["text"] for item in found.values()
+                                if item.get("surface") == surface and text(item.get("text")))
+            issue = narration_wording_issue(wording)
+            if issue:
+                checks.need(False, "presentation " + surface + " " + issue)
         checks.need(state in ("present", "absent") and substantive(channel.get("note")), "presentation text explicit channel coverage required: "+surface)
         checks.need((state == "present") == (surface in surfaces), "presentation text channel/item inventory conflicts: "+surface)
     required = record.get("required_notices")
@@ -214,6 +221,9 @@ def validate_text_review(checks, gate, viewing, items):
             try:
                 raw = path.read_text(encoding="utf-8")
                 if surface == "caption": raw = caption_body(raw, path.suffix)
+                issue = narration_wording_issue(raw)
+                if issue:
+                    need(False, surface + " " + issue)
                 # Source screening never scans off-media project notes or code.
                 classified = "".join(item.get("text", "") for ident, item in items.items() if ident in ids and item.get("surface") == surface)
                 # Every source character must match screened classified items;

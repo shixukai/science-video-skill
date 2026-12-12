@@ -22,6 +22,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .narration_wording import narration_wording_issue
+else:
+    from narration_wording import narration_wording_issue
+
 EDGE_TTS_ENDPOINT = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PROFILE = SKILL_ROOT / "config" / "series-profile.json"
@@ -250,6 +255,9 @@ def synthesize_edge(
                 "Explicit creator authorization reference required for --allow-chinese-fallback "
                 "(generic series default references cannot bypass the Mandarin clone lock)."
             )
+        issue = narration_wording_issue(text)
+        if issue:
+            raise ValueError(issue)
     eff_voice = voice or (defaults["en_speaker"] if is_en else defaults["speaker"])
     eff_rate = rate if rate is not None else defaults["rate"]
     eff_pitch = pitch if pitch is not None else defaults["pitch"]

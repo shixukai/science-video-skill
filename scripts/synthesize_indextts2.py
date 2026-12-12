@@ -30,6 +30,11 @@ import threading
 import wave
 from typing import Any
 
+if __package__:
+    from .narration_wording import narration_wording_issue
+else:
+    from narration_wording import narration_wording_issue
+
 MODEL_ID = "IndexTeam/IndexTTS-2.5"
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PROFILE = SKILL_ROOT / "config" / "series-profile.json"
@@ -727,6 +732,9 @@ def synthesize_indextts2(
         raise SynthesisError("Input narration script must be valid UTF-8 text.") from exc
     if not text:
         raise SynthesisError("Input narration script is empty.")
+    issue = narration_wording_issue(text)
+    if issue:
+        raise SynthesisError(issue)
 
     paragraphs = [p.strip() for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
     if not paragraphs:

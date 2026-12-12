@@ -331,11 +331,12 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "6dcbf9b45c2eab160d5232803f53a50b906075ed1e32f71aad39af85a4bbbea5",
+      "sha256": "0bc5a508b34ba2e3ee3a6d5a9a084eca6618c8e13fc6cee5b67a2f599dabb640",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",
         "check-the-script-before-full-episode-synthesis",
+        "check-the-meaning-at-each-pause",
         "edit-narration-and-dialogue-for-the-ear",
         "reuse-the-accepted-voice-before-making-new-auditions",
         "continuous-narration-and-synthesis-units",

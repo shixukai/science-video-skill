@@ -23,6 +23,11 @@ import struct
 import subprocess
 import sys
 
+if __package__:
+    from .narration_wording import narration_wording_issue
+else:
+    from narration_wording import narration_wording_issue
+
 SCHEMA_VERSION = 1
 FLAGS = (
     "black_first_frame", "fade_in_from_black", "low_motion_first_half_second",
@@ -170,6 +175,12 @@ def check_hook_plan(opening, policy):
             need(units <= limit, f"hook payload ends after {units} spoken units; front-load it within "
                  f"{limit} so it lands by about {policy['payload_deadline_s']} s at series pace")
     voiceover = opening.get("voiceover")
+    for field, wording in (("hook.first_line", line), ("opening.voiceover", voiceover),
+                           ("viewing_promise.line", promise_line)):
+        issue = narration_wording_issue(wording)
+        if issue:
+            need(False, field + " " + issue)
+            break
     if concrete(voiceover):
         need(not NO_POWER_SENSOR_CLICHE_RE.search(voiceover),
              "banned cliché ('既没插电也没装传感器/电机/芯片') is forbidden in opening.voiceover")

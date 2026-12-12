@@ -35,6 +35,7 @@ SKILL_ROOT = Path(__file__).resolve().parent.parent
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from narration_wording import narration_wording_issue
 from synthesize_indextts2 import (  # noqa: E402
     DEFAULT_PROFILE,
     SynthesisError,
@@ -448,6 +449,9 @@ def synthesize_qwen3_clone(
         raise SynthesisError("Input narration script must be valid UTF-8 text.") from exc
     if not text:
         raise SynthesisError("Input narration script is empty.")
+    issue = narration_wording_issue(text)
+    if issue:
+        raise SynthesisError(issue)
 
     paragraphs = [p.strip() for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
     if not paragraphs:

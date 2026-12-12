@@ -10,6 +10,17 @@ The mandatory Mandarin voice across **all routes** ([series profile](../config/s
 
 Synthesize full narration only from the parent-integrated G1 script after checking [whole-film direction](viewer-retention-design.md#direct-the-whole-film-before-polishing-its-parts). Fix structural or promise disconnects before synthesizing a long track; paper reads never substitute for actual audio listening.
 
+### Check the meaning at each pause
+
+Before TTS, read the opening without its title or picture. Continue in order through the explanation and ending. Stop at each natural pause, edit point and subtitle break. From what has **already been said**, can a listener tell who does what, what changes and which object a pronoun refers to? Try the most plausible unintended reading. If it suggests a different event, especially injury or death, rewrite the phrase before the pause. A later word, shot or subtitle cannot undo a misleading first impression. Leave the cause open for discovery, while making the event unambiguous.
+
+- Keep the everyday verb and its necessary object. In a walking example, replace `人都停了，手机怎么又加了两步？` with `你已经停下脚步了，手机上怎么又多了两步？`. Check the return to that idea too. Replace `所以人停了，步数还会跳一下` with `你停下脚步后，屏幕才显示出刚才那两步。`
+- Distinguish an action, a measurement and its display. `手机又记了两步` asserts a new count. `手机上多显示了两步` describes only what was seen. Do not smuggle an unproven cause into a question.
+- Restore missing referents where they matter. `关了，它怎么还在转？` becomes `空调关了，室内机的风扇怎么还在转？` Keep ordinary ellipsis when the prior words already identify one action. `走到饮水机旁，我停下来接了杯水。` needs no extra explanation.
+- If the line runs long, trim emphatic words or retime the shot. Keep phrases such as `停下脚步` together in speech and captions. When audio exists, listen once at normal speed without the picture. Use the existing expression review to note the words actually heard, any alternative reading and the revision. Verify repeated lines after edits.
+
+`scripts/narration_wording.py` screens a narrow set of bare Mandarin stop clauses as `ambiguous_spoken_action` in hook planning, spoken text, captions and before synthesis. It cannot judge arbitrary ellipsis, referents, timing or naturalness. A clean scan does not replace the listening check.
+
 ### Edit narration and dialogue for the ear
 
 Write and edit every spoken script in a **warm, unhurried, peer-level conversational register** — like an observant, knowledgeable friend standing next to the viewer looking at the same everyday object, never an impatient interrogator, lecturing textbook, clipped command list, or shouting short-video host. Read aloud in each language's natural spoken idiom (never force Mandarin sentence order into English) and resolve Mandarin polyphones (`<字|PINYIN4>` when needed) before synthesis.
