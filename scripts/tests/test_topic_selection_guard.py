@@ -35,6 +35,47 @@ class TopicSelectionTests(unittest.TestCase):
     def rejected(self, phrase, refresh=True):
         errors = self.errors(refresh); self.assertTrue(any(phrase in e for e in errors), errors)
 
+    def test_work_identity_and_independent_inspection_evidence(self):
+        rows = self.card["editorial_screen"]["comparisons"]
+        rows[0]["source"] = "https://www.youtube.com/watch?v=123456ABCDE"
+        for alias in ("https://youtu.be/123456ABCDE?t=42",
+                      "https://m.youtube.com/shorts/123456ABCDE"):
+            rows[1]["source"] = alias
+            self.rejected("distinct original work")
+        rows[1]["source"] = "https://www.youtube.com/watch?v=123456ABCDF"
+        self.assertEqual(self.errors(), [])
+        rows[0]["source"] = "https://www.douyin.com/video/1234567890123456789"
+        rows[1]["source"] = "https://www.iesdouyin.com/share/video/1234567890123456789/"
+        self.rejected("distinct original work")
+        rows[1]["source"] = "https://www.douyin.com/discover?modal_id=1234567890123456789"
+        self.rejected("distinct original work")
+        rows[1]["source"] = "https://v.douyin.com/unresolved/"
+        self.rejected("distinct original work")
+        rows[1]["source"] = "https://www.douyin.com/video/1234567890123456788"
+        self.assertEqual(self.errors(), [])
+        for field in ("answer", "visible_proof", "remaining_gap"):
+            rows[1][field] = rows[0][field]
+        self.rejected("same evidence description")
+        rows[0]["visible_proof"] = "The gauge reads -10 C"
+        rows[1]["visible_proof"] = "The gauge reads 10 C"
+        self.assertEqual(self.errors(), [])
+
+    def test_clear_lookup_cannot_hide_matches_or_warnings(self):
+        check = self.card["duplicate_check"]
+        for field in ("matches", "warnings"):
+            check[field] = ["Synthetic overlap"]
+            self.rejected("clear contradicts")
+            check[field] = []
+        self.assertEqual(self.errors(), [])
+
+    def test_reviewed_overlap_cannot_override_an_exact_match(self):
+        check = self.card["duplicate_check"]
+        check.update(status="possible_overlap", distinct_angle_verified=True,
+                     note="Synthetic editorial distinction", warnings=[{"match_type":"possible_overlap"}])
+        self.assertEqual(self.errors(), [])
+        check["matches"] = [{"match_type":"exact"}]
+        self.rejected("duplicate matches")
+
     def test_editorial_hypothesis_needs_no_fabricated_feedback_or_popularity(self):
         self.assertEqual(self.card['audience_evidence'], [])
         self.assertEqual(self.errors(), [])

@@ -206,6 +206,10 @@ def context_sha256(data, gate):
  if data.get("workflow_version") not in (None,2):result["workflow_version"]=data.get("workflow_version")
  if gate=='G1':
   result['viewing_order']=[obj(shot).get('id') for shot in seq(data.get('shots'))]
+  from scene_context_guard import hybrid_choice
+  choice=hybrid_choice(data)
+  if choice is not None:
+   result['hybrid_background_plan']={k:v for k,v in choice.items() if k!='review'}
  # Freeze the media actually reviewed at each early audiovisual gate. Review
  # conclusions stay outside the digest so recording them cannot hash itself.
  if gate=='G2':
@@ -1053,8 +1057,13 @@ class Checks:
    if audio_path:self.whole_shot_coverage(self.duration(audio_path,require_video=False,label='source narration'))
   if n>=2:
    self.animation(steps,cards);self.failures(final=n>=4);self.asset_catalog(steps,representative=True)
+   from scene_context_guard import validate_composite_review
    validate_connection_review(self,'G3',dependencies(self.data,True)[1])
    animation=self.record('visual_frames.animation')
+   composite_ids=set(dependencies(self.data,True)[1])
+   composite_ids.update(obj(row).get('shot_id') for row in seq(animation.get('shot_intervals'))
+                        if isinstance(obj(row).get('shot_id'),str))
+   validate_composite_review(self,'G3',composite_ids,expanding=expanding)
    validate_subject_motion(self,animation.get('subject_motion'),obj(animation.get('viewing')),'G3',policy['subject_motion'],set(x for x in seq(animation.get('step_ids')) if text(x)))
    validate_text_review(self,'G3',obj(animation.get('viewing')),text_items)
    validate_voice_continuity(self,'G3',obj(animation.get('viewing')))
@@ -1085,6 +1094,7 @@ class Checks:
   if n>=4:
    validate_final_execution(self)
    validate_connection_review(self,'G5',[obj(s).get('id') for s in seq(self.data.get('shots'))])
+   validate_composite_review(self,'G5',[obj(s).get('id') for s in seq(self.data.get('shots'))])
    if cover_keys(self.data):validate_cover_review(self)
    validate_opening_review(self)
    validate_opening_hook(self,policy,'G5')

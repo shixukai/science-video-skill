@@ -182,6 +182,7 @@
       "shot_scope": "",
       "source": "",
       "depth_and_occlusion": "",
+      "composite_shots": {},
       "review": { "status": "pending", "frame": { "file": "", "sha256": "" }, "observation": "" }
     },
     "scene_context": {

@@ -1,7 +1,8 @@
 """Editorial selection evidence only. No prediction of audience interest or popularity."""
 import hashlib
 import json
-from urllib.parse import urlparse
+import re
+from urllib.parse import parse_qs, urlparse
 from datetime import date
 
 if __package__:
@@ -47,10 +48,14 @@ def series_check_issue(check):
         return "series lookup found an existing episode"
     if row.get("index_exists") is not True or type(count) is not int or count < 1:
         return "series index unchecked or empty"
+    if status == "possible_overlap" and "matches" in row and row["matches"] != []:
+        return "series lookup found duplicate matches, not just a possible overlap"
     if status == "possible_overlap" and row.get("distinct_angle_verified") is True and meaningful(row.get("note")):
         return None
     if status != "clear":
         return "series lookup unresolved or missing the reviewed distinction"
+    if any(field in row and row[field] != [] for field in ("matches", "warnings")):
+        return "series lookup clear contradicts recorded matches or warnings"
     return None
 
 
@@ -90,8 +95,34 @@ def editorial_screen_errors(screen, question=None, *, title_subject=None):
             return value
         try:
             parsed = urlparse(value)
-            if parsed.scheme in ("http", "https") and parsed.hostname and parsed.path.strip("/"):
-                return parsed.hostname.removeprefix("www.") + parsed.path.rstrip("/")
+            if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                return ""
+            host = parsed.hostname.removeprefix("www.")
+            path = parsed.path.strip("/")
+            parts = path.split("/")
+            if host in ("youtube.com", "m.youtube.com", "youtu.be", "youtube-nocookie.com"):
+                video = ""
+                if host == "youtu.be" and len(parts) == 1:
+                    video = parts[0]
+                elif path == "watch":
+                    video = parse_qs(parsed.query).get("v", [""])[0]
+                elif len(parts) == 2 and parts[0] in ("shorts", "embed", "live"):
+                    video = parts[1]
+                return "youtube:" + video if re.fullmatch(r"[A-Za-z0-9_-]{11}", video) else ""
+            if host in ("douyin.com", "iesdouyin.com"):
+                match = re.fullmatch(r"(?:share/)?video/([0-9]+)", path)
+                modal_ids = parse_qs(parsed.query).get("modal_id", [])
+                video_ids = set(modal_ids + ([match[1]] if match else []))
+                if len(video_ids) == 1 and re.fullmatch(r"[0-9]+", next(iter(video_ids))):
+                    return "douyin:" + next(iter(video_ids))
+                return ""
+            if host == "v.douyin.com":
+                return ""  # Resolve the short link before claiming a distinct work.
+            if host in ("bilibili.com", "m.bilibili.com"):
+                if match := re.fullmatch(r"video/(BV[A-Za-z0-9]+|av[0-9]+)", path):
+                    return "bilibili:" + match[1]
+            if path:
+                return host + "/" + path
         except ValueError:
             pass
         return ""
@@ -170,7 +201,7 @@ def editorial_screen_errors(screen, question=None, *, title_subject=None):
         errors.append("search both everyday and mechanism formulations")
     if len(distinct(screen.get("surfaces"))) < 2:
         errors.append("check independent search surfaces and report any Douyin access limits")
-    seen = set()
+    seen, evidence_descriptions = set(), set()
     for i, raw in enumerate(seq(screen.get("comparisons")), 1):
         item = obj(raw)
         key = source_key(item.get("source"))
@@ -181,6 +212,13 @@ def editorial_screen_errors(screen, question=None, *, title_subject=None):
         for field in ("inspected_at", "answer", "visible_proof", "remaining_gap"):
             if not filled(item.get(field)):
                 errors.append(f"comparison {i} needs {field}")
+        compared = [item.get(field) for field in ("answer", "visible_proof", "remaining_gap")]
+        if all(filled(value) for value in compared):
+            # Keep signs, decimal points, units and other meaningful punctuation.
+            signature = tuple(" ".join(value.casefold().split()).rstrip(".,!?;。，！？；") for value in compared)
+            if signature in evidence_descriptions:
+                errors.append(f"comparison {i} repeats the same evidence description; document each inspected work")
+            evidence_descriptions.add(signature)
         if item.get("same_payoff") is not False:
             errors.append(f"comparison {i} has a recycled or unverified payoff")
     if len(seen) < 2:

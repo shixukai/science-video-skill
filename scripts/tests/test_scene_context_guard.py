@@ -6,7 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from stage_checks import Checks
-from scene_context_guard import validate_scene_context
+from scene_context_guard import (COMPOSITE_OBSERVATIONS, composite_plan_sha256,
+                                 validate_composite_review, validate_scene_context)
 from cover_fixture import png, ref
 
 
@@ -83,13 +84,58 @@ class AssemblyTests(unittest.TestCase):
         self.assertIn("cinematic_2d_background",str(self.errors(False)))
 
     def test_visible_panorama_requires_source_and_occlusion(self):
-        self.choice.update(use=True,treatment="Visible spherical panorama")
+        self.data["shots"] = [{"id": "SH1"}, {"id": "SH2"}, {"id": "SH3"}]
+        self.choice.update(use=True,treatment="Visible spherical panorama", composite_shots={
+            "SH1": dict(mode="panorama", model_objects=["M1", "M2"], plate_layers=["P1"], shared_landmarks="ground plane and wall", editorial_function="Doorway makes the object's direction of travel readable"),
+            "SH2": dict(mode="flat", model_objects=["M2"], plate_layers=["P2"], shared_landmarks="bench ledge", editorial_function="Bench edge shows the fixed mounting point"),
+            "SH3": dict(mode="native", model_objects=["M2"], plate_layers=[]),
+        })
         self.assertIn("requires source",str(self.errors(False)))
         self.choice["source"]="Synthetic panoramic environment"
         self.assertIn("depth_and_occlusion",str(self.errors(False)))
         self.choice["depth_and_occlusion"]="Foreground stays in front of the panorama"
         self.choice["review"]["observation"]="Synthetic visible room with clear mount"
         self.assertEqual(self.errors(),[])
+
+    def test_hybrid_shots_require_scope_and_current_motion_receipts(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        plan = self.choice["composite_shots"]
+        stage = "G3"
+        revised = plan.pop("SH2")
+        self.assertIn("every actual shot ID", str(self.errors(False)))
+        plan["SH2"] = revised
+        self.assertEqual(self.errors(False), [])
+        prior = plan["SH2"].pop("editorial_function")
+        self.assertIn("concrete visible contribution", str(self.errors(False)))
+        plan["SH2"]["editorial_function"] = prior
+        record = dict(status="pass", actually_inspected=True, reviewer="Synthetic reviewer",
+                      media_sha256="a"*64, plan_sha256=composite_plan_sha256({"SH1":plan["SH1"]}),
+                      shots=[dict(shot_id="SH1",status="pass",issues=[],
+                                  model_objects=["M1", "M2"],plate_layers=["P1"],
+                                  observations={k:"Synthetic observation " + k for k in COMPOSITE_OBSERVATIONS})])
+        parent = dict(viewing=dict(sha256="a"*64, reviewer="Synthetic reviewer"), composite_review=record)
+        self.data["qa"] = {"visual_frames": dict(parent, animation=parent)}
+        def check(stage, shot_ids):
+            c = Checks(self.data,self.root)
+            validate_composite_review(c,stage,shot_ids)
+            return c.errors
+        self.assertEqual(check(stage, ["SH1", "SH3"]), [])
+        c = Checks(self.data,self.root)
+        validate_composite_review(c,stage,["SH3"],expanding=True)
+        self.assertIn("expansion requires a reviewed hybrid shot", str(c.errors))
+        self.choice["use"] = False
+        self.assertIn("disabled background conflicts", str(self.errors(False)))
+        self.choice["use"] = True
+        self.data["design"].pop("production_route")
+        self.data["shots"][0]["modality"] = "controlled_3d"
+        self.assertEqual(check(stage, ["SH1"]), [])
+        self.assertIn("every scoped hybrid shot", str(check("G5", ["SH1", "SH2", "SH3"])))
+        record["shots"][0]["model_objects"] = ["M1"]
+        self.assertIn("incomplete reviewed model_objects", str(check(stage, ["SH1"])))
+        parent["viewing"]["sha256"] = "b"*64
+        self.assertIn("stale actual clip binding", str(check(stage, ["SH1"])))
+        parent["composite_review"] = {}
+        self.assertIn("actual continuous inspection", str(check(stage, ["SH1"])))
 
     def test_negative_decision_needs_a_reason_and_an_alternative(self):
         self.choice.pop("reason")

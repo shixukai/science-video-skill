@@ -193,14 +193,41 @@ def check_hook_plan(opening, policy):
     if valid:
         selected = [c for c in candidates if obj(c).get("selected") is True]
         need(len(selected) == 1, "exactly one selected hook candidate required")
-        patterns = {obj(c).get("pattern") for c in candidates}
+        patterns = {obj(c).get("pattern") for c in candidates if obj(c).get("pattern") in PATTERNS}
         need(len(patterns) >= 2, "hook candidates must explore at least two different patterns")
+        def scene_key(value):
+            if not concrete(value):
+                return ""
+            key = " ".join(value.casefold().split()).rstrip(".,!?;。，！？；")
+            return re.sub(r"(?<=[㐀-鿿])[ ,，]+(?=[㐀-鿿])", "", key)
+        by_frame = {}
+        distinct_events = set()
+        for raw in candidates:
+            candidate = obj(raw)
+            frame = scene_key(candidate.get("first_frame"))
+            event = scene_key(candidate.get("visual_event"))
+            if frame:
+                by_frame.setdefault(frame, []).append(event)
+                distinct_events.add(event or frame)
+        need(len(distinct_events) >= minimum, "hook candidates need distinct visual events, not relabeled copies")
+        for events in by_frame.values():
+            if len(events) > 1:
+                need(all(events) and len(set(events)) == len(events),
+                     "same first_frame candidates need explicit distinct visual events for each")
+        if len(selected) == 1:
+            chosen = selected[0]
+            need(chosen.get("pattern") == hook.get("pattern"),
+                 "selected candidate pattern must match the opening plan")
+            need(concrete(line) and concrete(chosen.get("first_line"))
+                 and chosen["first_line"].strip() == line.strip(),
+                 "selected candidate first_line must match the opening plan")
         for index, value in enumerate(candidates):
             c = obj(value)
             for key in ("first_frame", "first_line", "tension"):
                 need(concrete(c.get(key)), f"candidate {index + 1} {key} required")
             need(c.get("pattern") in PATTERNS, f"candidate {index + 1} pattern invalid")
-            if not c.get("selected"):
+            need(type(c.get("selected")) is bool, f"candidate {index + 1} selected must be boolean")
+            if c.get("selected") is not True:
                 need(concrete(c.get("lost_because")), f"candidate {index + 1} lost_because required")
     return errors
 

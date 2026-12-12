@@ -44,6 +44,33 @@ def good_opening():
 
 
 class HookPlanTests(unittest.TestCase):
+    def test_hook_candidates_need_different_events_and_the_real_winner(self):
+        opening = good_opening()
+        rows = opening["hook"]["candidates"]
+        for row in rows:
+            row["first_frame"] = rows[0]["first_frame"]
+        self.assertTrue(any("distinct visual events" in e for e in check_hook_plan(opening, POLICY)))
+        rows[1]["visual_event"] = "Synthetic distinct action"
+        rows[2]["first_frame"] = "A different first frame"
+        self.assertTrue(any("same first_frame" in e for e in check_hook_plan(opening, POLICY)))
+        for i, row in enumerate(rows):
+            row["visual_event"] = f"Synthetic distinct action {i}"
+        self.assertEqual(check_hook_plan(opening, POLICY), [])
+        rows[0]["first_line"] = "Another draft line"
+        self.assertTrue(any("selected candidate first_line" in e for e in check_hook_plan(opening, POLICY)))
+        rows[1]["pattern"] = []
+        rows[1]["selected"] = "false"
+        issues = check_hook_plan(opening, POLICY)
+        self.assertTrue(any("pattern invalid" in e for e in issues))
+        self.assertTrue(any("selected must be boolean" in e for e in issues))
+
+    def test_cjk_spacing_does_not_create_a_new_visual_event(self):
+        opening = good_opening()
+        rows = opening["hook"]["candidates"]
+        for row, frame in zip(rows, ("冰块，落入水杯", "冰块 落入水杯", "冰块落入水杯")):
+            row["first_frame"] = frame
+        self.assertTrue(any("distinct visual events" in e for e in check_hook_plan(opening, POLICY)))
+
     def test_complete_front_loaded_plan_passes(self):
         self.assertEqual(check_hook_plan(good_opening(), POLICY), [])
 
@@ -105,6 +132,7 @@ class HookPlanTests(unittest.TestCase):
         opening["hook"]["first_line"] = "岩石坡上稳稳停着几颗两厘米见方的粪粒。"
         opening["hook"]["payload_clause"] = "稳稳停着几颗两厘米见方的粪粒"
         opening["voiceover"] = opening["hook"]["first_line"] + "它的肠道出口明明是柔软的圆环。"
+        opening["hook"]["candidates"][0]["first_line"] = opening["hook"]["first_line"]
         self.assertEqual(check_hook_plan(opening, POLICY), [])
 
         bad = good_opening()
@@ -139,6 +167,7 @@ class HookPlanTests(unittest.TestCase):
         pain["voiceover"] = pain["hook"]["first_line"]
         pain["hook"]["candidates"][0]["pattern"] = "everyday_pain_point"
         pain["hook"]["candidates"][1]["pattern"] = "overlooked_detail"
+        pain["hook"]["candidates"][0]["first_line"] = pain["hook"]["first_line"]
         self.assertEqual(check_hook_plan(pain, POLICY), [])
 
         detail = good_opening()
@@ -147,6 +176,7 @@ class HookPlanTests(unittest.TestCase):
         detail["hook"]["payload_clause"] = "决定了油满就自动停"
         detail["voiceover"] = detail["hook"]["first_line"]
         detail["hook"]["candidates"][0]["pattern"] = "overlooked_detail"
+        detail["hook"]["candidates"][0]["first_line"] = detail["hook"]["first_line"]
         self.assertEqual(check_hook_plan(detail, POLICY), [])
 
         bad_def = good_opening()

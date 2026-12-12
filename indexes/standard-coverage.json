@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "cbd0e1c2f54bc37856297944b7c18d58bf0c255c5042b59de4c4a8280829abe5",
+      "sha256": "8c6eee62ef99d3aad46bbbafb40ff845bce07aa52fa8e8bec2796fa799fdd279",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -197,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "29497f2948ae48a6ab987e2dfb0012a5a1da19aecac16003ff6c04ff7d1a9dc0",
+      "sha256": "85860a8dbb8579cb300f38de2060c0e71315620a21ae582e4ce9c5904e9afc4a",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",

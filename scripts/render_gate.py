@@ -13,7 +13,7 @@ import sys
 
 from video_storage import LOCAL_CONFIG
 from episode_reference_guard import permission_refs, validate_project_references
-from scene_context_guard import frame_refs, validate_scene_context
+from scene_context_guard import frame_refs, hybrid_choice, validate_scene_context
 
 LIMITS = "Records and execution checks do not prove actual viewing, taste, hearing, science or authorization. A rendered candidate remains unreviewed."
 SKILL_ROOT = Path(__file__).resolve().parents[1]
@@ -323,6 +323,10 @@ def preflight(data, root, phase, shot_ids):
             c.need(c.record(key).get("status") not in ("fail", "failed", "blocked", "needs_changes"), "execution known " + key + " failure blocks expansion")
         r = validate_receipt(c, obj(data.get("execution")).get("sample_receipt"), "sample")
         review = c.record("visual_frames.animation")
+        if hybrid_choice(data) is not None:
+            reviewed_shot_ids = [obj(row).get("shot_id") for row in seq(review.get("shot_intervals"))]
+            c.need(reviewed_shot_ids == r.get("shot_ids"),
+                   "execution hybrid sample timeline must match the guarded render receipt shot order")
         viewed, rendered = stamp(obj(review.get("viewing")).get("reviewed_at")), stamp(r.get("completed_at"))
         c.need(bool(viewed and rendered and rendered <= viewed), "execution sample must actually be viewed after its render completed")
         c.need(obj(r.get("output")) == {k: obj(review.get("viewing")).get(k) for k in ("file", "sha256")}, "execution reviewed sample must be the guarded render output")

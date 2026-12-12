@@ -94,7 +94,7 @@ List the film's 3–5 strongest visual moments (climax reveal, cutaway, breakage
 
 ### Run the hook lab at G1
 
-1. Record >= `min_candidates` genuinely distinct candidates across >= 2 patterns in `topic_alignment.opening.hook.candidates` (comparing different visual events, not reworded lines on one image) with concrete `lost_because`.
+1. Record >= `min_candidates` genuinely distinct candidates across >= 2 patterns in `topic_alignment.opening.hook.candidates` (comparing different visual events, not reworded lines on one image) with concrete `lost_because`. If two candidates share a first frame, name the distinct visible event that unfolds next in `visual_event`. The selected candidate must carry the actual opening pattern and spoken line.
 2. Fill the winning hook's `pattern`, `host_relation` (+ `host_system`/`whole_to_part_bridge`), `first_frame`, `frame0_motion`, `first_sound`, `first_line`, `payload_clause`, `tension`, `muted_read`, `phone_read`, `source_shot_id`, `return_in_body`, `format` (`id`, `familiar_shell`, `unpredictable_variable`), and `trust_cue`.
 3. Time `first_line` aloud at warm conversational pace (`<= 20` spoken units / `~3.5 s`, no harsh/blunt phrasing or telegraphese); revise text rather than warping TTS rate.
 
