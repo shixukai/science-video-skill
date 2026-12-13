@@ -38,10 +38,11 @@ Safety:
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -299,6 +300,45 @@ def _cover_exceptions(covers: list[Path], hashes: dict[str, Any],
     return overrides
 
 
+def _strict_json(raw: bytes) -> Any:
+    """Reject ambiguous objects and non-finite numbers at any depth in manifests and QA evidence."""
+    def unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate JSON key")
+        return obj
+
+    def reject_constant(token: str) -> None:
+        raise ValueError(f"invalid JSON literal {token}")
+
+    def finite_float(token: str) -> float:
+        value = float(token)
+        if not math.isfinite(value):
+            raise ValueError("non-finite JSON number")
+        return value
+
+    return json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_keys,
+                      parse_constant=reject_constant, parse_float=finite_float)
+
+
+class _InvalidQAJSON(ValueError):
+    """An unreadable evidence record is not a well-formed, negative gate result."""
+
+
+def _qa_documents(qa_files: list[Path]) -> list[tuple[Path, dict[str, Any]]]:
+    # Parse the whole set before trusting even the kind or stage of a receipt.
+    documents = []
+    for qf in sorted(qa_files, key=lambda p: p.name):
+        if qf.suffix.lower() == ".json":
+            try:
+                data = _strict_json(qf.read_bytes())
+            except (OSError, ValueError, RecursionError) as exc:
+                raise _InvalidQAJSON(f"Unreadable QA JSON: {qf.name}: {exc}") from exc
+            if isinstance(data, dict):
+                documents.append((qf, data))
+    return documents
+
+
 def _validate_release_candidate_qa(
     qa_files: list[Path], *, episodes: list[Path] | None = None,
     masters: list[Path] | None = None, force: bool = False, covers: list[Path] | None = None,
@@ -309,15 +349,7 @@ def _validate_release_candidate_qa(
 
     receipts: list[tuple[datetime, str, dict[str, Any]]] = []
     cover_receipts: dict[str, list[tuple[str, dict[str, Any]]]] = {}
-    for qf in sorted(qa_files, key=lambda p: p.name):
-        if qf.suffix.lower() != ".json":
-            continue
-        try:
-            data = json.loads(qf.read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"Unreadable QA JSON: {qf.name}") from exc
-        if not isinstance(data, dict):
-            continue
+    for qf, data in _qa_documents(qa_files):
         if data.get("kind") == "local_check_receipt" and data.get("stage") in ("G5", "delivery", "publish_ready"):
             try:
                 stamp = datetime.fromisoformat(str(data.get("completed_at")))
@@ -413,6 +445,8 @@ def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path]
             overrides = _validate_release_candidate_qa(
                 qa_files, episodes=episodes, masters=masters, covers=covers, force=release and force,
                 voice_indexes=indexes)
+        except _InvalidQAJSON:
+            raise
         except (ValueError, OSError) as exc:
             # A pending bundle may still need e.g. a palette exception at promotion.
             qa_issue = exc
@@ -438,7 +472,7 @@ def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path]
         overrides.extend(voice_exceptions)
         status = "local_checks_pass"
     except (ValueError, OSError) as exc:
-        if release:
+        if release or isinstance(exc, _InvalidQAJSON):
             raise
         status = "unverified" if isinstance(exc, _NotReviewed) else "blocked"
         overrides = []
@@ -1141,20 +1175,11 @@ def _read_bundle_manifest(directory: Path, kind: str, slug: str) -> tuple[dict[s
     """A required manifest must identify this episode unambiguously, even in quarantine."""
     path = directory / MANIFEST_FILENAMES[kind][0]
 
-    def unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        obj = dict(pairs)
-        if len(obj) != len(pairs):
-            raise ValueError("duplicate JSON key")
-        return obj
-
-    def reject_constant(token: str) -> None:
-        raise ValueError(f"invalid JSON literal {token}")
-
     if not path.is_file() or path.is_symlink():
         raise ValueError(f"Missing or invalid {path.name}; restage legacy packages")
     try:
         raw = path.read_bytes()
-        data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_keys, parse_constant=reject_constant)
+        data = _strict_json(raw)
     except (ValueError, RecursionError) as exc:
         raise ValueError(f"Invalid {path.name}: {exc}") from exc
     if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
@@ -1257,6 +1282,9 @@ def _inspect_bundle(directory: Path, tier: str, *,
             passed = isinstance(summary, dict) and summary.get("gate_status") == "local_checks_pass"
             if tier in ("release-candidate", "archive") or passed:
                 _validate_staged_release(directory, manifest, force=False, expected_slug=manifest["slug"])
+            else:
+                # Quarantine may defer approval, never the structural integrity of evidence.
+                _qa_documents([directory / row["rel_path"] for row in manifest.get("qa_files", [])])
             check.verify_pair(directory, tier)
             if tier == "archive":
                 _check_archive_receipt(directory, manifest, checked)
@@ -1371,23 +1399,56 @@ def _copy_bundle(src_dir: Path, tmp_dir: Path, dst_dir: Path, snapshot: _SourceS
     return transferred
 
 
-def _move_reversibly(source: Path, target: Path, rollback: ExitStack, identity: tuple[int, int]) -> None:
+def _rename_no_replace(source: Path, target: Path) -> None:
+    """Atomically refuse even an empty target directory; never fall back to POSIX rename."""
+    if os.name == "nt":
+        os.rename(source, target)  # Windows refuses existing targets.
+        return
+    try:
+        import ctypes
+    except ImportError as exc:
+        raise OSError("Atomic no-replace rename unavailable") from exc
+    libc = ctypes.CDLL(None, use_errno=True)
+    src, dst = os.fsencode(source), os.fsencode(target)
+    if sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        # AT_FDCWD, RENAME_NOREPLACE
+        status = libc.renameat2(-100, src, -100, dst, 1)
+    elif sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        status = libc.renamex_np(src, dst, 0x4)  # RENAME_EXCL
+    else:
+        raise OSError("Atomic no-replace rename unavailable on this system")
+    if status:
+        code = ctypes.get_errno()
+        raise OSError(code, f"Atomic no-replace rename failed: {os.strerror(code)}", str(target))
+
+
+def _move_reversibly(source: Path, target: Path, rollback: ExitStack, identity: tuple[int, int],
+                     *, exclusive: bool = False, parking: bool = False) -> None:
     """Register compensation first: rename can take effect even if the caller observes an error."""
     if _entry_id(source) != identity:
         raise OSError(f"Directory identity changed before rename: {source}")
     if os.path.lexists(target):
         raise FileExistsError(f"Destination appeared during transfer: {target}")
+    rename = _rename_no_replace if exclusive else Path.rename
+    restore_id = identity
 
     def restore():
-        if not os.path.lexists(target):
+        if not os.path.lexists(target) or _same_directory(source, restore_id):
             return
-        if os.path.lexists(source) or _entry_id(target) != identity:
+        if os.path.lexists(source) or _entry_id(target) != restore_id:
             raise OSError(f"Cannot safely restore {source}; check recovery paths")
-        target.rename(source)
+        rename(target, source)
+        if _entry_id(source) != restore_id:
+            raise OSError(f"Directory identity changed during recovery: {source}")
 
     rollback.callback(restore)
-    source.rename(target)
-    if _entry_id(target) != identity:
+    rename(source, target)
+    moved = _entry_id(target)
+    if moved != identity:
+        # Another owner took the official name just before it was parked. Return that
+        # observed directory only if the name is still free. Never do this on publication.
+        if parking:
+            restore_id = moved
         raise OSError(f"Directory identity changed on rename: {target}")
 
 
@@ -1403,6 +1464,28 @@ def _index_snapshot(path: Path) -> _IndexSnapshot | None:
     if _entry_id(path, directory=False) != identity:
         raise OSError(f"Topic index changed during read: {path}")
     return identity, data
+
+
+def _prepare_index(index: Path, work: Path, index_fields: dict[str, str]) -> tuple[
+        Path, _IndexSnapshot | None, _IndexSnapshot, dict[str, Any]]:
+    """Build and verify a private index while holding the real index-writer lock."""
+    candidate = work / index.name
+    previous = _index_snapshot(index)
+    if previous is not None:
+        candidate.write_bytes(previous[1])
+        # Keep a manual recovery copy for conflicts, not an input to compensation.
+        with (work / "previous").open("xb") as backup:
+            backup.write(previous[1])
+    sync = topic_index.upsert_topic_index(work, **index_fields)
+    if sync.get("status") != "ok" or not any(
+            row["slug"] == index_fields["slug"] and row["status"] == index_fields["status"]
+            for row in topic_index.read_topic_index(candidate)):
+        raise OSError("Staged topic index read-back failed")
+    expected = _index_snapshot(candidate)
+    if expected is None:
+        raise OSError("Staged topic index disappeared")
+    sync["index_path"] = str(index)
+    return candidate, previous, expected, sync
 
 
 def _restore_index(index: Path, expected: _IndexSnapshot, data: bytes) -> None:
@@ -1458,6 +1541,59 @@ def _install_index(index: Path, candidate: Path, previous: _IndexSnapshot | None
         raise OSError("Topic index read-back failed")
 
 
+def _stage_target(path: Path) -> tuple[int, int, int] | None:
+    """Pin absence or directory identity before copying, including a guard against inode reuse."""
+    try:
+        info = _entry_stat(path, directory=True)
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_ctime_ns
+
+
+def _commit_stage(tmp_dir: Path, tmp_id: tuple[int, int], dst_dir: Path, existing: tuple[int, int, int] | None,
+                  manifest: dict[str, Any], index: Path | None, index_fields: dict[str, str],
+                  recovery: dict[str, str]) -> dict[str, Any]:
+    """Compensate observed failures, not power loss or independent writes across volumes."""
+    previous_dst = dst_dir.with_name(f".{dst_dir.name}.{uuid4().hex}.previous")
+    work = work_id = None
+    attempted = False
+    sync = {"status": "skipped_local_only"}
+    try:
+        lock = (topic_index.exclusive_file_lock(index.parent / topic_index.LOCK_FILENAME)
+                if index is not None else nullcontext())
+        with lock, ExitStack() as rollback:
+            if index is not None:
+                work = Path(tempfile.mkdtemp(prefix=".topic-index.", dir=index.parent))
+                work_id = _entry_id(work)
+                candidate, previous, expected, sync = _prepare_index(index, work, index_fields)
+            if _stage_target(dst_dir) != existing:
+                raise ValueError(f"Destination changed during staging: {dst_dir}")
+            if existing is not None:
+                _move_reversibly(dst_dir, previous_dst, rollback, existing[:2], exclusive=True, parking=True)
+            if index is not None:
+                if _entry_id(work) != work_id:
+                    raise OSError(f"Topic index workspace changed during staging: {work}")
+                _install_index(index, candidate, previous, expected, rollback, recovery, work_id)
+            attempted = True
+            _move_reversibly(tmp_dir, dst_dir, rollback, tmp_id, exclusive=True)
+            _check_temporary_bundle(dst_dir, manifest)
+            if index is not None and _index_snapshot(index) != expected:
+                raise ValueError("Topic index changed while publishing the stage")
+            if _entry_id(dst_dir) != tmp_id:
+                raise ValueError(f"Destination changed while publishing: {dst_dir}")
+            rollback.pop_all()
+        return sync
+    finally:
+        # Never discard a displaced package, even if its owner changed during the rename.
+        if existing is not None and os.path.lexists(previous_dst):
+            owner = "previous_destination" if _same_directory(previous_dst, existing[:2]) else "conflicting_backup"
+            recovery[owner] = str(previous_dst)
+        if attempted and _same_directory(tmp_dir, tmp_id):
+            recovery["uncommitted_destination"] = str(tmp_dir)
+        if work is not None and "index_workspace" not in recovery and _same_directory(work, work_id):
+            shutil.rmtree(work, ignore_errors=True)
+
+
 def _write_archive_pair(directory: Path, destination: Path, receipt: dict[str, Any]) -> dict[str, str]:
     aj, am = MANIFEST_FILENAMES["archive_manifest"]
     expected_json = (json.dumps(receipt, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
@@ -1503,22 +1639,7 @@ def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, snapshot: _Sou
             # Stage the upsert on a private copy. Even write-then-raise cannot change the real index.
             work = Path(tempfile.mkdtemp(prefix=".topic-index.", dir=index.parent))
             work_id = _entry_id(work)
-            candidate = work / index.name
-            previous = _index_snapshot(index)
-            if previous is not None:
-                candidate.write_bytes(previous[1])
-                # Keep a manual recovery copy for conflicts, not an input to compensation.
-                with (work / "previous").open("xb") as backup:
-                    backup.write(previous[1])
-            sync = topic_index.upsert_topic_index(work, **index_fields)
-            if sync.get("status") != "ok" or not any(
-                    row["slug"] == index_fields["slug"] and row["status"] == index_fields["status"]
-                    for row in topic_index.read_topic_index(candidate)):
-                raise OSError("Staged topic index read-back failed")
-            expected = _index_snapshot(candidate)
-            if expected is None:
-                raise OSError("Staged topic index disappeared")
-            sync["index_path"] = str(index)
+            candidate, previous, expected, sync = _prepare_index(index, work, index_fields)
             result["topic_index_sync"] = sync
             if archive is not None:
                 archive.update(transferred_files=rows, topic_index_sync={
@@ -1771,6 +1892,7 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
 
 
 def cmd_stage(args: argparse.Namespace) -> int:
+    recovery: dict[str, str] = {}
     try:
         slug = validate_slug(args.slug)
         target_tier = args.target
@@ -1808,7 +1930,8 @@ def cmd_stage(args: argparse.Namespace) -> int:
             ))
             return 2
 
-        if dest_dir.exists() and not args.replace and not args.dry_run:
+        existing = _stage_target(dest_dir) if not args.dry_run else None
+        if existing is not None and not args.replace:
             raise FileExistsError(f"Destination already exists (pass --replace to overwrite): {dest_dir}")
 
         episodes = [Path(path).resolve() for path in args.episode_json]
@@ -1876,19 +1999,17 @@ def cmd_stage(args: argparse.Namespace) -> int:
             }, ensure_ascii=False, indent=2))
             return 0
 
-        # Assemble in temp sibling then atomic rename
+        # A private sibling keeps the final rename on the destination filesystem.
         dest_dir.parent.mkdir(parents=True, exist_ok=True)
-        tmp_dir = dest_dir.parent / f".{dest_dir.name}.{os.getpid()}.stage"
-        backup_dir = dest_dir.parent / f".{dest_dir.name}.{os.getpid()}.prev"
-        if tmp_dir.exists():
-            shutil.rmtree(tmp_dir)
-        tmp_dir.mkdir(parents=True, exist_ok=True)
-        (tmp_dir / "publish_kit").mkdir(parents=True, exist_ok=True)
-        (tmp_dir / "qa").mkdir(parents=True, exist_ok=True)
-        for sub in ("script", "captions", "records", "audio"):
-            (tmp_dir / "materials" / sub).mkdir(parents=True, exist_ok=True)
-
+        tmp_dir = dest_dir.with_name(f".{dest_dir.name}.{uuid4().hex}.stage")
+        tmp_dir.mkdir()
+        tmp_id = _entry_id(tmp_dir)
         try:
+            (tmp_dir / "publish_kit").mkdir()
+            (tmp_dir / "qa").mkdir()
+            for sub in ("script", "captions", "records", "audio"):
+                (tmp_dir / "materials" / sub).mkdir(parents=True)
+
             primary = _read_optional_json(ep_json)
             hashes = _reviewed_cover_hashes(primary)
 
@@ -2024,34 +2145,18 @@ def cmd_stage(args: argparse.Namespace) -> int:
             dm_info = write_md_atomic(tmp_dir / dm_name, render_delivery_manifest_md(delivery_manifest))
 
             _check_temporary_bundle(tmp_dir, delivery_manifest)
-            if dest_dir.exists():
-                dest_dir.rename(backup_dir)
-            try:
-                tmp_dir.rename(dest_dir)
-            except BaseException:
-                if backup_dir.exists() and not dest_dir.exists():
-                    backup_dir.rename(dest_dir)
-                raise
-            if backup_dir.exists():
-                shutil.rmtree(backup_dir, ignore_errors=True)
+            index_sync = _commit_stage(
+                tmp_dir, tmp_id, dest_dir, existing, delivery_manifest,
+                storage["topic_index"] if storage is not None else None,
+                dict(topic=topic_name, title=title, mechanisms=mechanisms, collection=collection,
+                     slug=slug, status=TIER_LABELS_ZH[target_tier], date=args.date or today_local(),
+                     notes=args.notes or f"NAS {target_tier}"),
+                recovery,
+            )
         except BaseException:
-            if tmp_dir.exists():
+            if "uncommitted_destination" not in recovery and _same_directory(tmp_dir, tmp_id):
                 shutil.rmtree(tmp_dir, ignore_errors=True)
             raise
-
-        index_sync: dict[str, Any] = {"status": "skipped_local_only"}
-        if storage is not None:
-            index_sync = topic_index.upsert_topic_index(
-                storage["root"],
-                topic=topic_name,
-                title=title,
-                mechanisms=mechanisms,
-                collection=collection,
-                slug=slug,
-                status=TIER_LABELS_ZH[target_tier],
-                date=args.date or today_local(),
-                notes=args.notes or f"NAS {target_tier}",
-            )
 
         print(json.dumps({
             "status": "staged_local" if args.local_only else "staged",
@@ -2067,10 +2172,12 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 "publish_md": str(dest_dir / "publish_kit" / pm_name),
             },
             "topic_index_sync": index_sync,
+            **({"recovery": recovery} if recovery else {}),
         }, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError) as exc:
-        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        print(json.dumps({"status": "error", "message": str(exc),
+                          **({"recovery": recovery} if recovery else {})}, ensure_ascii=False))
         return 2
 
 
@@ -2357,7 +2464,7 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--notes", default=None)
     p_st.add_argument("--local-only", action="store_true", help="Write standardized bundle & manifests locally without touching archive_root")
     p_st.add_argument("--local-out-dir", default=None, help="Parent folder when --local-only is set")
-    p_st.add_argument("--replace", action="store_true", help="Replace existing destination folder cleanly")
+    p_st.add_argument("--replace", action="store_true", help="Replace the original destination and retain its recovery path")
     p_st.add_argument("--force", action="store_true", help="Override voice/palette only with explicit creator authorization")
     p_st.add_argument("--dry-run", action="store_true")
     p_st.add_argument("--yes", action="store_true", help="Explicit confirmation after creator native Q&A approval")

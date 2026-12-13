@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "f3b556d4319cdc01ab951fe9f18f1fe02fc39f82c6bca78ae2d7dcbd1f17d205",
+      "sha256": "42294e8a69fba1357cdaa30fc8c6ef324d4800a48f6945904b23f0d604ec1892",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
