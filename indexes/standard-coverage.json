@@ -109,7 +109,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "dcbe4c4479522f2826794300415472afd8617af144657dba29079c65ec681734",
+      "sha256": "70f13427e5bf73a2b1a7e1a8adab07e94d5eebb062fe72162b26ce581bb74d5b",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -354,7 +354,7 @@
     {
       "owner_id": "shotbook",
       "file": "references/shotbook.md",
-      "sha256": "7dd0945e421f268ce7dc113da8e36a017601ec0e4bdb8635e844cdaf8f58e523",
+      "sha256": "a961dca2235a2319716d0e97f678d6546cbe72950d4625684050e02d20d0371d",
       "anchors": [
         "from-finished-audio-to-verifiable-per-shot-records",
         "audio-first-without-sacrificing-the-picture",
@@ -367,13 +367,14 @@
         "motion-cards-shot-recipes-and-event-review",
         "add-information-by-action-class",
         "g1-paper-plan-without-audio",
+        "edit-for-causal-continuity",
         "bind-explanation-design-to-actual-shots"
       ]
     },
     {
       "owner_id": "quality",
       "file": "references/quality-acceptance.md",
-      "sha256": "dc21c75a6106089c44de0cc91f24f841e98191ffc2c2c4a0c53ba92b180c6f88",
+      "sha256": "d7396124d7e7e2c818ced5db4e8fc0bf7e7fd4889b6c4961ee5dca1f5ecc651c",
       "anchors": [
         "quality-acceptance-references-behavior-evidence-and-return-conditions",
         "establish-traceable-references-first",
