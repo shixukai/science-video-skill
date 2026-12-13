@@ -38,6 +38,7 @@ Safety:
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -45,10 +46,13 @@ import os
 from pathlib import Path, PureWindowsPath
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from typing import Any, Iterator
+from uuid import uuid4
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -964,7 +968,7 @@ def _manifest_entries(manifest: dict[str, Any]) -> Iterator[tuple[str, Any]]:
 
 
 def _verify_manifest_files(ep_dir: Path, manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Verify every file recorded in delivery-manifest.json against disk SHA-256."""
+    """Verify every file recorded in delivery-manifest.json against disk size and SHA-256."""
     checked: list[dict[str, Any]] = []
     errors: list[str] = []
 
@@ -986,15 +990,18 @@ def _verify_manifest_files(ep_dir: Path, manifest: dict[str, Any]) -> tuple[list
             checked.append({"rel_path": rel, "status": "missing", "expected_sha256": expected})
             continue
         actual = sha256_file(fp)
-        ok = actual == expected
-        if not ok:
+        size = fp.stat().st_size
+        size_ok = type(item.get("bytes")) is int and item["bytes"] == size
+        if not size_ok:
+            errors.append(f"delivery-manifest.json: byte count mismatch on {rel}")
+        if actual != expected:
             errors.append(f"sha256 mismatch on {rel}: expected {expected}, got {actual}")
         checked.append({
             "rel_path": rel,
-            "bytes": fp.stat().st_size,
+            "bytes": size,
             "expected_sha256": expected,
             "actual_sha256": actual,
-            "status": "ok" if ok else "mismatch",
+            "status": "ok" if size_ok and actual == expected else "mismatch",
         })
 
     return checked, errors
@@ -1127,20 +1134,106 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     return publish
 
 
-def _inspect_bundle(directory: Path, manifest: dict[str, Any], tier: str, *,
-                    temporary: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
+def _read_bundle_manifest(directory: Path, kind: str, slug: str) -> dict[str, Any]:
+    """A required manifest must identify this episode unambiguously, even in quarantine."""
+    path = directory / MANIFEST_FILENAMES[kind][0]
+
+    def unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate JSON key")
+        return obj
+
+    def reject_constant(token: str) -> None:
+        raise ValueError(f"invalid JSON literal {token}")
+
+    if not path.is_file() or path.is_symlink():
+        raise ValueError(f"Missing or invalid {path.name}; restage legacy packages")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys,
+                          parse_constant=reject_constant)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"Invalid {path.name}: {exc}") from exc
+    if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
+            or data["schema_version"] != SCHEMA_VERSION or data.get("manifest_type") != kind
+            or data.get("slug") != slug):
+        raise ValueError(f"{path.name}: wrong schema_version, manifest_type or slug")
+    return data
+
+
+def _check_archive_receipt(directory: Path, manifest: dict[str, Any], checked: list[dict[str, Any]]) -> None:
+    """Bind each transfer row to the final bytes, not just the printed digest prefix."""
+    aj, am = MANIFEST_FILENAMES["archive_manifest"]
+    receipt = _read_bundle_manifest(directory, "archive_manifest", manifest["slug"])
+    rows = receipt.get("transferred_files")
+    platforms = receipt.get("published_platforms")
+    work_ids = receipt.get("work_ids", {})
+    sync = receipt.get("topic_index_sync")
+    if (receipt.get("source_tier") not in ("release-candidate", "review-pending")
+            or receipt.get("confirmation_basis") not in ("creator_confirmed", "authorized_live_check")
+            or receipt.get("destination_dir") != manifest.get("destination_dir")
+            or not all(isinstance(receipt.get(key), str) and receipt[key] for key in
+                       ("source_dir", "destination_dir", "archived_at_utc", "published_date"))
+            or not isinstance(platforms, list) or not all(isinstance(p, str) for p in platforms)
+            or not isinstance(work_ids, dict) or not all(isinstance(v, str) for v in work_ids.values())
+            or not isinstance(sync, dict) or sync.get("action") not in ("added", "updated")
+            or not isinstance(sync.get("index_path"), str) or not sync["index_path"]
+            or not isinstance(rows, list)):
+        raise ValueError(f"{aj}: invalid archive metadata or transferred_files")
+
+    # The receipt cannot hash itself. Only delivery and publish pairs may be regenerated.
+    # Reuse disk read-backs for large payloads; never open a path supplied by the receipt.
+    expected = {r["rel_path"]: (r["bytes"], r["actual_sha256"]) for r in checked}
+    generated = {f"publish_kit/{name}" for name in MANIFEST_FILENAMES["publish_manifest"]}
+    for name in MANIFEST_FILENAMES["delivery_manifest"]:
+        path = directory / name
+        expected[name] = (path.stat().st_size, sha256_file(path))
+        generated.add(name)
+    for row in rows:
+        rel = row.get("rel_path") if isinstance(row, dict) else None
+        if not isinstance(rel, str) or rel not in expected:
+            raise ValueError(f"{aj}: unexpected or duplicate transfer row: {rel}")
+        size, digest = expected.pop(rel)
+        source = row.get("source_sha256")
+        regenerated = row.get("regenerated", False)
+        if (row.get("verified") is not True or type(row.get("bytes")) is not int or row["bytes"] != size
+                or row.get("destination_sha256") != digest):
+            raise ValueError(f"{aj}: final verification, byte count or SHA-256 mismatch on {rel}")
+        if (not isinstance(source, str) or not re.fullmatch("[0-9a-f]{64}", source)
+                or not isinstance(regenerated, bool) or (regenerated and rel not in generated)
+                or (not regenerated and source != digest)):
+            raise ValueError(f"{aj}: invalid source SHA-256 or regeneration claim on {rel}")
+    if expected:
+        raise ValueError(f"{aj}: missing transfer row for {min(expected)}")
+    if (directory / am).read_bytes() != render_archive_manifest_md(receipt).encode("utf-8"):
+        raise ValueError(f"{am} does not match {aj}")
+
+
+def _inspect_bundle(directory: Path, tier: str, *,
+                    expected_manifest: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], list[str]]:
     """Check even quarantined bundles structurally. Reproduce every positive gate claim."""
     checked, errors = [], []
+    dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
     try:
+        slug = expected_manifest["slug"] if expected_manifest is not None else directory.name
+        manifest = _read_bundle_manifest(directory, "delivery_manifest", slug)
+        if expected_manifest is not None and manifest != expected_manifest:
+            raise ValueError(f"Temporary {dj} read-back failed")
         checked, errors = _verify_manifest_files(directory, manifest)
         if not errors:
-            # The archive pair is generated only after successful transfer.
-            _checked_package_inventory(directory, checked, archived=tier == "archive" and not temporary)
+            _checked_package_inventory(directory, checked, archived=tier == "archive")
             summary = manifest.get("qa_summary")
             passed = isinstance(summary, dict) and summary.get("gate_status") == "local_checks_pass"
             if tier in ("release-candidate", "archive") or passed:
-                _validate_staged_release(directory, manifest, force=False,
-                                         expected_slug=manifest["slug"] if temporary else None)
+                _validate_staged_release(directory, manifest, force=False, expected_slug=slug)
+            if manifest.get("tier") != tier or manifest.get("stage") != TIER_STAGE_KEYS.get(tier, "local_preview"):
+                raise ValueError(f"{dj}: wrong tier or stage")
+            if (directory / dm).read_bytes() != render_delivery_manifest_md(manifest).encode("utf-8"):
+                raise ValueError(f"{dm} does not match {dj}")
+            if tier == "archive":
+                _check_archive_receipt(directory, manifest, checked)
+    except (KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
+        errors.append(f"Malformed {dj}: {exc}")
     except (OSError, ValueError) as exc:
         errors.append(str(exc))
     return checked, errors
@@ -1148,87 +1241,297 @@ def _inspect_bundle(directory: Path, manifest: dict[str, Any], tier: str, *,
 
 def _check_temporary_bundle(directory: Path, manifest: dict[str, Any]) -> None:
     """Read back the serialized package with the inspection checks before replacing anything."""
-    dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
-    actual = _read_optional_json(directory / dj)
-    if actual != manifest or (directory / dm).read_text(encoding="utf-8") != render_delivery_manifest_md(manifest):
-        raise ValueError("Temporary delivery manifest read-back failed")
-    _, errors = _inspect_bundle(directory, actual, actual["tier"], temporary=True)
+    _, errors = _inspect_bundle(directory, manifest["tier"], expected_manifest=manifest)
     if errors:
         raise ValueError("; ".join(errors))
 
 
-def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, checked: list[dict[str, Any]],
-                                 inventory: list[str],
+def _entry_stat(path: Path, *, directory: bool) -> os.stat_result:
+    info = path.lstat()
+    expected = stat.S_ISDIR if directory else stat.S_ISREG
+    if not expected(info.st_mode) or not info.st_ino or (hasattr(path, "is_junction") and path.is_junction()):
+        raise ValueError(f"Cannot establish a stable package entry identity: {path}")
+    return info
+
+
+def _entry_id(path: Path, *, directory: bool = True) -> tuple[int, int]:
+    info = _entry_stat(path, directory=directory)
+    return info.st_dev, info.st_ino
+
+
+def _destination_id(path: Path) -> tuple[int, int] | None:
+    try:
+        return _entry_id(path)
+    except FileNotFoundError:
+        return None
+
+
+def _same_directory(path: Path, identity: tuple[int, int] | None) -> bool:
+    """Cleanup and recovery must not infer ownership from a private filename."""
+    try:
+        return identity is not None and _entry_id(path) == identity
+    except (OSError, ValueError):
+        return False
+
+
+class _SourceSnapshot:
+    """Bind the verified payload AND both untracked delivery files before promotion mutates the plan."""
+
+    def __init__(self, src: Path, checked: list[dict[str, Any]], manifest: dict[str, Any]):
+        self.identity = _entry_id(src)
+        self.checked = checked
+        self.inventory = _checked_package_inventory(src, checked)
+        self.versions = {rel: self._version(src / rel) for rel in self.inventory}
+        self.hashes = {row["rel_path"]: row["actual_sha256"] for row in checked}
+        dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
+        self.hashes.update({rel: sha256_file(src / rel) for rel in (dj, dm)})
+        if _read_optional_json(src / dj) != manifest:
+            raise ValueError(f"Source changed during verification: {dj}")
+
+    @staticmethod
+    def _version(path: Path) -> tuple[int, ...]:
+        info = _entry_stat(path, directory=False)
+        return info.st_size, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns
+
+    def verify(self, directory: Path) -> None:
+        if _entry_id(directory) != self.identity:
+            raise ValueError(f"Source directory was replaced: {directory}")
+        for rel in _checked_package_inventory(directory, self.checked):
+            path = directory / rel
+            if self._version(path) != self.versions[rel] or sha256_file(path) != self.hashes[rel]:
+                raise ValueError(f"Source changed during transfer: {rel}")
+        # A file hashed early in the pass can still change while reading a large video.
+        for rel in _checked_package_inventory(directory, self.checked):
+            if self._version(directory / rel) != self.versions[rel]:
+                raise ValueError(f"Source changed during transfer: {rel}")
+        if _entry_id(directory) != self.identity:
+            raise ValueError(f"Source directory was replaced: {directory}")
+
+
+def _copy_bundle(src_dir: Path, tmp_dir: Path, dst_dir: Path, snapshot: _SourceSnapshot,
+                 manifest: dict[str, Any], publish: dict[str, Any], tier: str) -> list[dict[str, Any]]:
+    """Verify the copy against the source snapshot, then regenerate the destination-specific pairs."""
+    transferred: list[dict[str, Any]] = []
+    for rel in snapshot.inventory:
+        dst_file = tmp_dir / rel
+        dst_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_dir / rel, dst_file)
+        digest = sha256_file(dst_file)
+        size = dst_file.stat().st_size
+        if size != snapshot.versions[rel][0] or digest != snapshot.hashes[rel]:
+            raise OSError(f"Transfer verification failed for {rel}")
+        transferred.append({"rel_path": rel, "bytes": size, "source_sha256": digest,
+                            "destination_sha256": digest, "verified": True})
+
+    manifest.update(tier=tier, stage=TIER_STAGE_KEYS[tier], destination_dir=str(dst_dir))
+    if tier == "release-candidate":
+        manifest["approved_at_utc"] = utc_now_iso()
+    refreshed = {row["rel_path"]: row for row in _write_publish_pair(tmp_dir, publish)}
+    for row in manifest["publish_kit"]["files"]:
+        if row["rel_path"] in refreshed:
+            row.update(refreshed[row["rel_path"]])
+    dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
+    refreshed[dj] = write_json_atomic(tmp_dir / dj, manifest)
+    refreshed[dm] = write_md_atomic(tmp_dir / dm, render_delivery_manifest_md(manifest))
+    for row in transferred:
+        if info := refreshed.get(row["rel_path"]):
+            row.update(bytes=info["bytes"], destination_sha256=info["sha256"], regenerated=True)
+    return transferred
+
+
+def _move_reversibly(source: Path, target: Path, rollback: ExitStack, identity: tuple[int, int]) -> None:
+    """Register compensation first: rename can take effect even if the caller observes an error."""
+    if _entry_id(source) != identity:
+        raise OSError(f"Directory identity changed before rename: {source}")
+    if os.path.lexists(target):
+        raise FileExistsError(f"Destination appeared during transfer: {target}")
+
+    def restore():
+        if not os.path.lexists(target):
+            return
+        if os.path.lexists(source) or _entry_id(target) != identity:
+            raise OSError(f"Cannot safely restore {source}; check recovery paths")
+        target.rename(source)
+
+    rollback.callback(restore)
+    source.rename(target)
+    if _entry_id(target) != identity:
+        raise OSError(f"Directory identity changed on rename: {target}")
+
+
+_IndexSnapshot = tuple[tuple[int, int], bytes]
+
+
+def _index_snapshot(path: Path) -> _IndexSnapshot | None:
+    try:
+        identity = _entry_id(path, directory=False)
+    except FileNotFoundError:
+        return None
+    data = path.read_bytes()
+    if _entry_id(path, directory=False) != identity:
+        raise OSError(f"Topic index changed during read: {path}")
+    return identity, data
+
+
+def _restore_index(index: Path, expected: _IndexSnapshot, data: bytes) -> None:
+    """Restore exact bytes on the live filesystem, never via a possibly displaced workspace."""
+    handle = tempfile.NamedTemporaryFile(dir=index.parent, prefix=".restore-index.", delete=False)
+    path = Path(handle.name)
+    identity = None
+    try:
+        with handle:
+            info = os.fstat(handle.fileno())
+            identity = info.st_dev, info.st_ino
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if _index_snapshot(path) != (identity, data) or _index_snapshot(index) != expected:
+            raise OSError("Topic index changed during rollback")
+        os.replace(path, index)
+        if _index_snapshot(index) != (identity, data):
+            raise OSError("Restored topic index read-back failed")
+    finally:
+        try:
+            if identity is not None and _entry_id(path, directory=False) == identity:
+                path.unlink()
+        except (OSError, ValueError):
+            pass
+
+
+def _install_index(index: Path, candidate: Path, previous: _IndexSnapshot | None, expected: _IndexSnapshot,
+                   rollback: ExitStack, recovery: dict[str, str], work_id: tuple[int, int]) -> None:
+    """Replace under the real index lock. Roll back only this transaction's own file."""
+    if _index_snapshot(index) != previous or _index_snapshot(candidate) != expected:
+        raise ValueError("Topic index changed during transfer")
+
+    def restore():
+        try:
+            current = _index_snapshot(index)
+            if current == previous:
+                return
+            if current != expected:
+                raise OSError("Cannot safely restore a changed topic index")
+            if previous is None:
+                index.unlink()
+            else:
+                _restore_index(index, expected, previous[1])
+        except (OSError, ValueError):
+            if _same_directory(candidate.parent, work_id):
+                recovery["index_workspace"] = str(candidate.parent)
+            raise
+
+    rollback.callback(restore)
+    os.replace(candidate, index)
+    if _index_snapshot(index) != expected:
+        raise OSError("Topic index read-back failed")
+
+
+def _write_archive_pair(directory: Path, destination: Path, receipt: dict[str, Any]) -> dict[str, str]:
+    aj, am = MANIFEST_FILENAMES["archive_manifest"]
+    expected_json = (json.dumps(receipt, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    expected_md = render_archive_manifest_md(receipt)
+    aj_info = write_json_atomic(directory / aj, receipt)
+    am_info = write_md_atomic(directory / am, expected_md)
+    if ((directory / aj).read_bytes() != expected_json
+            or (directory / am).read_bytes() != expected_md.encode("utf-8")):
+        raise ValueError("Temporary archive manifest read-back failed")
+    return {"archive_json": str(destination / aj), "archive_json_sha256": aj_info["sha256"],
+            "archive_md": str(destination / am), "archive_md_sha256": am_info["sha256"]}
+
+
+def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, snapshot: _SourceSnapshot,
                                  manifest: dict[str, Any], publish: dict[str, Any], tier: str,
-                                 replace: bool = False) -> list[dict[str, Any]]:
-    """Copy a whole episode directory to dst_dir via atomic temp sibling with full SHA-256 read-back."""
-    if not src_dir.is_dir():
-        raise FileNotFoundError(f"Source directory not found: {src_dir}")
-    if dst_dir.exists() and not replace:
+                                 index: Path, index_fields: dict[str, str], recovery: dict[str, str],
+                                 archive: dict[str, Any] | None = None, replace: bool = False) -> dict[str, Any]:
+    """Prepare privately, then compensate observed failures under the cooperating index-writer lock.
+
+    This is not a crash-atomic transaction across storage devices. Rename isolates the source
+    pathname but cannot revoke open handles, so retain the isolated originals for recovery.
+    """
+    recovery["source"] = str(src_dir)
+    if src_dir.resolve().is_relative_to(dst_dir.resolve()) or dst_dir.resolve().is_relative_to(src_dir.resolve()):
+        raise ValueError("Source and destination directories must be disjoint")
+    existing = _destination_id(dst_dir)
+    if existing is not None and not replace:
         raise FileExistsError(f"Destination already exists (pass --replace to overwrite): {dst_dir}")
     dst_dir.parent.mkdir(parents=True, exist_ok=True)
-    tmp_dir = dst_dir.parent / f".{dst_dir.name}.{os.getpid()}.transfer"
-    backup_dir = dst_dir.parent / f".{dst_dir.name}.{os.getpid()}.prev"
-    if tmp_dir.exists():
-        shutil.rmtree(tmp_dir)
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    transferred: list[dict[str, Any]] = []
+    token = uuid4().hex
+    held = src_dir.with_name(f".{src_dir.name}.{token}.recovery")
+    previous_dst = dst_dir.with_name(f".{dst_dir.name}.{token}.previous")
+    tmp_dir = dst_dir.with_name(f".{dst_dir.name}.{token}.transfer")
+    tmp_dir.mkdir()
+    tmp_id = _entry_id(tmp_dir)
+    work = None
+    work_id = None
+    publication_attempted = False
     try:
-        for rel in inventory:
-            src_file = src_dir / rel
-            dst_file = tmp_dir / rel
-            dst_file.parent.mkdir(parents=True, exist_ok=True)
-            src_hash = sha256_file(src_file)
-            src_size = src_file.stat().st_size
-            shutil.copy2(src_file, dst_file)
-            dst_hash = sha256_file(dst_file)
-            dst_size = dst_file.stat().st_size
-            verified = (dst_size == src_size and dst_hash == src_hash)
-            if not verified:
-                raise IOError(f"Transfer verification failed for {rel}: src={src_hash} dst={dst_hash}")
-            transferred.append({
-                "rel_path": rel,
-                "bytes": dst_size,
-                "source_sha256": src_hash,
-                "destination_sha256": dst_hash,
-                "verified": True,
-            })
-        copied = {row["rel_path"]: row["destination_sha256"] for row in transferred}
-        if any(copied.get(row["rel_path"]) != row["actual_sha256"] for row in checked):
-            raise ValueError("Tracked files changed during transfer; recheck before promotion")
-
-        # Finalize both pairs inside the temp sibling. Never expose stale publish hashes.
-        manifest.update(tier=tier, stage=TIER_STAGE_KEYS[tier], destination_dir=str(dst_dir))
-        if tier == "release-candidate":
-            manifest["approved_at_utc"] = utc_now_iso()
-        refreshed = {row["rel_path"]: row for row in _write_publish_pair(tmp_dir, publish)}
-        for row in manifest["publish_kit"]["files"]:
-            if row["rel_path"] in refreshed:
-                row.update(refreshed[row["rel_path"]])
-        dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
-        refreshed[dj] = write_json_atomic(tmp_dir / dj, manifest)
-        refreshed[dm] = write_md_atomic(tmp_dir / dm, render_delivery_manifest_md(manifest))
-        for row in transferred:
-            if info := refreshed.get(row["rel_path"]):
-                row.update(bytes=info["bytes"], destination_sha256=info["sha256"], regenerated=True)
-        _check_temporary_bundle(tmp_dir, manifest)
-        # Never remove a source that acquired additional files during transfer.
-        _checked_package_inventory(src_dir, checked)
-        if dst_dir.exists():
-            dst_dir.rename(backup_dir)
-        try:
-            tmp_dir.rename(dst_dir)
-        except BaseException:
-            if backup_dir.exists() and not dst_dir.exists():
-                backup_dir.rename(dst_dir)
-            raise
-        if backup_dir.exists():
-            shutil.rmtree(backup_dir, ignore_errors=True)
-    except BaseException:
-        if tmp_dir.exists():
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-        raise
-    return transferred
+        rows = _copy_bundle(src_dir, tmp_dir, dst_dir, snapshot, manifest, publish, tier)
+        result = {"transferred_count": len(rows), "source_disposition": "retained_for_recovery", "recovery": recovery}
+        with topic_index.exclusive_file_lock(index.parent / topic_index.LOCK_FILENAME), ExitStack() as rollback:
+            # Stage the upsert on a private copy. Even write-then-raise cannot change the real index.
+            work = Path(tempfile.mkdtemp(prefix=".topic-index.", dir=index.parent))
+            work_id = _entry_id(work)
+            candidate = work / index.name
+            previous = _index_snapshot(index)
+            if previous is not None:
+                candidate.write_bytes(previous[1])
+                # Keep a manual recovery copy for conflicts, not an input to compensation.
+                with (work / "previous").open("xb") as backup:
+                    backup.write(previous[1])
+            sync = topic_index.upsert_topic_index(work, **index_fields)
+            if sync.get("status") != "ok" or not any(
+                    row["slug"] == index_fields["slug"] and row["status"] == index_fields["status"]
+                    for row in topic_index.read_topic_index(candidate)):
+                raise OSError("Staged topic index read-back failed")
+            expected = _index_snapshot(candidate)
+            if expected is None:
+                raise OSError("Staged topic index disappeared")
+            sync["index_path"] = str(index)
+            result["topic_index_sync"] = sync
+            if archive is not None:
+                archive.update(transferred_files=rows, topic_index_sync={
+                    "action": sync["action"], "index_path": str(index)})
+                result["manifests"] = _write_archive_pair(tmp_dir, dst_dir, archive)
+            _check_temporary_bundle(tmp_dir, manifest)
+            snapshot.verify(src_dir)
+            _move_reversibly(src_dir, held, rollback, snapshot.identity)
+            snapshot.verify(held)
+            if os.path.lexists(src_dir):
+                raise ValueError(f"Source recreated during transfer: {src_dir}")
+            if _destination_id(dst_dir) != existing:
+                raise ValueError(f"Destination changed during transfer: {dst_dir}")
+            if existing is not None:
+                _move_reversibly(dst_dir, previous_dst, rollback, existing)
+            if _entry_id(work) != work_id:
+                raise OSError(f"Topic index workspace changed during transfer: {work}")
+            _install_index(index, candidate, previous, expected, rollback, recovery, work_id)
+            publication_attempted = True
+            _move_reversibly(tmp_dir, dst_dir, rollback, tmp_id)
+            # A late filesystem error or changed candidate must still be compensable.
+            _check_temporary_bundle(dst_dir, manifest)
+            snapshot.verify(held)
+            if os.path.lexists(src_dir) or _index_snapshot(index) != expected:
+                raise ValueError("Source or index changed while publishing the destination")
+            if _entry_id(dst_dir) != tmp_id:
+                raise ValueError(f"Destination changed while publishing: {dst_dir}")
+            rollback.pop_all()
+        return result
+    finally:
+        recovery.pop("source", None)
+        for path in (held, src_dir, tmp_dir, work):
+            if path is not None and _same_directory(path, snapshot.identity):
+                recovery["source"] = str(path)
+                break
+        if _same_directory(previous_dst, existing):
+            recovery["previous_destination"] = str(previous_dst)
+        if _same_directory(tmp_dir, tmp_id):
+            if publication_attempted:
+                # Once visible, even a rolled-back candidate may have acquired another writer.
+                recovery["uncommitted_destination"] = str(tmp_dir)
+            else:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+        if work is not None and "index_workspace" not in recovery and _same_directory(work, work_id):
+            shutil.rmtree(work, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1740,6 +2043,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
+    recovery: dict[str, str] = {}
     try:
         slug = validate_slug(args.slug)
         st = resolve_storage(args.archive_root, args.config)
@@ -1765,7 +2069,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
         if errors:
             print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
             return 1
-        inventory = _checked_package_inventory(src_dir, checked)
+        snapshot = _SourceSnapshot(src_dir, checked, manifest)
         publish = _validate_staged_release(src_dir, manifest, force=args.force, promoting=True)
 
         if args.dry_run:
@@ -1779,41 +2083,31 @@ def cmd_approve(args: argparse.Namespace) -> int:
             return 0
 
         transferred = _transfer_directory_verified(
-            src_dir, dst_dir, checked=checked, inventory=inventory, replace=args.replace,
+            src_dir, dst_dir, snapshot=snapshot, replace=args.replace, recovery=recovery,
             manifest=manifest, publish=publish, tier="release-candidate",
-        )
-
-        # Remove review-pending source ONLY after verified destination integrity
-        shutil.rmtree(src_dir)
-
-        index_sync = topic_index.upsert_topic_index(
-            st["root"],
-            topic=(manifest.get("topic") or slug) if manifest else slug,
-            title=manifest.get("title", "") if manifest else "",
-            mechanisms=manifest.get("mechanisms", "") if manifest else "",
-            collection=manifest.get("collection", "") if manifest else "",
-            slug=slug,
-            status="待发布",
-            date=today_local(),
-            notes="审核通过，已转入 release-candidate",
+            index=st["topic_index"], index_fields={
+                "topic": manifest.get("topic") or slug, "title": manifest.get("title", ""),
+                "mechanisms": manifest.get("mechanisms", ""), "collection": manifest.get("collection", ""),
+                "slug": slug, "status": "待发布", "date": today_local(), "notes": "审核通过，已转入 release-candidate",
+            },
         )
         print(json.dumps({
             "status": "approved",
             "slug": slug,
             "source_removed": str(src_dir),
             "destination_dir": str(dst_dir),
-            "transferred_count": len(transferred),
             "delivery_manifest_json": str(dst_dir / dj_name),
             "delivery_manifest_md": str(dst_dir / dm_name),
-            "topic_index_sync": index_sync,
+            **transferred,
         }, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError) as exc:
-        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        print(json.dumps({"status": "error", "message": str(exc), "recovery": recovery}, ensure_ascii=False))
         return 2
 
 
 def cmd_archive(args: argparse.Namespace) -> int:
+    recovery: dict[str, str] = {}
     try:
         slug = validate_slug(args.slug)
         st = resolve_storage(args.archive_root, args.config)
@@ -1845,7 +2139,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
         if errors:
             print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
             return 1
-        inventory = _checked_package_inventory(src_dir, checked)
+        snapshot = _SourceSnapshot(src_dir, checked, manifest)
         publish = _validate_staged_release(src_dir, manifest, force=args.force, promoting=src_tier == "review-pending")
 
         if args.dry_run:
@@ -1859,11 +2153,6 @@ def cmd_archive(args: argparse.Namespace) -> int:
             }, ensure_ascii=False, indent=2))
             return 0
 
-        transferred = _transfer_directory_verified(
-            src_dir, dst_dir, checked=checked, inventory=inventory, replace=args.replace,
-            manifest=manifest, publish=publish, tier="archive",
-        )
-
         work_ids: dict[str, str] = {}
         for pair in args.work_id or []:
             if "=" in pair:
@@ -1873,12 +2162,11 @@ def cmd_archive(args: argparse.Namespace) -> int:
 
         pub_date = args.date or today_local()
         platforms = args.platforms or []
-        index_sync = topic_index.upsert_topic_index(
-            st["root"],
-            topic=args.topic or (manifest.get("topic") if manifest else "") or slug,
-            title=args.title or (manifest.get("title") if manifest else ""),
-            mechanisms=args.mechanisms or (manifest.get("mechanisms", "") if manifest else ""),
-            collection=args.collection or (manifest.get("collection") if manifest else ""),
+        index_fields = dict(
+            topic=args.topic or manifest.get("topic") or slug,
+            title=args.title or manifest.get("title", ""),
+            mechanisms=args.mechanisms or manifest.get("mechanisms", ""),
+            collection=args.collection or manifest.get("collection", ""),
             slug=slug,
             status="已发布",
             date=pub_date,
@@ -1898,37 +2186,24 @@ def cmd_archive(args: argparse.Namespace) -> int:
             "source_tier": src_tier,
             "source_dir": str(src_dir),
             "destination_dir": str(dst_dir),
-            "transferred_files": transferred,
-            "topic_index_sync": {
-                "action": index_sync.get("action"),
-                "index_path": index_sync.get("index_path"),
-            },
             "notes": args.notes or "",
         }
-        aj_name, am_name = MANIFEST_FILENAMES["archive_manifest"]
-        aj_info = write_json_atomic(dst_dir / aj_name, archive_manifest)
-        am_info = write_md_atomic(dst_dir / am_name, render_archive_manifest_md(archive_manifest))
-
-        # Remove source ONLY after verified copy, archive manifest write, and index update
-        shutil.rmtree(src_dir)
+        transferred = _transfer_directory_verified(
+            src_dir, dst_dir, snapshot=snapshot, replace=args.replace, recovery=recovery,
+            manifest=manifest, publish=publish, tier="archive", archive=archive_manifest,
+            index=st["topic_index"], index_fields=index_fields,
+        )
 
         print(json.dumps({
             "status": "archived",
             "slug": slug,
             "source_removed": str(src_dir),
             "destination_dir": str(dst_dir),
-            "transferred_count": len(transferred),
-            "manifests": {
-                "archive_json": str(dst_dir / aj_name),
-                "archive_json_sha256": aj_info["sha256"],
-                "archive_md": str(dst_dir / am_name),
-                "archive_md_sha256": am_info["sha256"],
-            },
-            "topic_index_sync": index_sync,
+            **transferred,
         }, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError) as exc:
-        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        print(json.dumps({"status": "error", "message": str(exc), "recovery": recovery}, ensure_ascii=False))
         return 2
 
 
@@ -1972,16 +2247,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
                 "md": (ep_dir / am_name).is_file(),
             },
         }
-        manifest = _read_optional_json(ep_dir / dj_name)
-        checked: list[dict[str, Any]] = []
-        errors: list[str] = []
-        if manifest:
-            checked, errors = _inspect_bundle(ep_dir, manifest, found_tier)
-        else:
-            errors.append(f"missing {dj_name} (legacy or unstandardized episode folder)")
-
-        if found_tier == "archive" and not (present_manifests["archive_manifest"]["json"] and present_manifests["archive_manifest"]["md"]):
-            errors.append("missing archive-manifest.json/.md in archive tier")
+        checked, errors = _inspect_bundle(ep_dir, found_tier)
 
         out = {
             "status": "ok" if not errors else "issues_found",
