@@ -2,6 +2,7 @@
 from datetime import date
 from pathlib import Path
 from realism_guard import obj, meaningful
+from model_source_guard import import_ref, native_source
 
 LICENSED_3D = 'licensed_3d_model'
 PRODUCTION_CATEGORIES = ('self_generated', 'self_rendered', 'self_designed', 'user_capture', LICENSED_3D)
@@ -104,7 +105,7 @@ def selected_assets(data, shot_ids, final=False, representative=False):
     return [a for a in assets if a.get('id') in ids]
 
 
-def validate_origin_plan(checks, shot_ids, final=False, representative=True):
+def validate_origin_plan(checks, shot_ids, final=False, representative=True, *, actual=False):
     """Validate declared creation intent, without pretending future media exists.
 
     This is the G1 contract only. Actual audiovisual gates and render entrypoints
@@ -150,6 +151,9 @@ def validate_origin_plan(checks, shot_ids, final=False, representative=True):
             if category == LICENSED_3D:
                 validate_licensed_model(checks, asset)
             label = 'origin asset ' + str(ident)
+            if asset.get('kind') in ('model_3d', 'simulation') and model_file(asset):
+                checks.need(native_source(checks, asset, planning=not actual),
+                            label + ' needs a current native 3D source (OBJ mesh or verified geometry_import)')
             checks.need(isinstance(category, str) and category in allowed,
                         label + ' third-party/CC/reference media is not self-created production visual')
             checks.need(meaningful(origin.get('method')) and meaningful(origin.get('entry_version')),
@@ -225,6 +229,8 @@ def references(data, shot_ids, final=False, representative=False):
         if asset.get('kind') in ('audio', 'font'):
             continue
         origin = obj(asset.get('origin'))
+        if model_file(asset) and 'geometry_import' in origin:
+            yield import_ref(asset), 'origin geometry import ' + str(asset.get('id'))
         if origin.get('category') == LICENSED_3D:
             yield {k: asset.get(k) for k in ('file', 'sha256')}, 'origin licensed model source'
             for key in ('license_evidence', 'review'):
@@ -244,7 +250,7 @@ def references(data, shot_ids, final=False, representative=False):
 
 
 def validate_origin(checks, shot_ids, final=False, representative=False):
-    validate_origin_plan(checks, shot_ids, final, representative)
+    validate_origin_plan(checks, shot_ids, final, representative, actual=True)
     data = checks.data
     checks.need(obj(data.get('origin_contract')).get('mode') == 'self_created_visuals',
                 'origin explicit self_created_visuals contract required; no legacy bypass')

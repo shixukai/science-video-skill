@@ -14,7 +14,7 @@ import sys
 from video_storage import LOCAL_CONFIG
 from episode_reference_guard import permission_refs, validate_project_references
 from scene_context_guard import (frame_refs, guarded_visual_sample, hybrid_choice, marker_asset_ids,
-                                 sources, validate_scene_context)
+                                 MODEL_KINDS, sources, three_d, validate_scene_context)
 
 LIMITS = "Records and execution checks do not prove actual viewing, taste, hearing, science or authorization. A rendered candidate remains unreviewed."
 SKILL_ROOT = Path(__file__).resolve().parents[1]
@@ -268,6 +268,39 @@ def check_baseline(checks):
     return view.get("sha256")
 
 
+def composite_input_refs(data, ids):
+    plan = obj(obj(hybrid_choice(data)).get("composite_shots"))
+    used = marker_asset_ids(data, ids)
+    used.update(aid for sid, row in plan.items() if sid in ids
+                for _, aid, _ in sources(obj(row)) if isinstance(aid, str))
+    # A pre-rendered pass does not replace its native inputs or their import evidence.
+    from model_source_guard import import_ref
+    from origin_guard import model_file
+    assets = {a["id"]: a for a in seq(data.get("assets")) if isinstance(obj(a).get("id"), str)}
+    used.update(aid for shot in seq(data.get("shots")) if obj(shot).get("id") in ids and three_d(shot)
+                for aid in seq(shot.get("asset_ids")) if isinstance(aid, str) and obj(assets.get(aid)).get("kind") in MODEL_KINDS)
+    pending = list(used)
+    while pending:
+        asset = obj(assets.get(pending.pop()))
+        if asset.get("kind") not in MODEL_KINDS:
+            continue
+        for raw in seq(obj(asset.get("origin")).get("inputs")):
+            aid = obj(raw).get("asset_id")
+            if isinstance(aid, str) and aid not in used and obj(assets.get(aid)).get("kind") in MODEL_KINDS:
+                pending.append(aid)
+                used.add(aid)
+    for aid in sorted(used):
+        asset = obj(assets.get(aid))
+        origin = obj(asset.get("origin"))
+        refs = [asset]
+        if model_file(asset) and "geometry_import" in origin:
+            refs.append(import_ref(asset))
+        if origin.get("method") == "procedural_3d":
+            refs.extend((origin.get("entrypoint"), origin.get("design")))
+        for ref in refs:
+            yield aid, ref
+
+
 def validate_receipt(checks, reference, phase):
     r = read_record(checks, reference, "execution " + phase + " render receipt")
     checks.need(r.get("kind") == "guarded_render_receipt" and r.get("schema_version") == 1
@@ -281,21 +314,14 @@ def validate_receipt(checks, reference, phase):
     locked = stamp(lock.get("created_at"))
     checks.need(bool(start and end and locked and locked <= start <= end), "execution lock and design receipt must precede actual rendering; do not backfill history")
     checks.evidence(r.get("output"), "execution " + phase + " actual output")
-    plan = obj(obj(hybrid_choice(checks.data)).get("composite_shots"))
-    used = marker_asset_ids(checks.data, ids)
-    used.update(aid for sid, row in plan.items() if sid in ids
-                for _, aid, _ in sources(obj(row)) if isinstance(aid, str))
-    if used:
-        inputs = obj(r.get("input_files"))
-        for asset in seq(checks.data.get("assets")):
-            if not isinstance(obj(asset).get("id"), str) or asset["id"] not in used:
-                continue
-            path = checks.evidence(asset, "execution composite asset " + asset["id"])
-            if path is not None and checks.need(path.is_relative_to(checks.root),
-                                                "execution composite input must remain inside episode"):
-                name = path.relative_to(checks.root).as_posix()
-                checks.need(inputs.get(name) == asset.get("sha256"),
-                            f"execution {phase} receipt missing current composite input {name}")
+    inputs = obj(r.get("input_files"))
+    for aid, ref in composite_input_refs(checks.data, ids):
+        path = checks.evidence(ref, "execution composite asset " + aid)
+        if path is not None and checks.need(path.is_relative_to(checks.root),
+                                            "execution composite input must remain inside episode"):
+            name = path.relative_to(checks.root).as_posix()
+            checks.need(name in inputs and inputs[name] == ref.get("sha256"),
+                        f"execution {phase} receipt missing current composite input {name}")
     return r
 
 

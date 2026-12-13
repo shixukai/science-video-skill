@@ -87,6 +87,9 @@ class AssemblyTests(unittest.TestCase):
         self.data["assets"] = [dict(id=i, kind="model_3d" if i.startswith("M") else "graphic",
                                     file=i + (".obj" if i.startswith("M") else ".svg"), sha256=digest*64)
                                for i, digest in zip(("M1", "M2", "P1", "P2"), "abcd")]
+        for i, model in enumerate(self.data["assets"][:2], 1):
+            (self.root / model["file"]).write_text(f"v 0 0 0\nv {i} 0 0\nv 0 1 0\nf 1 2 3\n")
+            model.update(ref(self.root, model["file"]))
         self.data["shots"] = [dict(id=sid, modality="controlled_3d", asset_ids=assets,
                                    shotbook=dict(realism=dict(medium="three_d", role="main")))
                               for sid, assets in (("SH1", ["M1", "M2", "P1"]),
@@ -136,7 +139,7 @@ class AssemblyTests(unittest.TestCase):
         parent["shot_intervals"].pop()
         self.data["assets"][0]["sha256"] = "f"*64
         self.assertIn("stale composite plan", str(check(stage, ["SH1"])))
-        self.data["assets"][0]["sha256"] = "a"*64
+        self.data["assets"][0].update(ref(self.root, "M1.obj"))
         row = record["shots"][0]
         notes = row["observations"]
         for note in ("X", "same boilerplate"):

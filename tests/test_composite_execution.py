@@ -87,8 +87,7 @@ class CompositeExecutionTests(unittest.TestCase):
                 parent["composite_review"]["plan_sha256"] = composite_plan_sha256(d, self.ids)
         refresh(d)
         full = json.loads((self.root / d["execution"]["full_receipt"]["file"]).read_text())
-        used = render_gate.input_asset_ids(d, self.ids)
-        full["input_files"] = {a["file"]: a["sha256"] for a in d["assets"] if a["id"] in used}
+        full["input_files"] = render_gate.input_snapshot(gates.Checks(d, self.root), self.ids, "full")
         self.sample = dict(full, phase="sample")
         self.receipt("sample", self.sample)
         full.update(sample_receipt=d["execution"]["sample_receipt"],
@@ -218,8 +217,76 @@ class CompositeExecutionTests(unittest.TestCase):
                 self.rebind()
                 self.rejection("traceable native 3D source", ENTRY_POINTS)
 
+    def test_only_a_current_mesh_can_pass_as_an_obj(self):
+        for name, content in (
+            ("empty", "# synthetic object without geometry\n"),
+            ("flat", '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><rect width="10"/></svg>'),
+            ("vertices", "v 0 0 0\nv 1 0 0\nv 0 1 0\n"),
+            ("bad_indices", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 4\n"),
+            ("degenerate", "v 0 0 0\nv 1 0 0\nv 2 0 0\nf 1 2 3\n"),
+        ):
+            with self.subTest(name=name):
+                self.fixture_asset(self.model, "model_3d", name + ".obj", content)
+                self.rebind()
+                self.rejection("traceable native 3D source", ENTRY_POINTS)
+        self.fixture_asset(self.model, "model_3d", "textured.OBJ",
+                           "o Triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf -3//1 -2//1 -1//1\n")
+        self.rebind()
+        self.accepted()
+
+    def test_future_mesh_at_plan_only(self):
+        (self.root / self.model["file"]).unlink()
+        self.assertEqual(self.errors("G1"), [])
+        self.rejection("native 3D source", ("sample", "G3", "full", "G5"))
+
+    def imported_mesh(self):
+        source = self.fixture_asset(self.model, "model_3d", "pivot.ply",
+            "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
+            "element face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n0 1 0\n1 0 0\n3 0 1 2\n")
+        return dict(kind="geometry_import", schema_version=1, status="pass", source=source,
+                    importer="synthetic test only", importer_version="fixture-1",
+                    mesh_count=1, vertex_count=3, face_count=1)
+
+    def import_record(self, row):
+        name = "fixture-import.json"
+        (self.root / name).write_text(json.dumps(row), encoding="utf-8")
+        self.model["origin"]["geometry_import"] = self.ref(name)
+        self.rebind()
+
+    def test_opaque_model_requires_current_hash_bound_import(self):
+        record = self.imported_mesh()
+        self.rebind()
+        self.rejection("native 3D source", ENTRY_POINTS)
+        self.import_record(record)
+        self.assertEqual(self.sample["input_files"].get("fixture-import.json"),
+                         self.model["origin"]["geometry_import"]["sha256"])
+        self.accepted()
+        for bad in (dict(face_count=True), dict(vertex_count=2), dict(importer_version="TBD"),
+                    dict(source=dict(record["source"], sha256="1"*64)), dict(status="failed")):
+            with self.subTest(bad=bad):
+                self.import_record(dict(record, **bad))
+                self.rejection("native 3D source", ("G1",))
+        self.import_record(record)
+        (self.root / "fixture-import.json").write_text("{}", encoding="utf-8")
+        self.rejection("native 3D source", ENTRY_POINTS)
+
+    def test_import_record_cannot_disappear_from_sample_or_full_receipts(self):
+        self.import_record(self.imported_mesh())
+        full = json.loads((self.root / self.d["execution"]["full_receipt"]["file"]).read_text())
+        full["input_files"].pop("fixture-import.json", None)
+        self.receipt("full", full)
+        self.rejection("full receipt missing current composite input fixture-import.json", ("G5",))
+        self.sample["input_files"].pop("fixture-import.json", None)
+        self.receipt("sample", self.sample)
+        self.rejection("sample receipt missing current composite input fixture-import.json")
+
     def test_procedural_scene_requires_declared_source_and_current_design(self):
-        driver = self.fixture_asset(self.model, "model_3d", "scene.py", "# Synthetic scene driver only\n")
+        empty = self.fixture_asset(self.model, "model_3d", "empty.py", "# empty driver\n")
+        self.model["origin"].update(method="procedural_3d", entrypoint=empty)
+        self.rebind()
+        self.rejection("traceable native 3D source", ("G1",))
+        self.model["origin"].update(method="fixture")
+        driver = self.fixture_asset(self.model, "model_3d", "scene.py", "mesh = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n")
         origin = self.model["origin"]
         self.rebind()
         self.rejection("traceable native 3D source", ("G1",))
@@ -246,6 +313,34 @@ class CompositeExecutionTests(unittest.TestCase):
                 sim["kind"] = kind
                 self.rebind()
                 self.accepted()
+
+    def test_prerendered_simulation_receipt_needs_upstream_model_and_import(self):
+        self.import_record(self.imported_mesh())
+        sim = dict(copy.deepcopy(next(a for a in self.base["assets"] if a["id"] == "A2")), id="SIM")
+        sim["origin"]["inputs"] = [dict(asset_id="A2", origin_category="self_designed", **self.ref("pivot.ply"))]
+        self.d["assets"].append(sim)
+        # Use a different plate to avoid aliasing the fixture's video.
+        self.plate = dict(copy.deepcopy(next(a for a in self.base["assets"] if a["id"] == "A2")), id="P2")
+        self.fixture_asset(self.plate, "graphic", "wall.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>')
+        self.d["assets"].append(self.plate)
+        self.d["shots"][1]["asset_ids"] = ["SIM", "P2"]
+        self.row.update(model_objects=["SIM"], plate_layers=["P2"])
+        final = self.d["qa"]["visual_frames"]
+        for view in (final["animation"], final):
+            view["composite_review"]["shots"][0].update(model_objects=["SIM"], plate_layers=["P2"])
+        self.rebind()
+        self.accepted()
+        for name in ("pivot.ply", "fixture-import.json"):
+            with self.subTest(name=name):
+                self.rebind()
+                self.sample["input_files"].pop(name, None)
+                self.receipt("sample", self.sample)
+                self.rejection("sample receipt missing current composite input " + name, ("G3",))
+        self.fixture_asset(self.model, "model_3d", "fake.obj", "# fake mesh\n")
+        self.model["origin"].pop("geometry_import")
+        sim["origin"]["inputs"] = [dict(asset_id="A2", origin_category="self_designed", **self.ref("fake.obj"))]
+        self.rebind()
+        self.rejection("traceable native 3D source", ENTRY_POINTS)
 
     def test_placeholder_cannot_hide_a_shot_input(self):
         self.mark_second_native()
@@ -335,6 +430,15 @@ class CompositeExecutionTests(unittest.TestCase):
 
     def test_marker_missing_only_from_sample_receipt_blocks_expansion(self):
         self.missing_sample_marker(disable=False)
+
+    def test_native_mesh_still_needs_sample_receipt_without_markers_or_backdrop(self):
+        self.mark_second_native(disable=True)
+        self.d["shots"][1]["asset_ids"].remove("P2")
+        self.rebind()
+        self.assertEqual(self.errors("G3"), [])
+        self.sample["input_files"].pop("pivot.obj")
+        self.receipt("sample", self.sample)
+        self.rejection("sample receipt missing current composite input pivot.obj")
 
     def test_native_marker_needs_sample_receipt_even_when_background_disabled(self):
         self.missing_sample_marker(disable=True)

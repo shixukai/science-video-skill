@@ -509,6 +509,140 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(_run_cli(["inspect", *base])[0], 1)
             self.assertEqual(_run_cli(["archive", *base, "--force", "--yes"])[0], 2)
 
+    def _voice_packet(self, files, ref, *, language="zh-CN", **updates):
+        packet = files["ep_json"]
+        data = json.loads(packet.read_bytes())
+        if language.startswith("en"):
+            data["design"]["production_route"] = "google_flow"
+        data["narration"] = {
+            "voice_type": "synthetic", "language": language, "audio_sha256": "a" * 64,
+            "execution": {"mode": "local_project", "location": "fixture/indextts2"},
+            "generation_record": ref, **updates,
+        }
+        packet.write_text(json.dumps(data))
+        self._write_receipt(files, packet)
+
+    def test_pending_reuse_and_english_do_not_waive_the_record_hash(self):
+        for language in ("zh-CN", "en-US"):
+            with self.subTest(language=language), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                voice = files["qa_dir"] / "voice.json"
+                voice.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+                ref = {"file": "qa/voice.json", "sha256": deliver.sha256_file(voice)}
+                self._voice_packet(files, ref, language=language,
+                                   reuse_record={"status": "pending", "reference": "unreviewed take"})
+                self.assertEqual(_run_cli(stage + ["--target", "release-candidate", "--dry-run"])[0], 0)
+                voice.write_text(json.dumps({"provider": "another service"}))
+                direct = stage + ["--target", "release-candidate", "--force"]
+                for command in (direct + ["--dry-run"], direct):
+                    rc, error = _run_cli(command)
+                    self.assertEqual(rc, 2, error)
+                    self.assertIn("Stale generation_record", error["message"])
+                self.assertEqual(_run_cli(stage)[0], 0)
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                # Released-tier inspection must not accept the stale record either.
+                (root / "out/release-candidate").mkdir()
+                (root / "out/review-pending/case").rename(root / "out/release-candidate/case")
+                rc, result = _run_cli(["inspect", *base])
+                self.assertEqual(rc, 1, result)
+                self.assertIn("Stale generation_record", str(result["errors"]))
+
+    def test_single_record_exceptions_match_g5(self):
+        accepted = {"status": "previously_accepted", "reference": "fixture", "audio_sha256": "a" * 64}
+        with tempfile.TemporaryDirectory() as tmp:
+            files, base, stage = self._delivery_case(Path(tmp))
+            direct = stage + ["--target", "release-candidate"]
+            for reuse in ({}, dict(accepted, status="pending"), dict(accepted, reference=" "),
+                          dict(accepted, reference=True), dict(accepted, audio_sha256="b" * 64),
+                          {"status": "previously_accepted", "reference": "fixture"}):
+                with self.subTest(reuse=reuse):
+                    self._voice_packet(files, {}, reuse_record=reuse)
+                    self.assertEqual(_run_cli(direct + ["--dry-run", "--force"])[0], 2)
+            self._voice_packet(files, {"file": "", "sha256": ""},
+                               generation_manifest={"file": "voice/segments.json", "sha256": "c" * 64})
+            self.assertEqual(_run_cli(direct + ["--dry-run"])[0], 0)
+            self._voice_packet(files, {"file": "qa/missing.json", "sha256": "d" * 64}, reuse_record=accepted)
+            self.assertEqual(_run_cli(direct + ["--dry-run", "--force"])[0], 2)
+            self._voice_packet(files, {}, reuse_record=accepted)
+            self.assertEqual(_run_cli(direct)[0], 0)
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+            packet = json.loads(files["ep_json"].read_bytes())
+            packet["design"]["production_route"] = "google_flow"
+            files["ep_json"].write_text(json.dumps(packet))
+            self._write_receipt(files)
+            self.assertEqual(_run_cli(direct + ["--dry-run", "--force"])[0], 2)
+
+    def test_voice_record_mapping_uses_the_exact_episode_relative_input(self):
+        for folder in ("qa/voice", "voice", "records"):
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                voice = root / "source" / folder / "record.json"
+                voice.parent.mkdir(parents=True)
+                voice.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+                self._voice_packet(files, {"file": folder + "/record.json", "sha256": deliver.sha256_file(voice)})
+                other = root / "unrelated" / voice.name
+                other.parent.mkdir()
+                other.write_bytes(voice.read_bytes())
+                wrong = stage + ["--records-dir", str(other.parent)]
+                self.assertEqual(_run_cli(wrong + ["--target", "release-candidate", "--dry-run"])[0], 2)
+                self.assertEqual(_run_cli(wrong)[0], 0)
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                args = stage + ["--records-dir", str(voice.parent), "--replace"]
+                self.assertEqual(_run_cli(args + ["--target", "release-candidate", "--dry-run"])[0], 0)
+                self.assertEqual(_run_cli(args)[0], 0)
+                voice.unlink()  # Promotion checks packaged bytes only, never the original source.
+                self.assertEqual(_run_cli(["approve", *base, "--yes"])[0], 0)
+                self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+
+    def test_same_named_voice_files_are_bound_to_their_own_masters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            primary = root / "source/voice/record.json"
+            secondary = root / "en/voice/record.json"
+            for path in (primary, secondary):
+                path.parent.mkdir(parents=True)
+            primary.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+            secondary.write_text(json.dumps({"provider": "Edge", "backend": "edge-tts"}))
+            self._voice_packet(files, {"file": "voice/record.json", "sha256": deliver.sha256_file(primary)})
+            master = root / "en/secondary.mp4"
+            master.write_bytes(b"SYNTHETIC-SECONDARY")
+            packet = root / "en/secondary.json"
+            data = json.loads(files["ep_json"].read_bytes())
+            data["design"]["production_route"] = "google_flow"
+            data["deliverables"]["video"] = master.name
+            data["qa"]["reviewed_sha256"]["video"] = deliver.sha256_file(master)
+            data["narration"] = {"language": "en-US", "voice_type": "synthetic", "generation_record": {
+                "file": "voice/record.json", "sha256": deliver.sha256_file(secondary)}}
+            packet.write_text(json.dumps(data))
+            (files["qa_dir"] / "en-receipt.json").write_text(json.dumps(self._receipt(packet)))
+            args = stage + ["--master", str(master), "--episode-json", str(packet),
+                            "--records-dir", str(primary.parent), "--audio-dir", str(secondary.parent),
+                            "--target", "release-candidate"]
+            rc, result = _run_cli(args)
+            self.assertEqual(rc, 0, result)
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+            secondary.write_bytes(primary.read_bytes())
+            self.assertEqual(_run_cli(args + ["--dry-run", "--force"])[0], 2)
+
+    def test_voice_record_paths_are_portable_and_unambiguous(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files, _, stage = self._delivery_case(Path(tmp))
+            voice = files["qa_dir"] / "record.json"
+            voice.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+            direct = stage + ["--target", "release-candidate", "--dry-run", "--force"]
+            drive = "X:"
+            for name in (str(voice), drive + r"\qa\record.json", drive + r"qa\record.json", r"..\qa\record.json",
+                         "qa/../qa/record.json", "qa/record.json/"):
+                with self.subTest(name=name):
+                    self._voice_packet(files, {"file": name, "sha256": deliver.sha256_file(voice)})
+                    self.assertEqual(_run_cli(direct)[0], 2)
+            self._voice_packet(files, {"file": r"qa\record.json", "sha256": deliver.sha256_file(voice)})
+            self.assertEqual(_run_cli(direct)[0], 0)
+            self.assertEqual(_run_cli(direct + ["--records-dir", str(voice.parent)])[0], 2)
+
     def test_stage_rejects_output_collisions_before_dry_run_or_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

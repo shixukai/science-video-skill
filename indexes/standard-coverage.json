@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "6c36e8b9b14e744881dbe1518e7405b3d1e5a7e4c0ad4a70c25c2e4eb6e9b544",
+      "sha256": "04769d820b7657deef3dbc1d5ee73084e1845bce867a6445670393ac9bd087eb",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
@@ -197,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "fb7c2a00dcb39acca885e4651fff1b1a4f007f05bc71c48e2ee7ea52f22ebadc",
+      "sha256": "4801b551b305f209147faf8f9dc524d15dcd261a7309226befb42083f5d2a874",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",

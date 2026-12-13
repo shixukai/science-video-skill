@@ -132,8 +132,9 @@ def flat_image(asset):
     return posixpath.splitext(str(asset.get("file", "")).strip())[1].lower() in IMAGE_SUFFIXES
 
 
-def procedural_scene(checks, origin):
+def procedural_scene(checks, origin, *, planning):
     """A named scene driver and separate design, not a generic script or JSON attachment."""
+    from model_source_guard import scene_driver
     entry, design = obj(origin.get("entrypoint")), obj(origin.get("design"))
     return (origin.get("category") in ("self_rendered", "self_designed")
             and origin.get("method") == "procedural_3d" and concrete(origin.get("entry_version"))
@@ -141,33 +142,13 @@ def procedural_scene(checks, origin):
                     and re.fullmatch("[0-9a-f]{64}", ref["sha256"]) for ref in (entry, design))
             and posixpath.splitext(entry["file"])[1].lower() in SCENE_SUFFIXES
             and entry["file"] != design["file"] and entry["sha256"] != design["sha256"]
-            and plausible_scene_file(checks, entry["file"]))
+            and scene_driver(checks, entry, planning=planning))
 
 
-def plausible_scene_file(checks, name):
-    """Reject recognizable renamed media; not a geometry parser. G1 may precede creation."""
-    try:
-        path = checks.file_path(name)
-        if path is None or not path.is_relative_to(checks.root):
-            return False
-        if not path.exists():
-            return True  # Actual rendering still requires origin evidence for the exact bytes.
-        if not path.is_file():
-            return False
-        with path.open("rb") as stream:
-            header = stream.read(64)
-    except (OSError, RuntimeError, ValueError):
-        return False
-    return bool(header) and not (
-        header[4:8] == b"ftyp" or header.startswith((b"\x1aE\xdf\xa3", b"\x89PNG\r\n", b"\xff\xd8\xff"))
-        or header.startswith(b"RIFF") and header[8:12] in (b"AVI ", b"WEBP")
-        or header.lstrip().lower().startswith(b"<svg")
-    )
-
-
-def has_model_origin(checks, asset, assets):
+def has_model_origin(checks, asset, assets, *, planning=True):
     """Both model kinds must reach a supported scene; origin_guard checks edges and hashes."""
     from origin_guard import model_file
+    from model_source_guard import native_source, scene_driver
     pending, seen = [asset], set()
     while pending:
         node = pending.pop()
@@ -181,8 +162,13 @@ def has_model_origin(checks, asset, assets):
         if not concrete(name):
             continue
         suffix = posixpath.splitext(name)[1].lower()
-        if model_file(node) or (suffix in SCENE_SUFFIXES and procedural_scene(checks, origin)):
-            if plausible_scene_file(checks, name):
+        if model_file(node):
+            if native_source(checks, node, planning=planning):
+                return True
+            continue
+        if suffix in SCENE_SUFFIXES:
+            if (procedural_scene(checks, origin, planning=planning)
+                    and scene_driver(checks, node, planning=planning)):
                 return True
             continue
         if suffix not in VIDEO_SUFFIXES or origin.get("category") != "self_rendered":
@@ -247,8 +233,8 @@ def marker_asset_ids(data, shot_ids):
 
 
 def guarded_visual_sample(data):
-    """Direct markers need a scoped receipt even on a native shot without a backdrop."""
-    if hybrid_choice(data) is not None:
+    """Model and marker inputs still need scoped receipts without a backdrop."""
+    if hybrid_choice(data) is not None or has_3d_inputs(data):
         return True
     sample = obj(obj(obj(data.get("qa")).get("visual_frames")).get("animation"))
     return bool(marker_asset_ids(data, [obj(row).get("shot_id") for row in seq(sample.get("shot_intervals"))]))
@@ -286,6 +272,7 @@ def validate_input_roles(checks, plan, stage=None, shot_ids=None):
         if stage == "G3":
             timeline = seq(checks.record("visual_frames.animation").get("shot_intervals"))
             shot_ids = [*shot_ids, *(obj(row).get("shot_id") for row in timeline)]
+    verified_models = {}
     for shot in shots:
         sid = shot.get("id")
         if not concrete(sid) or shot_ids is not None and sid not in shot_ids:
@@ -307,8 +294,11 @@ def validate_input_roles(checks, plan, stage=None, shot_ids=None):
             if model:
                 if not checks.need(not flat_image(asset), f"{prefix} {aid} image cannot be a 3D model"):
                     continue
-                checks.need(has_model_origin(checks, asset, assets),
-                            f"{prefix} {aid} needs a traceable native 3D source or a documented procedural scene")
+                if aid not in verified_models:
+                    verified_models[aid] = has_model_origin(checks, asset, assets, planning=not stage)
+                checks.need(verified_models[aid],
+                            f"{prefix} {aid} needs a traceable native 3D source (OBJ mesh or current geometry_import)"
+                            " or a documented procedural scene")
             if kind in ("audio", "font") or not three_d(shot) and mode != "plate_only":
                 continue
             if plan:

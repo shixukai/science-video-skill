@@ -42,7 +42,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import subprocess
@@ -386,13 +386,15 @@ def _validate_release_candidate_qa(
 
 def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path], *,
                  release: bool, force: bool, covers: list[Path], tracked: dict[str, Path],
+                 voice_bindings: dict[str, dict[str, str]],
                  asserted: str | None = None) -> tuple[str, list[dict[str, str]]]:
     """Apply the same evidence and status assertion to the inputs and the packaged bytes."""
     try:
         overrides = _validate_release_candidate_qa(
             qa_files, episodes=episodes, masters=masters, covers=covers, force=release and force)
         for packet in episodes:
-            if _validate_release_candidate_voice(packet, force=release and force, tracked=tracked):
+            if _validate_release_candidate_voice(packet, force=release and force, tracked=tracked,
+                                                 binding=voice_bindings.get(packet.name)):
                 overrides.append({"scope": "non_clone_mandarin", "packet": f"materials/records/{packet.name}"})
         status = "local_checks_pass"
     except (ValueError, OSError) as exc:
@@ -405,39 +407,51 @@ def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path]
     return status, overrides
 
 
-def _has_explicit_voice_override(nar: dict[str, Any], gen: dict[str, Any] | None) -> bool:
-    placeholders = {"", "pending", "not_reviewed", "blocked", "auto", "fallback", "default", "n/a", "none", "待审", "待验"}
-    for obj in (nar, gen):
-        ov = obj.get("voice_override") if isinstance(obj, dict) else None
-        if not isinstance(ov, dict):
-            continue
-        if not (ov.get("authorized_chinese_fallback") is True or ov.get("authorized_non_clone_mandarin") is True):
-            continue
-        auth_ref = ov.get("user_authorization_reference") or ov.get("confirmation_reference")
-        ref_s = str(auth_ref or "").strip().lower()
-        if ref_s and ref_s not in placeholders and "series default" not in ref_s:
-            return True
-    return False
+_VOICE_GROUPS = ("qa", "materials/records", "materials/audio")
 
 
-def _generation_record(nar: dict[str, Any], tracked: dict[str, Path]) -> dict[str, Any] | None:
+def _voice_binding(packet: Path, planned: dict[str, Path]) -> dict[str, str]:
+    """Bind only this packet's declared source to its exact, possibly flattened, destination."""
+    nar = _read_optional_json(packet).get("narration")
+    ref = nar.get("generation_record") if isinstance(nar, dict) else None
+    name = ref.get("file") if isinstance(ref, dict) else None
+    if not isinstance(name, str) or not name:
+        return {}
+    source = Path(name.replace("\\", "/")).as_posix()
+    matches = [dest for dest, path in planned.items()
+               if Path(dest).parent.as_posix() in _VOICE_GROUPS
+               and path.is_relative_to(packet.parent) and path.relative_to(packet.parent).as_posix() == source
+               and path.resolve().is_relative_to(packet.parent)]
+    # Preserve a failed match through review-pending: never retry by basename at approval.
+    return {source: matches[0]} if len(matches) == 1 else {}
+
+
+def _generation_record(nar: dict[str, Any], tracked: dict[str, Path],
+                       binding: dict[str, str] | None) -> dict[str, Any] | None:
     """Read the exact declared JSON once. Never search parent folders for a same-name record."""
     ref = nar.get("generation_record")
     if ref is None or (isinstance(ref, dict) and not any(ref.values())):
-        return None  # Segmented voiceovers can have an empty single-record slot.
+        return None  # Accepted reuse and segmented voiceovers can leave this empty.
     name = ref.get("file") if isinstance(ref, dict) else None
     if not isinstance(name, str) or not name.strip():
         raise ValueError("Missing narration generation_record.file")
     rel = Path(name.replace("\\", "/"))
-    if rel.is_absolute() or ".." in rel.parts or rel.suffix.lower() != ".json":
+    if (rel.is_absolute() or PureWindowsPath(name).anchor or ".." in rel.parts or rel.suffix.lower() != ".json"
+            or not name.lower().endswith(".json") or "\x00" in name):
         raise ValueError(f"Invalid generation_record path: {name}")
-    # Preserve the source group when translating the episode-relative file to a bundle path.
-    groups = {".": "materials/records", "records": "materials/records", "audio": "materials/audio",
-              "materials/records": "materials/records", "materials/audio": "materials/audio", "qa": "qa"}
-    group = groups.get(rel.parent.as_posix())
-    path = tracked.get(f"{group}/{rel.name}") if group else None
+    if binding is None:
+        # Older packages recorded only the standard layout, never arbitrary source directories.
+        groups = {".": "materials/records", "records": "materials/records", "audio": "materials/audio",
+                  "materials/records": "materials/records", "materials/audio": "materials/audio", "qa": "qa"}
+        group = groups.get(rel.parent.as_posix())
+        dest = f"{group}/{rel.name}" if group else None
+    else:
+        dest = binding.get(rel.as_posix())
+    allowed = [f"{group}/{rel.name}" for group in _VOICE_GROUPS]
+    path = tracked.get(dest) if dest in allowed else None
     if path is None or not path.is_file():
-        raise ValueError(f"Missing or untracked generation_record: {name}; include its QA, records or audio directory")
+        raise ValueError(f"Missing, ambiguous or untracked generation_record: {name}; "
+                         "include its exact QA, records or audio directory once")
     raw = path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != ref.get("sha256"):
         raise ValueError(f"Stale generation_record SHA-256: {name}")
@@ -455,50 +469,38 @@ def _validate_release_candidate_voice(
     *,
     force: bool = False,
     tracked: dict[str, Path],
+    binding: dict[str, str] | None,
 ) -> bool:
-    """Return True only when promotion actually relies on a CLI voice override."""
-    if episode_json is None or not episode_json.is_file():
-        return False
+    """Verify synthetic evidence in any language; only Mandarin needs the clone policy."""
+    from check_episode import _has_explicit_mandarin_voice_override, _is_creator_clone_record, voice_reuse_flags
+
     ep = _read_optional_json(episode_json)
-    if not isinstance(ep, dict):
-        return False
     nar = ep.get("narration")
-    if not isinstance(nar, dict):
+    if not isinstance(nar, dict) or nar.get("voice_type") != "synthetic":
         return False
+    gen_data = _generation_record(nar, tracked, binding)
+    claimed, valid_reuse = voice_reuse_flags(nar)
+    if claimed and not valid_reuse:
+        raise ValueError("narration: existing accepted audio reference/hash required")
+    design = ep.get("design")
+    cloud = isinstance(design, dict) and design.get("production_route") == "google_flow"
+    if valid_reuse and not cloud:
+        return False
+    if gen_data is None:
+        # G5 checks ordered segments independently. A preset, location or --force
+        # is never a substitute for missing single-run evidence.
+        manifest = nar.get("generation_manifest")
+        if (isinstance(manifest, dict) and isinstance(manifest.get("file"), str) and manifest["file"].strip()
+                and isinstance(manifest.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", manifest["sha256"])):
+            return False
+        raise ValueError("Missing narration generation_record for synthetic audio")
+
     lang_raw = str(nar.get("language") or "zh-CN").strip().lower()
     if not (lang_raw.startswith("zh") or lang_raw == "chinese"):
         return False
-    if nar.get("voice_type") != "synthetic":
+    if _has_explicit_mandarin_voice_override(nar, gen_data):
         return False
-    reuse = nar.get("reuse_record")
-    if isinstance(reuse, dict) and str(reuse.get("reference") or "").strip():
-        return False
-
-    gen_data = _generation_record(nar, tracked)
-    if _has_explicit_voice_override(nar, gen_data):
-        return False
-
-    if isinstance(gen_data, dict):
-        is_clone = (
-            (gen_data.get("provider") == "IndexTTS" and gen_data.get("backend") == "local_indextts2")
-            or (gen_data.get("provider") == "Qwen3-TTS" and gen_data.get("backend") == "local_qwen3_tts_clone")
-        )
-    else:
-        exc = nar.get("execution") if isinstance(nar.get("execution"), dict) else {}
-        loc_s = str(exc.get("location") or "").lower()
-        is_clone = (
-            exc.get("mode") == "local_project"
-            and (
-                "indextts" in loc_s
-                or "qwen3-tts-12hz-1.7b-base" in loc_s
-                or nar.get("voice_preset_id") in (
-                    "mandarin-indextts25-clone-polished-v1",
-                    "mandarin-qwen3-base-clone-polished-v1",
-                )
-            )
-        )
-
-    if not is_clone:
+    if not _is_creator_clone_record(gen_data):
         if force:
             return True
         raise ValueError(
@@ -965,6 +967,7 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
         raise ValueError("Current episode delivery manifest required")
     records = {r["rel_path"] for r in (manifest.get("materials") or {}).get("records", [])}
     masters, episodes = [], []
+    voice_bindings = {}
     for row in (manifest.get("videos") or {}).get("masters", []):
         rel = row["rel_path"]
         packet = row.get("episode_record", "materials/records/episode.json")
@@ -973,6 +976,10 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
             raise ValueError("Master and episode packet must be tracked in this bundle")
         masters.append(src / rel)
         episodes.append(src / packet)
+        if "generation_records" in row:
+            if not isinstance(row["generation_records"], dict):
+                raise ValueError(f"Invalid generation_record binding for {packet}")
+            voice_bindings[Path(packet).name] = row["generation_records"]
     qa_files = _list_clean_files(src / "qa", {".json"})
     tracked = {r["rel_path"] for r in manifest.get("qa_files", [])}
     if any(p.relative_to(src).as_posix() not in tracked for p in qa_files):
@@ -993,7 +1000,7 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     gate, scopes = _gate_status(
         qa_files, episodes, masters, release=True, force=force if promoting else saved is not None,
         covers=[src / c["rel_path"] for c in kit["covers"]],
-        tracked={rel: src / rel for rel in tracked | records | audio},
+        tracked={rel: src / rel for rel in tracked | records | audio}, voice_bindings=voice_bindings,
     )
     expected = _creator_override(manifest, scopes)
     if promoting:
@@ -1389,9 +1396,10 @@ def cmd_stage(args: argparse.Namespace) -> int:
             "qa": qa_inputs, "materials/script": script_inputs, "materials/captions": caption_inputs,
             "materials/records": record_inputs, "materials/audio": audio_inputs,
         })
+        voice_bindings = {packet.name: _voice_binding(packet, planned) for packet in episodes}
         initial_gate, initial_scopes = _gate_status(
             qa_inputs, episodes, masters, release=release, force=args.force, covers=covers,
-            tracked=planned, asserted=args.gate_status,
+            tracked=planned, voice_bindings=voice_bindings, asserted=args.gate_status,
         )
         if args.dry_run:
             print(json.dumps({
@@ -1464,12 +1472,13 @@ def cmd_stage(args: argparse.Namespace) -> int:
             packet_paths = [f"materials/records/{p.name}" for p in episodes]
             for row, packet_path in zip(master_rows, packet_paths):
                 row["episode_record"] = packet_path
+                row["generation_records"] = voice_bindings[Path(packet_path).name]
             gate_status, scopes = _gate_status(
                 [tmp_dir / row["rel_path"] for row in qa_rows],
                 [tmp_dir / rel for rel in packet_paths],
                 [tmp_dir / row["rel_path"] for row in master_rows],
                 release=release, force=args.force, covers=[tmp_dir / row["rel_path"] for row in cover_rows],
-                tracked={rel: tmp_dir / rel for rel in planned},
+                tracked={rel: tmp_dir / rel for rel in planned}, voice_bindings=voice_bindings,
                 asserted=args.gate_status,
             )
             if (gate_status, scopes) != (initial_gate, initial_scopes):

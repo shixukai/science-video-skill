@@ -234,6 +234,19 @@ def local_indextts2_execution(execution):
     )
 
 
+def voice_reuse_flags(narration):
+    """Return (claimed, valid); an unreviewed take is not accepted reuse."""
+    reuse = narration.get("reuse_record")
+    if not isinstance(reuse, dict) or reuse.get("status") != "previously_accepted":
+        return False, False
+    reference = reuse.get("reference")
+    digest = narration.get("audio_sha256")
+    valid = (isinstance(reference, str) and bool(reference.strip())
+             and isinstance(digest, str) and bool(re.fullmatch(r"[0-9a-f]{64}", digest))
+             and reuse.get("audio_sha256") == digest)
+    return True, valid
+
+
 def _has_explicit_mandarin_voice_override(narration, generated=None):
     """Return True iff Mandarin non-clone fallback carries an explicit non-placeholder user override."""
     placeholders = {"", "pending", "not_reviewed", "blocked", "auto", "fallback", "default", "n/a", "none", "待审", "待验"}
@@ -993,8 +1006,7 @@ def check(data, root, stage, *, stored_video=None):
         require(narration_id in assets and assets[narration_id].get("kind") == "audio", "narration: asset_id must reference an audio asset")
     if voice_type == "synthetic":
         require(nonempty(narration.get("disclosure")), "narration: synthetic voice disclosure required")
-    reuse = narration.get("reuse_record", {})
-    reused = isinstance(reuse, dict) and reuse.get("status") == "previously_accepted"
+    reused, valid_reuse = voice_reuse_flags(narration)
     execution = narration.get("execution", {})
     execution = execution if isinstance(execution, dict) else {}
 
@@ -1051,8 +1063,7 @@ def check(data, root, stage, *, stored_video=None):
     if complete or (cloud_narration and ready):
         if voice_type == "synthetic":
             if reused:
-                require(nonempty(reuse.get("reference")) and reuse.get("audio_sha256") == narration.get("audio_sha256")
-                        and nonempty(reuse.get("audio_sha256")), "narration: existing accepted audio reference/hash required")
+                require(valid_reuse, "narration: existing accepted audio reference/hash required")
             if not has_manifest and (cloud_narration or not reused):
                 record_ref = narration.get("generation_record", {})
                 record_ref = record_ref if isinstance(record_ref, dict) else {}
@@ -1372,6 +1383,7 @@ VALIDATION_RESOURCE_PATHS = (
     "scripts/feedback_guard.py",
     "scripts/global_skill.py",
     "scripts/label_permission_guard.py",
+    "scripts/model_source_guard.py",
     "scripts/narration_wording.py",
     "scripts/opening_alignment_guard.py",
     "scripts/opening_hook.py",
