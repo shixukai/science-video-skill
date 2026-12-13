@@ -61,7 +61,7 @@ class TopicSelectionAcceptance(unittest.TestCase):
         screen = fixture.synthetic_editorial_screen(self.title)
         screen["engineering_reach"] = fixture.synthetic_engineering_reach()
         del screen["daily_reach"]
-        return {"category_id": "civil-underground", "topic": self.topic,
+        return {"category_id": "civil-bridges", "topic": self.topic,
                 "title": self.title, "mechanisms": self.mechanisms,
                 "editorial_screen": screen, "duplicate_check": receipt}
 
@@ -76,7 +76,7 @@ class TopicSelectionAcceptance(unittest.TestCase):
 
     def test_both_cli_checks_accept_the_control_but_evidence_variants_fail(self):
         self.seed()
-        self.assertEqual(self.cli(ROUTER, "load", self.round, "civil-underground").returncode, 0)
+        self.assertEqual(self.cli(ROUTER, "load", self.round, "civil-bridges").returncode, 0)
         code, receipt = self.receipt()
         self.assertEqual((code, receipt["status"]), (0, "clear"))
         self.assertEqual(self.check_outline(self.row(receipt))[:2], (0, 0))
