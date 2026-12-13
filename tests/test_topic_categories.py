@@ -1,0 +1,176 @@
+"""Behavioral checks for isolated, single-category topic discovery."""
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / "skills/science-video-topic-selection"
+SCRIPT = "scripts/topic_category.py"
+STANDARDS = SKILL / "references/categories"
+CIVIL = "civil-underground"
+MOTION = "mechanisms-transmission"
+
+def module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    obj = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(obj)
+    return obj
+
+
+sync = module("sync_companion_skills", ROOT / "scripts/sync_companion_skills.py")
+router = module("topic_category", SKILL / SCRIPT)
+
+
+class TopicCategoryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        self.run_dir = self.work / "private run"
+        self.run_dir.mkdir()
+
+    def cli(self, *args, skill=SKILL, ok=True):
+        result = subprocess.run([sys.executable, "-X", "utf8", str(skill / SCRIPT), *args],
+                                cwd=self.work, capture_output=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0 if ok else 2, result.stderr)
+        if not ok:
+            self.assertEqual(result.stdout, "")
+        return result.stdout
+
+    def test_routes_match_catalog_and_independent_files(self):
+        series = json.loads((ROOT / "config/series-profile.json").read_text(encoding="utf-8"))
+        collections = series["operations"]["douyin_collections"]["collections"]
+        groups = json.loads((SKILL / "config/category-routes.json").read_text(encoding="utf-8"))
+        self.assertEqual([(g["id"], g["title"]) for g in groups],
+                         [(g["id"], g["title"]) for g in collections])
+        self.assertEqual([len(g["leaves"]) for g in groups], [6, 6, 4, 5])
+        routes = router.routes()
+        self.assertEqual(set(routes), {p.stem for p in STANDARDS.glob("*.md")})
+        for key in routes:
+            self.assertNotRegex(router.standard_text(key), r"\]\(|\w+\.md\b", key)
+
+    def test_installed_cli_returns_only_the_requested_standard(self):
+        home = self.work / "synthetic home"
+        sync.install(sync.plan_sync(ROOT / "skills", home))
+        installed = home / "skills" / SKILL.name
+        self.assertTrue((installed / "SKILL.md").is_file())
+        index = self.cli("index", skill=installed)
+        self.assertEqual(len(index.splitlines()), 21)
+        for key in router.routes():
+            with self.subTest(category=key):
+                self.assertIn(key, index)
+                run_dir = self.work / key
+                run_dir.mkdir()
+                mode = ["--commissioned"] if key == "astronomy-space" else []
+                result = self.cli("load", run_dir, key, *mode, skill=installed)
+                self.assertEqual(result, (STANDARDS / f"{key}.md").read_text(encoding="utf-8"))
+
+    def test_one_file_read_and_no_switch_on_retry(self):
+        opened = []
+        original = Path.open
+
+        def trace(p, *args, **kwargs):
+            if p.suffix == ".md":
+                opened.append(p)
+            return original(p, *args, **kwargs)
+
+        with patch.object(Path, "open", trace):
+            router.routes()
+            self.assertEqual(opened, [])
+            router.load(self.run_dir, CIVIL)
+            with self.assertRaises(ValueError):
+                router.load(self.run_dir, MOTION)
+            with self.assertRaises(ValueError):
+                router.load(self.run_dir, CIVIL, commissioned=True)
+        self.assertEqual(opened, [STANDARDS / f"{CIVIL}.md"])
+        self.assertEqual(self.cli("load", self.run_dir, CIVIL), router.standard_text(CIVIL))
+
+    def test_invalid_or_multiple_ids_do_not_bind_or_emit_a_standard(self):
+        for keys in ((), ("peak_engineering",), ("../editorial-screen",), (CIVIL, MOTION),
+                     (CIVIL + "," + MOTION,), ("",)):
+            self.cli("load", self.run_dir, *keys, ok=False)
+        self.assertEqual(list(self.run_dir.iterdir()), [])
+
+    def test_commissioned_only_route_cannot_enter_editorial_pool(self):
+        self.cli("load", self.run_dir, "astronomy-space", ok=False)
+        self.assertEqual(list(self.run_dir.iterdir()), [])
+        self.cli("load", self.run_dir, "astronomy-space", "--commissioned")
+        source = self.work / "outline.json"
+        source.write_text('{"items":[{"category_id":"astronomy-space"}]}', encoding="utf-8")
+        self.cli("check", self.run_dir, source, ok=False)
+
+    def test_outline_requires_the_bound_leaf_on_every_row(self):
+        source = self.work / "outline.json"
+        row = {"category_id": CIVIL}
+        valid = json.dumps({"items": [row, row]})
+        source.write_text(valid, encoding="utf-8")
+        self.cli("check", self.run_dir, source, ok=False)
+        self.cli("load", self.run_dir, CIVIL)
+        self.assertIn("topic-outline", self.cli("check", self.run_dir, source))
+        for items in ([], [row, {}], [row, {"category_id": MOTION}], [row, None]):
+            source.write_text(json.dumps({"items": items}), encoding="utf-8")
+            self.cli("check", self.run_dir, source, ok=False)
+        source.write_text('{"items":[{"category_id":"x","category_id":"civil-underground"}]}',
+                          encoding="utf-8")
+        self.cli("check", self.run_dir, source, ok=False)
+
+    def test_missing_or_invalid_standard_fails_closed_and_same_leaf_can_retry(self):
+        original = Path.read_text
+        source = self.work / "outline.json"
+        source.write_text(json.dumps({"items": [{"category_id": CIVIL}]}), encoding="utf-8")
+        for bad in (FileNotFoundError(), "", "# Incomplete"):
+            def broken(p, *args, **kwargs):
+                if p == STANDARDS / f"{CIVIL}.md":
+                    if isinstance(bad, Exception):
+                        raise bad
+                    return bad
+                return original(p, *args, **kwargs)
+
+            with patch.object(Path, "read_text", broken):
+                with self.assertRaises((OSError, ValueError)):
+                    router.load(self.run_dir, CIVIL)
+                with self.assertRaises((OSError, ValueError)):
+                    router.check(self.run_dir, source)
+            with self.assertRaises(ValueError):
+                router.load(self.run_dir, MOTION)
+        self.assertEqual(router.load(self.run_dir, CIVIL), router.standard_text(CIVIL))
+
+    def test_change_in_one_category_cannot_affect_another(self):
+        original = Path.read_text
+        before = router.load(self.run_dir, CIVIL)
+        other = self.work / "other"
+        other.mkdir()
+        sibling = STANDARDS / f"{MOTION}.md"
+        source = self.work / "outline.json"
+        source.write_text(json.dumps({"items": [{"category_id": MOTION}]}), encoding="utf-8")
+        routes = router.routes()
+
+        def changed(p, *args, **kwargs):
+            result = original(p, *args, **kwargs)
+            return result + "\nNew machine-only rule." if p == sibling else result
+
+        with patch.object(Path, "read_text", changed):
+            self.assertIn("machine-only", router.load(other, MOTION))
+            self.assertEqual(router.load(self.run_dir, CIVIL), before)
+            self.assertEqual(router.routes(), routes)
+            router.check(other, source)
+            with self.assertRaises(ValueError):
+                router.check(self.run_dir, source)
+
+    def test_run_directory_and_corrupt_binding_fail_closed(self):
+        for path in (SKILL, ROOT, STANDARDS, self.work / "missing"):
+            with self.assertRaises(ValueError):
+                router.binding_path(path)
+        binding = self.run_dir / router.BINDING
+        binding.write_bytes(b"")
+        self.cli("load", self.run_dir, CIVIL, ok=False)
+        self.assertEqual(binding.read_bytes(), b"")
+
+
+if __name__ == "__main__":
+    unittest.main()

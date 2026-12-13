@@ -1,0 +1,31 @@
+[
+  {"id":"everyday_mechanisms","title":"透视日常造物","leaves":[
+    {"id":"tools-fasteners","title":"工具与连接件","outcome":"How a hand tool or a reusable joint grips, moves or releases a part"},
+    {"id":"appliances-home","title":"家电与家居","outcome":"What a household system or appliance cycle does to its surroundings or contents"},
+    {"id":"food-cooking","title":"食品与烹饪","outcome":"What changes in the food during preparation or storage"},
+    {"id":"packaging-materials","title":"包装与日用材料","outcome":"How a seal, coating, film or consumer material behaves in use"},
+    {"id":"personal-electronics","title":"个人电子与信息","outcome":"What a consumer device senses, infers, communicates or displays"},
+    {"id":"mobility-protection","title":"日常出行与防护","outcome":"How personal travel equipment, footwear or a restraint interacts with its user"}
+  ]},
+  {"id":"peak_engineering","title":"解码巅峰工程","leaves":[
+    {"id":"mechanisms-transmission","title":"机械机构与传动","outcome":"How an industrial mechanism transmits, interrupts or redirects motion or force"},
+    {"id":"civil-underground","title":"土木与地下空间","outcome":"How a built structure fits, takes shape, carries loads or interacts with the site"},
+    {"id":"transport-systems","title":"交通与运载系统","outcome":"How a vehicle, passenger or load moves through a route or transfer"},
+    {"id":"energy-power","title":"能源与动力","outcome":"Where energy goes during conversion, storage or delivery"},
+    {"id":"manufacturing-automation","title":"制造与自动化","outcome":"Where a production process determines product properties, defects, yield or flow"},
+    {"id":"precision-measurement","title":"精密仪器与检测","outcome":"What a specialized instrument can distinguish and under what limits"}
+  ]},
+  {"id":"earth_and_cosmos","title":"丈量天地寰宇","leaves":[
+    {"id":"weather-atmosphere","title":"天气与大气","outcome":"What changes in the air, clouds, precipitation or atmospheric light"},
+    {"id":"geology-landforms","title":"地质与地貌","outcome":"How terrain, sediment or rock features form or change"},
+    {"id":"hydrology-oceans","title":"水文与海洋","outcome":"Where water moves, accumulates or mixes on Earth"},
+    {"id":"astronomy-space","title":"天文与空间","outcome":"How celestial behavior or a space observation changes","commissioned_only":true}
+  ]},
+  {"id":"life_and_senses","title":"探秘生命法则","leaves":[
+    {"id":"animal-structure-behavior","title":"动物结构与行为","outcome":"What enables a particular animal's action or response"},
+    {"id":"plants-fungi","title":"植物与真菌","outcome":"How a plant or fungus grows, transports resources, disperses or responds"},
+    {"id":"microbes-symbiosis","title":"微生物与共生","outcome":"What a microbial role or exchange between partners contributes"},
+    {"id":"human-physiology-perception","title":"人体生理与感知","outcome":"What a person experiences or how the body responds"},
+    {"id":"ecology-evolution","title":"生态与演化","outcome":"Why a pattern occurs across populations, environments or generations"}
+  ]}
+]
