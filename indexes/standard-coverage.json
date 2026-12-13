@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "821225f0b8032abbabf8acbe4c67f7800b971e55b5a52ef7a0729348bf52e357",
+      "sha256": "0779ff3743b443af6085946eca3e3d2d8a7b7decd0d28f726d985d6706761a54",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "b528726527093f52abc84bb9fff4afeba50db98c39d91dcc35656b00cb60fea7",
+      "sha256": "6c36e8b9b14e744881dbe1518e7405b3d1e5a7e4c0ad4a70c25c2e4eb6e9b544",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
@@ -197,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "5b945873c63e3f92678df3555465e4426ccb4c2e330264adff78733153988bff",
+      "sha256": "fb7c2a00dcb39acca885e4651fff1b1a4f007f05bc71c48e2ee7ea52f22ebadc",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",

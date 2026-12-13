@@ -11,7 +11,7 @@ from task_scope import cover_keys, validate_scope
 from subject_motion import validate as validate_subject_motion
 from cover_guard import validate_cover_review
 from render_gate import check_baseline, validate_final_execution, validate_roughcut_execution, validate_sample_execution
-from scene_context_guard import concrete, dependency_id_errors, hybrid_choice, validate_composite_review
+from scene_context_guard import concrete, dependency_id_errors, guarded_visual_sample, hybrid_choice, validate_composite_review
 from topic_selection_guard import validate_topic_selection
 from connection_guard import validate_connection_review
 from feedback_guard import validate_feedback
@@ -143,7 +143,7 @@ def dependencies(data, representative=False):
  design=obj(data.get('design'));animation=obj(obj(obj(data.get('qa')).get('visual_frames')).get('animation'))
  selected={x for x in seq(animation.get('step_ids')) if text(x)}
  selected_shots={i for coverage in seq(obj(data.get('topic_alignment')).get('coverage')) for step in relation_steps(coverage) if text(obj(step).get('id')) and obj(step).get('id') in selected for i in seq(obj(step).get('shot_ids')) if text(i)}
- if representative and hybrid_choice(data) is not None:
+ if representative and guarded_visual_sample(data):
   selected_shots.update(obj(row).get('shot_id') for row in seq(animation.get('shot_intervals')) if text(obj(row).get('shot_id')))
  used=set()
  for shot in seq(data.get('shots')):
@@ -1062,7 +1062,7 @@ class Checks:
    sample_ids=dependencies(self.data,True)[1]
    validate_connection_review(self,'G3',sample_ids)
    animation=self.record('visual_frames.animation')
-   if expanding and hybrid_choice(self.data) is not None:
+   if expanding and guarded_visual_sample(self.data):
     validate_sample_execution(self,check_baseline(self))
    validate_composite_review(self,'G3',sample_ids,expanding=expanding)
    validate_subject_motion(self,animation.get('subject_motion'),obj(animation.get('viewing')),'G3',policy['subject_motion'],set(x for x in seq(animation.get('step_ids')) if text(x)))

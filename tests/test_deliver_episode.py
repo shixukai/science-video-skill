@@ -299,7 +299,9 @@ class DeliverEpisodeTests(unittest.TestCase):
         ep_json = work / "episode.json"
         ep_json.write_text(json.dumps({
             "episode_id": slug, "deliverables": {"video": master.name},
-            "qa": {"reviewed_sha256": {"video": deliver.sha256_file(master)}},
+            "qa": {"reviewed_sha256": {"video": deliver.sha256_file(master),
+                                        "cover_3_4": deliver.sha256_file(cover34),
+                                        "cover_4_3": deliver.sha256_file(cover43)}},
             "title": "电水壶为什么水开就自动断电？",
             "cover_topic": "电水壶双金属片",
             "douyin_collection": {"title": "透视日常造物"},
@@ -327,6 +329,224 @@ class DeliverEpisodeTests(unittest.TestCase):
             "ep_json": ep_json,
         }
 
+    def _cover_receipt(self, files, ratio="4_3", *, palette="dark_ocean_gold", name=None, digest=None):
+        path = files["qa_dir"] / (name or f"receipt-{ratio}.json")
+        path.write_text(json.dumps({
+            "tool": "scripts/compose_cover.py", "ratio_key": "cover_" + ratio,
+            "typography": {"palette": palette},
+            "files": {"export": {"sha256": digest or deliver.sha256_file(files["cover" + ratio.replace("_", "")])}},
+        }), encoding="utf-8")
+        return path
+
+    def _delivery_case(self, root):
+        files = self._seed_workspace(root / "source", "case")
+        self._write_receipt(files)
+        base = ["--archive-root", str(root / "out"), "--slug", "case"]
+        stage = ["stage", *base, "--master", str(files["master"]), "--episode-json", str(files["ep_json"]),
+                 "--qa-dir", str(files["qa_dir"]), "--yes"]
+        return files, base, stage
+
+    def test_supplied_cover_must_match_the_reviewed_primary_master_and_ratio(self):
+        for mode in ("replaced", "wrong-ratio", "secondary-only", "missing-hash", "video-only", "other-ratio"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                self._cover_receipt(files)
+                cover = files["cover43"]
+                packet = json.loads(files["ep_json"].read_bytes())
+                if mode in ("missing-hash", "video-only", "other-ratio"):
+                    if mode == "missing-hash":
+                        del packet["qa"]["reviewed_sha256"]["cover_4_3"]
+                    elif mode == "video-only":
+                        packet["delivery_scope"] = "video_only"
+                    else:
+                        packet["requested_cover_keys"] = ["cover_3_4"]
+                    files["ep_json"].write_text(json.dumps(packet))
+                    self._write_receipt(files)
+                elif mode == "wrong-ratio":
+                    cover.write_bytes(files["cover34"].read_bytes())
+                    self._cover_receipt(files)
+                else:
+                    cover.write_bytes(b"new cover")
+                    if mode == "secondary-only":
+                        second = root / "second.mp4"
+                        second.write_bytes(b"second master")
+                        packet["deliverables"]["video"] = second.name
+                        packet["qa"]["reviewed_sha256"].update(
+                            video=deliver.sha256_file(second), cover_4_3=deliver.sha256_file(cover))
+                        ep2 = root / "second.json"
+                        ep2.write_text(json.dumps(packet))
+                        (files["qa_dir"] / "second.json").write_text(json.dumps(self._receipt(ep2)))
+                        self._cover_receipt(files)
+                        stage += ["--master", str(second), "--episode-json", str(ep2)]
+                stage += ["--cover", str(cover)]
+                direct = stage + ["--target", "release-candidate", "--force"]
+                for args in (direct + ["--dry-run"], direct):
+                    rc, result = _run_cli(args)
+                    self.assertEqual(rc, 2, result)
+                    self.assertIn("cover_4_3", result["message"])
+                self.assertEqual(_run_cli(stage + ["--gate-status", "blocked"])[0], 0)
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                self.assertFalse((root / "out/release-candidate/case").exists())
+
+    def test_cover_receipt_order_never_grants_a_palette_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            self._cover_receipt(files, palette="daylight_navy", name="light.json")
+            old = self._cover_receipt(files, name="a-old.json", digest="f" * 64)
+            direct = stage + ["--target", "release-candidate", "--cover", str(files["cover43"])]
+            for path in ("a-old.json", "z-old.json"):
+                if old.name != path:
+                    old = old.rename(old.with_name(path))
+                rc, result = _run_cli(direct)
+                self.assertEqual(rc, 2, result)
+                self.assertIn("daylight_navy", result["message"])
+            self.assertEqual(_run_cli(direct + ["--force"])[0], 0)
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+            self._cover_receipt(files, name="z-old.json")
+            rc, result = _run_cli(direct + ["--replace", "--force"])
+            self.assertEqual(rc, 2, result)
+            self.assertIn("conflicting", result["message"].lower())
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+
+    def test_cover_receipt_requires_matching_export_even_for_dark_palette(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            direct = stage + ["--target", "release-candidate"]
+            self._cover_receipt(files, digest="0" * 64)
+            self.assertEqual(_run_cli(direct + ["--cover", str(files["cover43"]), "--force"])[0], 2)
+            # Without a supplied cover, stale receipts are not a staged asset.
+            self.assertEqual(_run_cli(direct)[0], 0)
+            pub = root / "out/release-candidate/case/publish_kit/publish-manifest.json"
+            self.assertEqual(json.loads(pub.read_bytes())["platforms"]["xiaohongshu"]["status"], "needs_4_3_cover")
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+
+    def test_inspect_rechecks_current_cover_not_just_manifest_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            self._cover_receipt(files)
+            self.assertEqual(_run_cli(stage + ["--target", "release-candidate", "--cover", str(files["cover43"])])[0], 0)
+            dest = root / "out/release-candidate/case"
+            dm = dest / "delivery-manifest.json"
+            manifest = json.loads(dm.read_bytes())
+            kit = manifest["publish_kit"]
+            row = kit["covers"][0]
+            cover = dest / row["rel_path"]
+            cover.write_bytes(b"other")
+            row.update(bytes=cover.stat().st_size, sha256=deliver.sha256_file(cover))
+            pub = json.loads((dest / "publish_kit/publish-manifest.json").read_bytes())
+            pub["covers"] = kit["covers"]
+            kit["files"] = deliver._write_publish_pair(dest, pub)
+            dm.write_text(json.dumps(manifest))
+            rc, result = _run_cli(["inspect", *base])
+            self.assertEqual(rc, 1, result)
+            self.assertIn("cover_4_3", str(result["errors"]))
+
+    def test_stale_voice_record_cannot_change_engine_or_grant_override(self):
+        for mode in ("engine", "override", "missing-hash"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                path = files["qa_dir"] / "tts.json"
+                path.write_text(json.dumps({"provider": "Edge", "backend": "other"}))
+                ref = {"file": "qa/tts.json", "sha256": deliver.sha256_file(path)}
+                if mode == "missing-hash":
+                    del ref["sha256"]
+                packet = json.loads(files["ep_json"].read_bytes())
+                packet["narration"] = {"voice_type": "synthetic", "generation_record": ref}
+                files["ep_json"].write_text(json.dumps(packet))
+                self._write_receipt(files)
+                record = {"provider": "IndexTTS", "backend": "local_indextts2"}
+                if mode == "override":
+                    record = {"voice_override": {"authorized_non_clone_mandarin": True,
+                                                 "confirmation_reference": "synthetic approval"}}
+                path.write_text(json.dumps(record))
+                direct = stage + ["--target", "release-candidate"]
+                for args in (direct, direct + ["--force", "--dry-run"]):
+                    rc, result = _run_cli(args)
+                    self.assertEqual(rc, 2, result)
+                    self.assertIn("tts.json", result["message"])
+                self.assertEqual(_run_cli(stage)[0], 0)
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+
+    def test_packaged_generation_record_must_be_tracked_and_current(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            records = root / "source/records"
+            records.mkdir()
+            voice = records / "voice.json"
+            voice.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+            # A same-basename record in a different input group isn't the referenced record.
+            (files["qa_dir"] / voice.name).write_bytes(voice.read_bytes())
+            packet = json.loads(files["ep_json"].read_bytes())
+            packet["narration"] = {"voice_type": "synthetic", "generation_record": {
+                "file": "records/voice.json", "sha256": deliver.sha256_file(voice)}}
+            files["ep_json"].write_text(json.dumps(packet))
+            self._write_receipt(files)
+            direct = stage + ["--target", "release-candidate", "--force"]
+            self.assertEqual(_run_cli(direct + ["--dry-run"])[0], 2)
+            self.assertEqual(_run_cli(direct + ["--records-dir", str(records)])[0], 0)
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+            dest = root / "out/release-candidate/case"
+            dm = dest / "delivery-manifest.json"
+            manifest = json.loads(dm.read_bytes())
+            rows = manifest["materials"]["records"]
+            voice_row = next(r for r in rows if r["rel_path"].endswith("voice.json"))
+            rows.remove(voice_row)
+            dm.write_text(json.dumps(manifest))
+            rc, result = _run_cli(["inspect", *base])
+            self.assertEqual(rc, 1, result)
+            self.assertIn("voice.json", str(result["errors"]))
+            staged = dest / voice_row["rel_path"]
+            staged.write_bytes(staged.read_bytes() + b" ")
+            voice_row.update(sha256=deliver.sha256_file(staged), bytes=staged.stat().st_size)
+            rows.append(voice_row)
+            dm.write_text(json.dumps(manifest))
+            self.assertEqual(_run_cli(["inspect", *base])[0], 1)
+            self.assertEqual(_run_cli(["archive", *base, "--force", "--yes"])[0], 2)
+
+    def test_stage_rejects_output_collisions_before_dry_run_or_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, _, stage = self._delivery_case(root)
+            for arg, name, same in (("--cover", "cover_4x3.png", True), ("--cover", "COVER_4x3.PNG", False),
+                                    ("--publish-copy", "cover_4x3.png", True),
+                                    ("--publish-copy", "Publish-manifest.MD", True),
+                                    ("--publish-copy", "publish-manifest.json", False),
+                                    ("--master", "Delivery-manifest.JSON", False)):
+                path = root / name
+                path.write_bytes(files["cover43"].read_bytes() if same else b"conflict")
+                args = stage + ["--cover", str(files["cover43"]), arg, str(path)]
+                with self.subTest(name=name, arg=arg), mock.patch.object(deliver, "copy_file_verified") as copy:
+                    dry = _run_cli(args + ["--dry-run"])
+                    self.assertEqual(dry[0], 2, dry)
+                    self.assertIn("duplicate", dry[1]["message"].lower())
+                    self.assertEqual(_run_cli(args), dry)
+                    copy.assert_not_called()
+                    self.assertFalse((root / "out").exists())
+
+    def test_temp_package_is_verified_before_exposing_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, _, stage = self._delivery_case(root)
+            write = deliver.write_md_atomic
+
+            def corrupt_after_manifest(path, text):
+                result = write(path, text)
+                if path.name == "delivery-manifest.md":
+                    (path.parent / files["master"].name).write_bytes(b"changed after gate check")
+                return result
+
+            with mock.patch.object(deliver, "write_md_atomic", corrupt_after_manifest):
+                rc, result = _run_cli(stage + ["--target", "release-candidate"])
+                self.assertEqual(rc, 2, result)
+                self.assertIn("sha256", result["message"].lower())
+            self.assertFalse((root / "out/release-candidate/case").exists())
+
     def test_full_lifecycle_manifests_confirmation_and_inspect(self):
         slug = "20261206-kettle-bimetallic-strip"
         with tempfile.TemporaryDirectory() as tmp:
@@ -336,6 +556,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             files = self._seed_workspace(work, slug)
 
             self._write_receipt(files)
+            self._cover_receipt(files)
+            self._cover_receipt(files, "3_4")
             # 1. Emit Manifest #1: Topic Decision (.json + .md)
             td_input = work / "topic-input.json"
             td_input.write_text(json.dumps({
@@ -871,13 +1093,7 @@ class DeliverEpisodeTests(unittest.TestCase):
 
             # Newer passing G5 receipt clears the G5 block, but a light-palette cover receipt is still blocked
             self._write_receipt(files)
-            light_cov = files["qa_dir"] / "cover_3x4_v1_receipt.json"
-            light_cov.write_text(json.dumps({
-                "schema_version": 1,
-                "tool": "scripts/compose_cover.py",
-                "ratio_key": "cover_3_4",
-                "typography": {"palette": "daylight_terracotta"},
-            }), encoding="utf-8")
+            self._cover_receipt(files, "3_4", palette="daylight_terracotta")
             rc_lgt, res_lgt = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -885,6 +1101,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "--target", "release-candidate",
                 "--master", str(files["master"]),
                 "--qa-dir", str(files["qa_dir"]),
+                "--cover", str(files["cover34"]),
                 "--episode-json", str(files["ep_json"]),
                 "--yes",
             ])
@@ -892,13 +1109,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertIn("daylight_terracotta", res_lgt["message"])
             self.assertFalse((archive_root / "release-candidate" / slug).exists())
 
-            # Dark-palette cover receipt allows clean promotion to release-candidate
-            (files["qa_dir"] / "cover_3x4_v2_receipt.json").write_text(json.dumps({
-                "schema_version": 1,
-                "tool": "scripts/compose_cover.py",
-                "ratio_key": "cover_3_4",
-                "typography": {"palette": "dark_terracotta"},
-            }), encoding="utf-8")
+            # Reissue the receipt with a dark palette for this export.
+            self._cover_receipt(files, "3_4")
             rc_ok, res_ok = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -906,6 +1118,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "--target", "release-candidate",
                 "--master", str(files["master"]),
                 "--qa-dir", str(files["qa_dir"]),
+                "--cover", str(files["cover34"]),
                 "--episode-json", str(files["ep_json"]),
                 "--yes",
             ])
@@ -942,7 +1155,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                     "location": "edge-tts-cloud-service",
                     "confirmation_reference": "series default",
                 },
-                "generation_record": {"file": "qa/tts-record-edge.json"},
+                "generation_record": {"file": "qa/tts-record-edge.json", "sha256": deliver.sha256_file(edge_gen)},
             }
             files["ep_json"].write_text(json.dumps(ep_data, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -1036,7 +1249,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                     "location": "/fixture-only/indextts2",
                     "confirmation_reference": "audition #5",
                 },
-                "generation_record": {"file": "qa/tts-record-idx.json"},
+                "generation_record": {"file": "qa/tts-record-idx.json", "sha256": deliver.sha256_file(idx_gen)},
             }
             files["ep_json"].write_text(json.dumps(ep_data, ensure_ascii=False, indent=2), encoding="utf-8")
             self._write_receipt(files)
@@ -1072,7 +1285,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                     "location": "/fixture-only/qwen3-tts-base",
                     "confirmation_reference": "recovered #5 Option 3",
                 },
-                "generation_record": {"file": "qa/tts-record-q3.json"},
+                "generation_record": {"file": "qa/tts-record-q3.json", "sha256": deliver.sha256_file(q3_gen)},
             })
             q3_ep_path = work / "episode_q3.json"
             q3_ep_path.write_text(json.dumps(ep_q3, ensure_ascii=False, indent=2), encoding="utf-8")

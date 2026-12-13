@@ -158,12 +158,51 @@ def episode_hook_errors(data):
     return check_hook_plan(opening, load_policy(), episode=data)
 
 
-def hook_plan_sha256(data):
+def _opening_voice(data, episode_root):
+    """Verify the whole source, but bind only what the opening can play."""
+    if "narration" not in data:
+        return None
+    narration = obj(data.get("narration"))
+    aid = narration.get("asset_id")
+    matches = [obj(a) for a in seq(data.get("assets")) if obj(a).get("id") == aid]
+    if not concrete(aid) or len(matches) != 1 or matches[0].get("kind") != "audio":
+        raise ValueError("opening narration must identify one audio asset")
+    asset = matches[0]
+    name = asset.get("file")
+    if episode_root is None:
+        # Metadata-only callers can compare plans, never mint a verified report.
+        return [aid, name, "declared", asset.get("sha256"), narration.get("audio_sha256")]
+    root = Path(episode_root).resolve()
+    if not concrete(name) or Path(name).anchor or PureWindowsPath(name).anchor:
+        raise ValueError("opening narration needs an episode-relative file")
+    path = (root / name).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValueError("opening narration source missing or outside the episode")
+    if not (asset.get("sha256") == narration.get("audio_sha256") == sha256_file(path)):
+        raise ValueError("opening narration source hash missing or stale")
+
+    # Hash raw samples at the native rate and channel count. A mono downmix
+    # could hide a change to one channel. The hash muxer excludes file tags.
+    probe = _run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                  "stream=sample_rate,channels,channel_layout,start_time", "-of", "json", str(path)])
+    streams = seq(obj(json.loads(probe.stdout)).get("streams"))
+    if probe.stderr or len(streams) != 1:
+        raise ValueError("opening narration audio stream unavailable")
+    run = _run(["ffmpeg", "-v", "error", "-nostdin", "-xerror", "-i", str(path), "-map", "0:a:0",
+                "-t", str(HOOK_SECONDS), "-c:a", "pcm_f64le", "-hash", "sha256", "-f", "hash", "-"])
+    match = re.fullmatch(rb"SHA256=([a-f0-9]{64})", run.stdout.strip())
+    if run.stderr or not match or match[1].decode() == hashlib.sha256(b"").hexdigest():
+        raise ValueError("cannot decode opening narration")
+    return [aid, name, "pcm_f64le", HOOK_SECONDS, streams[0], match[1].decode()]
+
+
+def hook_plan_sha256(data, episode_root=None):
     """Bind the opening, not later QA verdicts or an unrelated high-risk sample."""
     opening = obj(obj(data.get("topic_alignment")).get("opening"))
     ids = seq(opening.get("shot_ids"))
     background = obj(obj(data.get("design")).get("cinematic_2d_background"))
     layers = obj(background.get("composite_shots"))
+    voice = _opening_voice(data, episode_root)
     rows, used = [], set()
     for raw in seq(data.get("shots")):
         shot = obj(raw)
@@ -178,19 +217,21 @@ def hook_plan_sha256(data):
         used.update(asset_ids)
         used.update(aid for _, aid, _ in sources(composite) if concrete(aid))
         rows.append([sid, asset_ids, composite,
-                     {k: book.get(k) for k in ("subject", "action", "framing", "start", "end", "beats")}])
+                     {k: book.get(k) for k in ("subject", "action", "framing", "start", "end", "beats",
+                                              "narration_exact_text")}])
     assets = {a["id"]: a for a in seq(data.get("assets")) if concrete(obj(a).get("id"))}
     versions = {}
     while used:
         aid = used.pop()
-        if aid in versions:
+        # A shot can also reference the same continuous voice asset directly.
+        if aid in versions or (voice and aid == voice[0]):
             continue
         asset = assets.get(aid, {})
         inputs = seq(obj(asset.get("origin")).get("inputs"))
         parents = sorted(i["asset_id"] for i in inputs if concrete(obj(i).get("asset_id")))
         versions[aid] = [asset.get("file"), asset.get("sha256"), parents]
         used.update(parents)
-    context = [data.get("episode_id"), data.get("workflow_version"), opening, rows, versions]
+    context = [data.get("episode_id"), data.get("workflow_version"), opening, rows, versions, voice]
     return hashlib.sha256(json.dumps(context, ensure_ascii=False, sort_keys=True,
                                      separators=(",", ":")).encode()).hexdigest()
 
@@ -475,7 +516,8 @@ def _previews(path, out_dir, stem, rel):
     }
 
 
-def measure(video, policy, captions=None, preview_dir=None, report_path=None, host_relation=None, *, episode=None):
+def measure(video, policy, captions=None, preview_dir=None, report_path=None, host_relation=None, *,
+            episode=None, episode_root=None):
     if host_relation is not None and host_relation not in HOST_RELATIONS:
         raise ValueError("host_relation must be one of " + "/".join(HOST_RELATIONS))
     video = Path(video)
@@ -555,7 +597,7 @@ def measure(video, policy, captions=None, preview_dir=None, report_path=None, ho
     if host_relation is not None:
         report["host_relation"] = host_relation
     if episode is not None and _current(episode):
-        report["opening_plan_sha256"] = hook_plan_sha256(episode)
+        report["opening_plan_sha256"] = hook_plan_sha256(episode, episode_root or video.resolve().parent)
         report["cold_test"].update(matches_selected_visual=None, distinct_candidate_events=None,
                                    candidate_comparison="")
     return report
@@ -622,8 +664,13 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
             except (OSError, ValueError, KeyError, subprocess.SubprocessError):
                 need(False, "cannot verify decoded opening streams")
     if current:
-        need(report.get("opening_plan_sha256") == hook_plan_sha256(data),
-             "missing or stale opening plan; measure with --episode")
+        try:
+            digest = hook_plan_sha256(data, checks.root)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+            need(False, "cannot verify current opening narration source, hashes or decoded audio")
+        else:
+            need(report.get("opening_plan_sha256") == digest,
+                 "missing or stale opening plan; measure with --episode")
     if expected_sha is not None:
         need(video.get("sha256") == expected_sha, "hook report must measure the current reviewed final video")
     window = report.get("window_s")
@@ -733,7 +780,7 @@ def main(argv=None):
             if errors:
                 raise ValueError("; ".join(errors))
         report = measure(args.video, policy, args.captions, args.preview_dir, args.report, args.host_relation,
-                         episode=data)
+                         episode=data, episode_root=args.episode.resolve().parent if args.episode else None)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"report": str(args.report), "flags": report["flags"],
                           "measurements": report["measurements"]}, ensure_ascii=False, indent=2))

@@ -2,6 +2,7 @@
 import copy
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -457,11 +458,32 @@ class HookEvidenceTests(unittest.TestCase):
                 self.assertIn("stale opening plan", str(errors(stage)), (stage, key))
                 obj[key] = previous
 
+    @patch("subprocess.run")
+    def test_stream_fixture_selects_only_an_advertised_sync_option(self, run):
+        for options, expected in ((b"-fps_mode[:<stream_spec>] mode", "-fps_mode"),
+                                  (b"-vsync sync\n-fps_mode mode", "-fps_mode"),
+                                  (b"-vsync <> sync", "-vsync")):
+            with self.subTest(options=options):
+                run.return_value.stdout = options
+                run.return_value.stderr = b""
+                self.make_streams(5, 5)
+                args = run.call_args.args[0]
+                self.assertEqual(args[args.index("passthrough") - 1], expected)
+        run.return_value.stdout = b""
+        with self.assertRaisesRegex(RuntimeError, "passthrough"):
+            self.make_streams(5, 5)
+
     def make_streams(self, video_s, audio_s, video_offset=0, audio_offset=0):
+        help_run = subprocess.run(["ffmpeg", "-hide_banner", "-h", "full"], check=True,
+                                  capture_output=True, timeout=30)
+        flags = re.findall(rb"(?m)^\s*(-fps_mode|-vsync)(?=[\s\[:]|$)", help_run.stdout + b"\n" + help_run.stderr)
+        sync = next((flag for flag in ("-fps_mode", "-vsync") if flag.encode() in flags), None)
+        if not sync:
+            raise RuntimeError("FFmpeg does not advertise a passthrough sync option")
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-itsoffset", str(video_offset),
                         "-i", f"testsrc2=size=1920x1080:rate=30:duration={video_s}",
-                        "-f", "lavfi", "-itsoffset", str(audio_offset), "-i", f"sine=duration={audio_s}",
-                        "-vsync", "passthrough", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
+                        "-f", "lavfi", "-itsoffset", str(audio_offset), "-i", f"sine=frequency=400:duration={audio_s}",
+                        sync, "passthrough", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
                         "-crf", "35", "-c:a", "pcm_s16le" if self.video.suffix == ".mkv" else "aac",
                         str(self.video)], check=True, capture_output=True, timeout=120)
 
@@ -471,6 +493,81 @@ class HookEvidenceTests(unittest.TestCase):
         return subprocess.run([sys.executable, "-X", "utf8", str(Path(__file__).resolve().parents[1] / "opening_hook.py"),
                                "measure", str(self.video), "--episode", str(episode), "--report", str(report)],
                               capture_output=True, encoding="utf-8", timeout=120)
+
+    @unittest.skipUnless(HAS_FFMPEG, "ffmpeg/ffprobe unavailable")
+    def test_opening_binds_decoded_voice_and_timed_words_not_the_tail(self):
+        from stage_checks import Checks
+        data = current_episode()
+        self.make_streams(5, 5)
+        book = data["shots"][0]["shotbook"]
+        book.update(start=0, end=4, narration_exact_text="冰是固体，却浮在水上。", beats=[dict(at=1.5)])
+        second = dict(start=4, end=5, narration_exact_text="同样多的水，")
+        tail = dict(start=5, end=7, narration_exact_text="结冰后体积变大了。")
+        data["shots"].extend([dict(id="SH2", shotbook=second), dict(id="SH3", shotbook=tail)])
+        audio = self.root / "voice.wav"
+        asset = dict(id="voice", file=audio.name, kind="audio")
+        data["assets"] = [asset]
+        narration = data["narration"] = dict(asset_id="voice", script_file="master.txt")
+
+        def set_voice(first, last):
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+                            "-i", f"sine=frequency={first}:duration=5", "-f", "lavfi",
+                            "-i", f"sine=frequency={last}:duration=2",
+                            "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1", str(audio)],
+                           check=True, capture_output=True, timeout=30)
+            narration["audio_sha256"] = asset["sha256"] = sha256_file(audio)
+
+        def set_script():
+            script = self.root / narration["script_file"]
+            script.write_text("".join(s["shotbook"]["narration_exact_text"] for s in data["shots"]),
+                              encoding="utf-8")
+            narration["script_sha256"] = sha256_file(script)
+
+        def errors(stage="G3"):
+            checks = Checks(data, self.root)
+            validate_opening_hook(checks, FULL_POLICY, stage)
+            return checks.errors
+
+        for direct in (False, True):
+            with self.subTest(direct_shot_reference=direct):
+                data["shots"][0]["asset_ids"] = ["voice"] if direct else []
+                set_voice(400, 400)
+                set_script()
+                path = self.root / "exports" / f"measured-{direct}.json"
+                result = self.measure_cli(data, path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(path.read_text(encoding="utf-8"))
+                report["cold_test"].update(self.cold, matches_selected_visual=True,
+                                           distinct_candidate_events=True, candidate_comparison="Synthetic only")
+                evidence = self.write_report(**report)
+                data["qa"] = self.qa(evidence)
+                data["qa"]["opening_hook"]["sample"] = data["qa"]["opening_hook"]["final"]
+                self.assertEqual(errors(), [])
+                set_voice(400, 800)
+                tail["narration_exact_text"] += "看。"
+                set_script()
+                self.assertEqual(errors(), [])
+                # Only the source stem changes. Existing sample and report bytes stay untouched.
+                set_voice(800, 800)
+                for stage in ("G3", "G5"):
+                    self.assertIn("stale opening plan", str(errors(stage)))
+                set_voice(400, 400)
+                for row, key, changed in ((book, "narration_exact_text", "首句已改。"),
+                                          (second, "narration_exact_text", "下一句也改了。"),
+                                          (book["beats"][0], "at", 1.8), (second, "start", 4.1)):
+                    previous, row[key] = row[key], changed
+                    set_script()
+                    self.assertIn("stale opening plan", str(errors()), key)
+                    row[key] = previous
+                set_script()
+                self.assertEqual(errors(), [])
+                for row, key in ((narration, "audio_sha256"), (asset, "sha256")):
+                    previous, row[key] = row[key], "0" * 64
+                    self.assertIn("narration", str(errors()))
+                    row[key] = previous
+                audio.write_bytes(b"not decodable audio")
+                narration["audio_sha256"] = asset["sha256"] = sha256_file(audio)
+                self.assertIn("narration", str(errors()))
 
     @unittest.skipUnless(HAS_FFMPEG, "ffmpeg/ffprobe unavailable")
     def test_measure_and_g3_reject_short_or_delayed_tracks_even_with_five_second_container(self):

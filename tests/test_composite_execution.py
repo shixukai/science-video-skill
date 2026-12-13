@@ -1,6 +1,7 @@
 """Synthetic stage integration tests; no real production or review claims."""
 import copy
 import json
+import subprocess
 import unittest
 
 import test_stage_checks as base
@@ -113,7 +114,10 @@ class CompositeExecutionTests(unittest.TestCase):
         self.accepted()
 
     def fixture_asset(self, asset, kind, name, content):
-        (self.root / name).write_text(content, encoding="utf-8")
+        if isinstance(content, bytes):
+            (self.root / name).write_bytes(content)
+        else:
+            (self.root / name).write_text(content, encoding="utf-8")
         ref = self.ref(name)
         asset.update(kind=kind, **ref)
         asset["origin"].update(category="self_designed", output=ref)
@@ -199,6 +203,33 @@ class CompositeExecutionTests(unittest.TestCase):
         self.rebind()
         self.rejection("image cannot be a 3D model", ENTRY_POINTS)
 
+    def test_no_model_role_accepts_untraced_video_or_renamed_mp4(self):
+        # Remux without audio so this file is distinct from the fixture's plate.
+        clip = self.root / "video-only.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(self.root / "v.mp4"),
+                        "-map", "0:v:0", "-c:v", "copy", str(clip)], check=True)
+        for kind, category, name in (("model_3d", "self_designed", "part.MP4"),
+                                     ("model_3d", "self_rendered", "part.MP4"),
+                                     ("simulation", "self_rendered", "part.MP4"),
+                                     ("model_3d", "self_designed", "disguised.obj")):
+            with self.subTest(kind=kind, category=category, name=name):
+                self.fixture_asset(self.model, kind, name, clip.read_bytes())
+                self.model["origin"].update(category=category, inputs=[])
+                self.rebind()
+                self.rejection("traceable native 3D source", ENTRY_POINTS)
+
+    def test_procedural_scene_requires_declared_source_and_current_design(self):
+        driver = self.fixture_asset(self.model, "model_3d", "scene.py", "# Synthetic scene driver only\n")
+        origin = self.model["origin"]
+        self.rebind()
+        self.rejection("traceable native 3D source", ("G1",))
+        origin.update(method="procedural_3d", entrypoint=driver)
+        self.rebind()
+        self.accepted()
+        origin["design"] = dict(driver)
+        self.rebind()
+        self.rejection("traceable native 3D source", ("G1",))
+
     def test_prerendered_model_needs_a_traceable_native_input(self):
         self.two_hybrids()
         sim = dict(copy.deepcopy(next(a for a in self.base["assets"] if a["id"] == "A2")), id="SIM")
@@ -210,8 +241,11 @@ class CompositeExecutionTests(unittest.TestCase):
         self.rebind()
         self.rejection("traceable native 3D source", ENTRY_POINTS)
         sim["origin"]["inputs"] = [dict(asset_id="A2", origin_category="self_designed", **self.ref("pivot.obj"))]
-        self.rebind()
-        self.accepted()
+        for kind in ("simulation", "model_3d"):
+            with self.subTest(kind=kind):
+                sim["kind"] = kind
+                self.rebind()
+                self.accepted()
 
     def test_placeholder_cannot_hide_a_shot_input(self):
         self.mark_second_native()
@@ -287,6 +321,61 @@ class CompositeExecutionTests(unittest.TestCase):
         self.marker()
         self.rebind()
         self.accepted()
+
+    def missing_sample_marker(self, disable):
+        self.mark_second_native(disable=disable)
+        self.marker()
+        self.rebind()
+        full = json.loads((self.root / self.d["execution"]["full_receipt"]["file"]).read_text())
+        self.sample["input_files"].pop("marker.svg")
+        self.receipt("sample", self.sample)
+        full["sample_receipt"] = self.d["execution"]["sample_receipt"]
+        self.receipt("full", full)
+        self.rejection("sample receipt missing current composite input marker.svg")
+
+    def test_marker_missing_only_from_sample_receipt_blocks_expansion(self):
+        self.missing_sample_marker(disable=False)
+
+    def test_native_marker_needs_sample_receipt_even_when_background_disabled(self):
+        self.missing_sample_marker(disable=True)
+
+    def test_marker_missing_only_from_full_receipt_fails_only_at_final(self):
+        self.mark_second_native()
+        self.marker()
+        self.rebind()
+        full = json.loads((self.root / self.d["execution"]["full_receipt"]["file"]).read_text())
+        self.assertEqual(self.errors("G3"), [])
+        self.assertEqual(self.stage_errors("full"), [])
+        for replacement in ({}, {"marker.svg": "0"*64}, {"unrelated.svg": self.plate["sha256"]}):
+            with self.subTest(replacement=replacement):
+                full["input_files"] = dict(self.sample["input_files"])
+                del full["input_files"]["marker.svg"]
+                full["input_files"].update(replacement)
+                self.receipt("full", full)
+                self.rejection("full receipt missing current composite input marker.svg", ("G5",))
+
+    def test_guarded_render_writes_and_checks_only_in_scope_marker(self):
+        self.mark_second_native(disable=True)
+        self.marker()
+        # Run the real wrapper on a synthetic copy adapter, never a production renderer.
+        name = "copy-adapter.py"
+        (self.root / name).write_text('import shutil, sys\nshutil.copyfile("v.mp4", sys.argv[sys.argv.index("--output")+1])\n')
+        self.d["execution"]["entrypoint"] = self.ref(name)
+        self.rebind()
+        episode = self.root / "fixture-episode.json"
+        episode.write_text(json.dumps(self.d), encoding="utf-8")
+        for phase, tag, ids in (("sample", "first", ["SH1"]), ("sample", "second", ["SH2"]),
+                                ("full", "all", self.ids)):
+            with self.subTest(tag=tag):
+                code, row = render_gate.run_render(episode, phase, ids, tag + ".mp4", tag + ".json")
+                self.assertEqual(code, 0, row.get("preflight_errors"))
+                self.assertEqual(row["input_files"].get("marker.svg"),
+                                 self.plate["sha256"] if "SH2" in ids else None)
+                if phase == "full":
+                    self.assertEqual(row["sample_receipt"], self.d["execution"]["sample_receipt"])
+                checks = gates.Checks(self.d, self.root)
+                render_gate.validate_receipt(checks, self.ref(tag + ".json"), phase)
+                self.assertEqual(checks.errors, [])
 
     def test_native_graphic_still_needs_final_inspection(self):
         self.mark_second_native()
