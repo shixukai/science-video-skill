@@ -71,6 +71,14 @@ Lock the route as above. For Google Flow, apply [bilingual budgeting, serial `10
 
 Compare same-target local samples only when assets, parameters or expression choices remain within one route. Fix required subjects, start/end, discoveries and viewing conditions. Record actual inputs/versions, output hashes, normal-speed gaps, measured time and repair count in existing records, leaving unmeasured items unknown. Continue existing stages after selection; a sole usable route needs direct validation, not mandatory per-shot comparison.
 
+### Optional ModernGL compositing
+
+Use Python + ModernGL + GLSL only as a supporting pass permitted by the locked route. Leave ordinary cuts and crops in the editor. Follow [causal continuity](shotbook.md#edit-for-causal-continuity); keep source frames immutable, drive the pass from the edit's frame clock and respect foreground mattes and occlusions throughout motion.
+
+- **Test the effect.** Name the action or relationship viewers should see. In the G2 rough cut or G3 sample, toggle only the effect: same source frames, framing, cuts, timing and encode settings. Compare both versions muted at normal speed and phone size. Keep the pass only if it clarifies that action or relationship without inventing evidence. Still complete the normal audiovisual checks.
+- **Verify the backend.** Record the active context's `GL_VENDOR`, `GL_RENDERER`, `GL_VERSION`, Python/ModernGL versions and shader revision in existing local run notes. EGL alone does not prove hardware acceleration; a software preview cannot establish GPU speed.
+- **Test speed separately.** Compare implementations on identical inputs and settings; verify matching pre-encode pixels and frame timing first. Measure wall time through final output and separate CPU preparation/submission, GPU timer results, readback waits and encoding where measurable. Do not sum overlapping times. Consider C++ only for a measured host bottleneck, not as a picture upgrade.
+
 ### Blender-to-ComfyUI pipeline trials
 
 Use a short paired trial when a neural redraw is a plausible improvement for the selected shot. It is optional, not a prerequisite for ordinary Blender production. Keep the [selected production route](#lock-the-primary-tool-by-final-film-style); a trial does not make generated pixels equivalent to controlled geometry.
