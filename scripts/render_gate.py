@@ -13,7 +13,8 @@ import sys
 
 from video_storage import LOCAL_CONFIG
 from episode_reference_guard import permission_refs, validate_project_references
-from scene_context_guard import frame_refs, validate_scene_context
+from scene_context_guard import (frame_refs, guarded_visual_sample, hybrid_choice, marker_asset_ids,
+                                 MODEL_KINDS, sources, three_d, validate_scene_context)
 
 LIMITS = "Records and execution checks do not prove actual viewing, taste, hearing, science or authorization. A rendered candidate remains unreviewed."
 SKILL_ROOT = Path(__file__).resolve().parents[1]
@@ -119,9 +120,14 @@ def input_snapshot(checks, shot_ids, phase=None):
     for asset in assets:
         refs.append((asset, "asset " + str(asset.get("id"))))
     narration = obj(data.get("narration")); design = obj(data.get("design"))
-    if "script_file" in narration:
+    def blank_plan_slot(*keys):
+        # Empty pending template fields aren't media. A partial reference is.
+        return (phase in ("sample", "roughcut") and narration.get("status") == "pending"
+                and all(narration.get(key) in (None, "") for key in keys))
+
+    if "script_file" in narration and not blank_plan_slot("script_file", "script_sha256"):
         refs.append(({"file": narration.get("script_file"), "sha256": narration.get("script_sha256")}, "narration script"))
-    if "audio_sha256" in narration:
+    if "audio_sha256" in narration and not blank_plan_slot("asset_id", "audio_sha256"):
         audio = next((a for a in assets if a.get("id") == narration.get("asset_id")), {})
         refs.append(({"file": audio.get("file"), "sha256": narration.get("audio_sha256")}, "narration audio"))
     if design.get("board_reference"):
@@ -267,6 +273,37 @@ def check_baseline(checks):
     return view.get("sha256")
 
 
+def composite_input_refs(data, ids):
+    plan = obj(obj(hybrid_choice(data)).get("composite_shots"))
+    used = marker_asset_ids(data, ids)
+    used.update(aid for sid, row in plan.items() if sid in ids
+                for _, aid, _ in sources(obj(row)) if isinstance(aid, str))
+    # A pre-rendered pass does not replace its native inputs or their import evidence.
+    from origin_guard import model_evidence
+    assets = {a["id"]: a for a in seq(data.get("assets")) if isinstance(obj(a).get("id"), str)}
+    used.update(aid for shot in seq(data.get("shots")) if obj(shot).get("id") in ids and three_d(shot)
+                for aid in seq(shot.get("asset_ids")) if isinstance(aid, str) and obj(assets.get(aid)).get("kind") in MODEL_KINDS)
+    pending = list(used)
+    while pending:
+        asset = obj(assets.get(pending.pop()))
+        if asset.get("kind") not in MODEL_KINDS:
+            continue
+        for raw in seq(obj(asset.get("origin")).get("inputs")):
+            aid = obj(raw).get("asset_id")
+            if isinstance(aid, str) and aid not in used and obj(assets.get(aid)).get("kind") in MODEL_KINDS:
+                pending.append(aid)
+                used.add(aid)
+    for aid in sorted(used):
+        asset = obj(assets.get(aid))
+        origin = obj(asset.get("origin"))
+        refs = [asset]
+        refs.extend(ref for ref, _ in model_evidence(asset))
+        if origin.get("method") == "procedural_3d":
+            refs.extend((origin.get("entrypoint"), origin.get("design")))
+        for ref in refs:
+            yield aid, ref
+
+
 def validate_receipt(checks, reference, phase):
     r = read_record(checks, reference, "execution " + phase + " render receipt")
     checks.need(r.get("kind") == "guarded_render_receipt" and r.get("schema_version") == 1
@@ -280,16 +317,45 @@ def validate_receipt(checks, reference, phase):
     locked = stamp(lock.get("created_at"))
     checks.need(bool(start and end and locked and locked <= start <= end), "execution lock and design receipt must precede actual rendering; do not backfill history")
     checks.evidence(r.get("output"), "execution " + phase + " actual output")
+    inputs = obj(r.get("input_files"))
+    for aid, ref in composite_input_refs(checks.data, ids):
+        path = checks.evidence(ref, "execution composite asset " + aid)
+        if path is not None and checks.need(path.is_relative_to(checks.root),
+                                            "execution composite input must remain inside episode"):
+            name = path.relative_to(checks.root).as_posix()
+            checks.need(name in inputs and inputs[name] == ref.get("sha256"),
+                        f"execution {phase} receipt missing current composite input {name}")
     return r
+
+
+def validate_sample_execution(c, baseline_hash):
+    """Use the same ordered, current sample receipt at expansion and final review."""
+    data = c.data
+    r = validate_receipt(c, obj(data.get("execution")).get("sample_receipt"), "sample")
+    review = c.record("visual_frames.animation")
+    if guarded_visual_sample(data):
+        c.need(review.get("next_action") == "expand", "execution visual sample needs explicit expansion")
+        reviewed_shot_ids = [obj(row).get("shot_id") for row in seq(review.get("shot_intervals"))]
+        c.need(reviewed_shot_ids == r.get("shot_ids"),
+               "execution visual sample timeline must match the guarded render receipt shot order")
+    viewed, rendered = stamp(obj(review.get("viewing")).get("reviewed_at")), stamp(r.get("completed_at"))
+    c.need(bool(viewed and rendered and rendered <= viewed), "execution sample must actually be viewed after its render completed")
+    c.need(obj(r.get("output")) == {k: obj(review.get("viewing")).get(k) for k in ("file", "sha256")}, "execution reviewed sample must be the guarded render output")
+    compare = obj(review.get("style_comparison"))
+    c.need(compare.get("status") == "pass" and compare.get("baseline_sha256") == baseline_hash
+           and compare.get("sample_sha256") == obj(r.get("output")).get("sha256")
+           and compare.get("actually_compared") is True and meaningful(compare.get("observation")), "execution actual same-style sample comparison missing/failed")
 
 
 from topic_selection_guard import validate_topic_selection, selection_context_sha256
 
 
 def preflight(data, root, phase, shot_ids):
-    from stage_checks import Checks, check_stage, output_target
+    from stage_checks import Checks, check_stage, output_target, validate_ready_voice_source
     c = Checks(data, root)
     c.need(phase in ("roughcut", "sample", "full"), "execution phase must be roughcut, sample or full")
+    if phase == "sample":  # Roughcut and full already enter check_stage below.
+        validate_ready_voice_source(c)
     if phase in ("sample", "full"):
         output_target(data, c.need, "execution " + phase + " output")
     validate_topic_selection(c)
@@ -321,15 +387,8 @@ def preflight(data, root, phase, shot_ids):
         c.errors.extend(check_stage(data, root, "G3"))
         for key in ("technical", "audio", "narration"):
             c.need(c.record(key).get("status") not in ("fail", "failed", "blocked", "needs_changes"), "execution known " + key + " failure blocks expansion")
-        r = validate_receipt(c, obj(data.get("execution")).get("sample_receipt"), "sample")
-        review = c.record("visual_frames.animation")
-        viewed, rendered = stamp(obj(review.get("viewing")).get("reviewed_at")), stamp(r.get("completed_at"))
-        c.need(bool(viewed and rendered and rendered <= viewed), "execution sample must actually be viewed after its render completed")
-        c.need(obj(r.get("output")) == {k: obj(review.get("viewing")).get(k) for k in ("file", "sha256")}, "execution reviewed sample must be the guarded render output")
-        compare = obj(review.get("style_comparison"))
-        c.need(compare.get("status") == "pass" and compare.get("baseline_sha256") == baseline_hash
-               and compare.get("sample_sha256") == obj(r.get("output")).get("sha256")
-               and compare.get("actually_compared") is True and meaningful(compare.get("observation")), "execution actual same-style sample comparison missing/failed")
+        if not guarded_visual_sample(data):  # Otherwise G3 already checked the receipt.
+            validate_sample_execution(c, baseline_hash)
     return c.errors
 
 
@@ -342,6 +401,12 @@ def validate_final_execution(checks):
     validate_origin(checks, [obj(s).get("id") for s in seq(checks.data.get("shots"))], final=True)
     check_lock(checks)
     r = validate_receipt(checks, obj(checks.data.get("execution")).get("full_receipt"), "full")
+    if guarded_visual_sample(checks.data):
+        checks.need(r.get("sample_receipt") == obj(checks.data.get("execution")).get("sample_receipt"),
+                    "execution full render used a different guarded sample receipt")
+        start = stamp(r.get("started_at"))
+        viewed = stamp(obj(checks.record("visual_frames.animation").get("viewing")).get("reviewed_at"))
+        checks.need(bool(start and viewed and viewed <= start), "execution sample review must precede full rendering")
     checks.need(r.get("shot_ids") == [obj(s).get("id") for s in seq(checks.data.get("shots"))], "execution final receipt must cover the complete episode")
     checks.need(obj(r.get("output")) == {"file": obj(checks.data.get("deliverables")).get("video"), "sha256": obj(checks.qa.get("reviewed_sha256")).get("video")}, "execution final review must bind guarded full render output")
     producer = obj(obj(checks.data.get("brief")).get("roles")).get("producer")
@@ -384,6 +449,8 @@ def run_render(episode, phase, shot_ids, output, receipt):
               "skill_tree_sha256": skill_snapshot()["tree_sha256"], "command": command,
               "input_files": inputs, "preflight_errors": errors, "returncode": None, "result": "blocked" if errors else "started",
               "limits": LIMITS}
+    if phase == 'full' and guarded_visual_sample(data):
+        record['sample_receipt'] = obj(data.get('execution')).get('sample_receipt')
     if phase == 'roughcut':
         record['roughcut_plan_sha256'] = roughcut_plan_context(data)
     # Persist the real pre-render design/version snapshot BEFORE invoking the

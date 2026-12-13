@@ -116,6 +116,8 @@ Choose ONE mutually exclusive source path in `narration`:
 2. **Reuse accepted track:** `narration.reuse_record` (`status=previously_accepted`, `reference`, `audio_sha256`).
 3. **Necessary segmentation (`### Ordered multisource manifest for necessary segmentation`):** `narration.generation_manifest {file, sha256}` (`schema_version=1`, `mode=ordered_full_segments`, `reason` with `interface_limit|generation_stability|contextual_retake` + `evidence`, `script`, ordered `segments[]` whose UTF-8 bytes reconstruct the full script verbatim with matching runtime/voice settings). Concatenate complete native PCM tracks (`mode=concatenate_full_segments`), optionally follow with `whole_track_linear_gain` (`upstream_record`), and bind seam-spanning listening in `source_listen_review.boundaries[]`.
 
+Before a render uses `status=ready` narration, identify it as `human` or `synthetic` and bind it to the unique current audio asset, actual file and SHA-256. G3 and the render preflights use the same ready-source checks as final QA: for synthetic tracks, verify the current script, applicable execution and voice authorization, and each declared generation, assembly and mastering record in that source chain. A still-pending planning track is not ready narration. These checks do not replace listening or grant authorization.
+
 ### Ordered multisource manifest for necessary segmentation
 
 Keep all manifest files episode-relative and verify that concatenated segment inputs reproduce `narration.script_file` byte-for-byte without cropping, overlaps, or invented gaps; pass `--upstream-record` to `prepare_voice_master.py` when mastering a concatenated track so seam continuity is measured automatically.

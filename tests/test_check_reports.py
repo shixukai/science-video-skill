@@ -1,4 +1,5 @@
 """CLI receipts preserve the actual input and never grant or rewrite approval."""
+import ast
 import hashlib
 import importlib.util
 import json
@@ -56,6 +57,63 @@ class CheckReportTests(unittest.TestCase):
         self.assertEqual(report["errors"], [])
         self.assertTrue(report["notes"])
         self.assertEqual(self.packet.read_bytes(), before)
+
+    def test_fingerprint_covers_transitive_checker_modules(self):
+        script_root = SCRIPT.parent
+        queued, visited = [SCRIPT], set()
+        while queued:
+            path = queued.pop()
+            if path in visited:
+                continue
+            visited.add(path)
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    names = [node.module]
+                else:
+                    continue
+                for name in names:
+                    local = script_root / (name.partition(".")[0] + ".py")
+                    if local.is_file():
+                        queued.append(local)
+        resources = checker.validation_resources()
+        expected = {path.relative_to(PROJECT).as_posix() for path in visited}
+        self.assertFalse(expected - resources.keys(), "add rules to the receipt fingerprint")
+
+    def test_old_delivery_receipt_rejected_when_one_local_rule_changes(self):
+        # Exercise the delivery validator while faking only one changed dependency digest.
+        import check_episode as current
+        from deliver_episode import _validate_release_candidate_qa
+
+        master = self.root / "master.mp4"
+        master.write_bytes(b"synthetic test fixture, never a real reviewed video")
+        reviewed = current.file_sha256(master)
+        self.packet.write_text(json.dumps({
+            "episode_id": "synthetic",
+            "deliverables": {"video": master.name},
+            "qa": {"reviewed_sha256": {"video": reviewed}},
+        }))
+        self.report.write_text(json.dumps({
+            "kind": "local_check_receipt", "schema_version": 1, "stage": "G5",
+            "completed_at": "2026-12-13T00:00:00+00:00",
+            "episode": {"sha256": current.file_sha256(self.packet)},
+            "result": "local_checks_pass", "errors": [], "exit_code": 0,
+            "validation_resources": current.validation_resources(),
+        }))
+
+        def accept():
+            return _validate_release_candidate_qa([self.report], episodes=[self.packet], masters=[master])
+
+        accept()
+        real_hash = current.file_sha256
+        for name in ("episode_reference_guard.py", "title_wording.py", "topic_index.py", "voice_provenance.py"):
+            with self.subTest(rule=name):
+                def changed_hash(path):
+                    return "a" * 64 if Path(path) == SCRIPT.parent / name else real_hash(path)
+                with patch.object(current, "file_sha256", side_effect=changed_hash):
+                    with self.assertRaisesRegex(ValueError, "Stale or missing checker resources"):
+                        accept()
 
     def test_blocked_receipt_preserves_actionable_errors(self):
         data = json.loads(self.packet.read_text())

@@ -5,7 +5,6 @@ from datetime import date, datetime, timezone
 import hashlib
 import json
 import math
-import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,8 +16,16 @@ from task_scope import cover_keys, validate_scope
 from video_storage import bind_stored_video
 from opening_alignment_guard import check_opening_plan
 from cover_guard import validate_cover_review, LIMITS as COVER_LIMITS
-from stage_checks import Checks, narration_language, validate_output_dimensions
-from stage_checks import GATES, check_stage, context_sha256 as stage_context_sha256, semantic_warnings, content_scope, used_asset_ids, substantive, local_repair_scope
+from stage_checks import Checks, narration_language, validate_output_dimensions, validate_ready_voice_source, voice_source
+# Compatibility imports for the delivery checker and callers of the voice API.
+from voice_provenance import (
+    _has_explicit_mandarin_voice_override, _is_creator_clone_record, _is_indextts2_record,
+    _is_qwen3_clone_record, _is_google_flow_url, _is_google_flow_tool, check_voice_segments,
+    check_cloud_voice_generation, check_indextts2_voice_generation, check_qwen3_clone_voice_generation,
+    cloud_voice_execution, local_indextts2_execution, verified_voice_sources,
+)
+from stage_checks import voice_reuse_flags as voice_reuse_flags  # Compatibility with earlier callers.
+from stage_checks import GATES, check_stage, context_sha256 as stage_context_sha256, semantic_warnings, content_scope, used_asset_ids, local_repair_scope
 
 
 REVIEW_KEYS = ("science", "rights", "visual_frames", "mobile_preview", "audio", "narration", "covers")
@@ -100,557 +107,6 @@ def shotbook_sha256(data):
 def canonical_sha256(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
                                     separators=(",", ":")).encode("utf-8")).hexdigest()
-
-
-def _is_google_flow_url(location):
-    if not substantive(location):
-        return False
-    try:
-        service = urlparse(str(location).strip())
-        if service.scheme != "https" or service.username:
-            return False
-        if service.hostname in (
-            "speech.platform.bing.com",
-            "flow.google.com",
-            "aistudio.google.com",
-            "generativelanguage.googleapis.com",
-        ):
-            return True
-        return bool(service.hostname == "labs.google" and service.path.startswith(("/fx/tools/flow", "/flow")))
-    except ValueError:
-        return False
-
-
-def _is_google_flow_tool(tool_val):
-    if not substantive(tool_val):
-        return False
-    raw = str(tool_val).strip()
-    low = raw.lower()
-    stem = Path(raw.replace("\\", "/")).stem.lower()
-    if low in (
-        "qwen3_tts_clone",
-        "synthesize_qwen3_clone",
-        "synthesize_qwen3_clone.py",
-        "scripts/synthesize_qwen3_clone.py",
-    ) or stem == "synthesize_qwen3_clone":
-        return True
-    if any(bad in low for bad in ("synthesize_voice", "qwen", "os_tts")):
-        return False
-    if low in (
-        "indextts2",
-        "synthesize_indextts2",
-        "synthesize_indextts2.py",
-        "scripts/synthesize_indextts2.py",
-        "edge-tts",
-        "synthesize_edge_tts",
-        "synthesize_edge_tts.py",
-        "scripts/synthesize_edge_tts.py",
-        "google_flow",
-        "google flow",
-        "google_ai_studio",
-        "google ai studio",
-        "gemini_tts",
-        "gemini-api",
-        "gemini_api",
-        "gemini-api-cli",
-        "gemini_api_cli",
-        "gemini_api_cli.py",
-        "scripts/gemini_api_cli.py",
-        "ffmpeg",
-        "prepare_voice_master",
-        "prepare_voice_master.py",
-        "scripts/prepare_voice_master.py",
-    ) or stem in ("indextts2", "synthesize_indextts2", "edge-tts", "synthesize_edge_tts", "gemini-api", "gemini_api_cli", "ffmpeg", "prepare_voice_master"):
-        return True
-    return _is_google_flow_url(raw)
-
-
-def _is_indextts2_record(generated):
-    return (
-        isinstance(generated, dict)
-        and generated.get("provider") == "IndexTTS"
-        and generated.get("backend") == "local_indextts2"
-    )
-
-
-def _is_qwen3_clone_record(generated):
-    return (
-        isinstance(generated, dict)
-        and generated.get("provider") == "Qwen3-TTS"
-        and generated.get("backend") == "local_qwen3_tts_clone"
-    )
-
-
-def _is_creator_clone_record(generated):
-    return _is_indextts2_record(generated) or _is_qwen3_clone_record(generated)
-
-
-def check_qwen3_clone_voice_generation(generated, need, label, language):
-    need(
-        generated.get("schema_version") == 1
-        and generated.get("status") == "generated"
-        and generated.get("provider") == "Qwen3-TTS"
-        and generated.get("backend") == "local_qwen3_tts_clone"
-        and substantive(generated.get("model_id")),
-        label + " actual Qwen3-TTS-Base voice clone generation record required",
-    )
-    voice = generated.get("voice")
-    need(
-        isinstance(voice, dict)
-        and language is not None
-        and voice.get("language") == language
-        and voice.get("speaker") == "user_clone",
-        label + " Qwen3-TTS-Base clone speaker (user_clone) and matching language required",
-    )
-    ref_sha = voice.get("reference_prompt_sha256") if isinstance(voice, dict) else None
-    need(
-        bool(re.fullmatch(r"[0-9a-f]{64}", str(ref_sha or ""))),
-        label + " Qwen3-TTS-Base clone reference_prompt_sha256 required",
-    )
-    model_fp = generated.get("model_fingerprint_sha256")
-    has_fp = bool(re.fullmatch(r"[0-9a-f]{64}", str(model_fp or "")))
-    need(
-        substantive(generated.get("model_version_reference")) or has_fp,
-        label + " Qwen3-TTS-Base clone model_version_reference or fingerprint digest required",
-    )
-    need(
-        isinstance(generated.get("load_parameters"), dict) and bool(generated.get("load_parameters")),
-        label + " actual Qwen3-TTS-Base clone load_parameters required",
-    )
-    need(
-        isinstance(generated.get("effective_generation_params"), dict)
-        and bool(generated.get("effective_generation_params")),
-        label + " actual Qwen3-TTS-Base clone effective_generation_params required",
-    )
-
-
-def local_indextts2_execution(execution):
-    return (
-        isinstance(execution, dict)
-        and execution.get("status") == "confirmed"
-        and execution.get("mode") == "local_project"
-        and substantive(execution.get("location"))
-        and substantive(execution.get("confirmation_reference"))
-    )
-
-
-def _has_explicit_mandarin_voice_override(narration, generated=None):
-    """Return True iff Mandarin non-clone fallback carries an explicit non-placeholder user override."""
-    placeholders = {"", "pending", "not_reviewed", "blocked", "auto", "fallback", "default", "n/a", "none", "待审", "待验"}
-    candidates = []
-    if isinstance(narration, dict) and isinstance(narration.get("voice_override"), dict):
-        candidates.append(narration["voice_override"])
-    if isinstance(generated, dict) and isinstance(generated.get("voice_override"), dict):
-        candidates.append(generated["voice_override"])
-    for ov in candidates:
-        flag = (
-            ov.get("authorized_chinese_fallback") is True
-            or ov.get("authorized_non_clone_mandarin") is True
-        )
-        reason = ov.get("reason")
-        auth_ref = ov.get("user_authorization_reference") or ov.get("confirmation_reference")
-        reason_ok = substantive(reason) and str(reason).strip().lower() not in placeholders
-        ref_str = str(auth_ref or "").strip().lower()
-        ref_ok = (
-            substantive(auth_ref)
-            and ref_str not in placeholders
-            and "series default" not in ref_str
-        )
-        if flag and reason_ok and ref_ok:
-            return True
-    return False
-
-
-def check_indextts2_voice_generation(generated, need, label, language):
-    need(
-        generated.get("schema_version") == 1
-        and generated.get("status") == "generated"
-        and generated.get("provider") == "IndexTTS"
-        and generated.get("backend") == "local_indextts2"
-        and substantive(generated.get("model_id")),
-        label + " actual IndexTTS-2.5 generation record required",
-    )
-    voice = generated.get("voice")
-    need(
-        isinstance(voice, dict)
-        and language is not None
-        and voice.get("language") == language
-        and substantive(voice.get("speaker")),
-        label + " IndexTTS-2.5 voice speaker and matching language required",
-    )
-    ref_sha = voice.get("reference_prompt_sha256") if isinstance(voice, dict) else None
-    need(
-        bool(re.fullmatch(r"[0-9a-f]{64}", str(ref_sha or ""))),
-        label + " IndexTTS-2.5 reference_prompt_sha256 required",
-    )
-    commit = generated.get("repo_commit")
-    ckpt_fp = generated.get("checkpoints_fingerprint_sha256")
-    has_hashes = bool(re.fullmatch(r"[0-9a-f]{40}", str(commit or ""))) and bool(
-        re.fullmatch(r"[0-9a-f]{64}", str(ckpt_fp or ""))
-    )
-    need(
-        substantive(generated.get("model_version_reference")) or has_hashes,
-        label + " IndexTTS-2.5 model_version_reference or repo/checkpoints digest required",
-    )
-    need(
-        isinstance(generated.get("load_parameters"), dict) and bool(generated.get("load_parameters")),
-        label + " actual IndexTTS-2.5 load_parameters required",
-    )
-    need(
-        isinstance(generated.get("effective_generation_params"), dict)
-        and bool(generated.get("effective_generation_params")),
-        label + " actual IndexTTS-2.5 effective_generation_params required",
-    )
-
-
-def cloud_voice_execution(execution):
-    location = execution.get("location")
-    if (execution.get("status") != "confirmed" or execution.get("mode") != "service"
-            or not substantive(location) or not substantive(execution.get("confirmation_reference"))):
-        return False
-    return _is_google_flow_url(location)
-
-
-def check_cloud_voice_generation(generated, need, evidence, label, language):
-    backend = str(generated.get("backend") or "")
-    provider = generated.get("provider")
-    bad_backend = any(tok in backend.lower() for tok in ("local", "qwen", "os_tts"))
-    need(generated.get("schema_version") == 1 and generated.get("status") == "generated"
-         and provider in ("Microsoft Edge", "Google Flow", "Google AI Studio", "Google Gemini API", "Google")
-         and substantive(backend) and not bad_backend
-         and substantive(generated.get("model_id")),
-         label + " actual edge-tts (Microsoft Edge), Google AI Studio, Google Gemini API, or Google Flow voice synthesis provider/backend/model required")
-    voice = generated.get("voice")
-    need(isinstance(voice, dict) and language is not None and voice.get("language") == language,
-         label + " cloud voice language must match the narration version")
-    if provider == "Microsoft Edge" and isinstance(voice, dict):
-        if language == "Chinese":
-            need(voice.get("speaker") == "zh-CN-YunxiNeural" and voice.get("rate", "+4%") == "+4%",
-                 label + " default Chinese edge-tts voice must be zh-CN-YunxiNeural at rate +4%")
-        elif language == "English":
-            need(substantive(voice.get("speaker")) and str(voice.get("speaker")).endswith("Neural"),
-                 label + " English edge-tts voice must specify a valid Neural speaker")
-    evidence(generated.get("cloud_evidence"), label + " cloud generation evidence")
-
-
-def check_voice_segments(narration, root, *, cloud=False, cloud_language="Chinese"):
-    """Bind ordered whole segments and listening evidence; never infer voice quality."""
-    root = Path(root).resolve()
-    errors = []
-
-    def need(ok, message):
-        if not ok:
-            errors.append("narration segments: " + message)
-        return bool(ok)
-
-    def obj(value):
-        return value if isinstance(value, dict) else {}
-
-    def text(value):
-        return isinstance(value, str) and bool(value.strip())
-
-    def number(value):
-        try:
-            return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-        except OverflowError:
-            return False
-
-    def observed(value):
-        return substantive(value) and value.strip().lower() not in (
-            "not_reviewed", "not reviewed", "blocked", "未验", "待审", "待验", "待听验")
-
-    def evidence(ref, label):
-        ref = obj(ref)
-        name = ref.get("file")
-        if not need(text(name), label + " file required"):
-            return None
-        try:
-            path = (root / name).resolve()
-            if not need(not Path(name).is_absolute() and path.is_relative_to(root) and path.is_file(),
-                        label + " path missing/unsafe"):
-                return None
-            if not need(ref.get("sha256") == file_sha256(path), label + " hash stale/missing"):
-                return None
-            return path
-        except (OSError, ValueError, RuntimeError):
-            need(False, label + " path unreadable/unsafe")
-            return None
-
-    def read_record(ref, label):
-        path = evidence(ref, label)
-        if path:
-            try:
-                result = json.loads(path.read_text(encoding="utf-8"))
-                if need(isinstance(result, dict), label + " must be an object"):
-                    return result
-            except (OSError, ValueError):
-                need(False, label + " unreadable JSON")
-        return {}
-
-    def audio_info(path, label):
-        probe = shutil.which("ffprobe")
-        if path is None or not need(bool(probe), "ffprobe required for segment audio bounds"):
-            return None
-        try:
-            result = subprocess.run([probe, "-v", "error", "-show_format", "-show_streams",
-                                     "-of", "json", str(path)], capture_output=True, text=True, timeout=60)
-            meta = obj(json.loads(result.stdout))
-            streams = meta.get("streams", [])
-            streams = streams if isinstance(streams, list) else []
-            audio = [s for s in streams if isinstance(s, dict) and s.get("codec_type") == "audio"]
-            if not need(result.returncode == 0 and len(audio) == 1 and len(streams) == 1,
-                        label + " must contain one PCM audio stream only"):
-                return None
-            stream = audio[0]
-            duration = float(obj(meta.get("format")).get("duration", 0))
-            rate, channels = int(stream.get("sample_rate", 0)), int(stream.get("channels", 0))
-            codec = stream.get("codec_name", "")
-            if not need(isinstance(codec, str) and codec.startswith("pcm_") and rate > 0 and channels > 0
-                        and math.isfinite(duration) and duration > 0, label + " PCM format/duration invalid"):
-                return None
-            return {"format": (codec, rate, channels), "duration": duration}
-        except (OSError, ValueError, TypeError, OverflowError, subprocess.TimeoutExpired):
-            need(False, label + " audio unreadable")
-            return None
-
-    manifest = read_record(narration.get("generation_manifest"), "generation manifest")
-    need(manifest.get("schema_version") == 1 and manifest.get("mode") == "ordered_full_segments",
-         "ordered_full_segments manifest schema required")
-    reason = obj(manifest.get("reason"))
-    need(reason.get("kind") in ("interface_limit", "generation_stability", "contextual_retake")
-         and observed(reason.get("note")), "actual necessary segmentation reason required")
-    evidence(reason.get("evidence"), "segmentation reason evidence")
-    script_ref = obj(manifest.get("script"))
-    need(script_ref.get("file") == narration.get("script_file")
-         and script_ref.get("sha256") == narration.get("script_sha256"), "manifest must bind current whole script")
-    script_path = evidence(script_ref, "whole script")
-    script_bytes = None
-    if script_path:
-        try:
-            script_bytes = script_path.read_bytes()
-            need(bool(script_bytes.decode("utf-8").strip()), "whole script must be nonempty UTF-8")
-        except (OSError, UnicodeDecodeError):
-            need(False, "whole script must be readable UTF-8")
-    segments = manifest.get("segments")
-    if not need(isinstance(segments, list) and len(segments) >= 2, "at least two ordered segments required"):
-        segments = []
-    ids, inputs, sources, infos = [], [], [], []
-    baseline = None
-    execution = obj(narration.get("execution"))
-    for index, segment in enumerate(segments):
-        segment = obj(segment)
-        label = "segment " + str(index + 1)
-        ident = segment.get("id")
-        need(text(ident) and ident not in ids, label + " id missing/duplicate")
-        ids.append(ident)
-        input_ref, output_ref = obj(segment.get("input")), obj(segment.get("output"))
-        input_path = evidence(input_ref, label + " input")
-        if input_path:
-            try:
-                raw = input_path.read_bytes()
-                need(bool(raw.decode("utf-8").strip()), label + " input must be nonempty UTF-8")
-                inputs.append(raw)
-            except (OSError, UnicodeDecodeError):
-                need(False, label + " input must be readable UTF-8")
-        output_path = evidence(output_ref, label + " output")
-        infos.append(audio_info(output_path, label))
-        sources.append({"segment_id": ident, "file": output_ref.get("file"), "sha256": output_ref.get("sha256")})
-        generated = read_record(segment.get("generation_record"), label + " generation record")
-        is_indextts2_seg = _is_indextts2_record(generated)
-        is_qwen3_clone_seg = _is_qwen3_clone_record(generated)
-        is_creator_clone_seg = is_indextts2_seg or is_qwen3_clone_seg
-        if cloud:
-            if is_indextts2_seg and cloud_language == "Chinese":
-                check_indextts2_voice_generation(generated, need, label, cloud_language)
-            elif is_qwen3_clone_seg and cloud_language == "Chinese":
-                check_qwen3_clone_voice_generation(generated, need, label, cloud_language)
-            else:
-                if cloud_language == "Chinese":
-                    need(
-                        _has_explicit_mandarin_voice_override(narration, generated),
-                        label + " Mandarin episodes require the creator's local IndexTTS-2.5 cloned voice (local_indextts2 / user_clone); non-clone Chinese voice requires explicit narration.voice_override authorization",
-                    )
-                check_cloud_voice_generation(generated, need, evidence, label, cloud_language)
-        elif is_indextts2_seg:
-            check_indextts2_voice_generation(generated, need, label, "Chinese")
-        elif is_qwen3_clone_seg:
-            check_qwen3_clone_voice_generation(generated, need, label, "Chinese")
-        else:
-            seg_voice = generated.get("voice") if isinstance(generated.get("voice"), dict) else {}
-            if seg_voice.get("language") == "Chinese":
-                need(
-                    _has_explicit_mandarin_voice_override(narration, generated),
-                    label + " Mandarin episodes require the creator's local IndexTTS-2.5 cloned voice (local_indextts2 / user_clone); non-clone Chinese voice requires explicit narration.voice_override authorization",
-                )
-            need(generated.get("schema_version") == 1 and generated.get("status") == "generated"
-                 and generated.get("provider") in ("IndexTTS", "Microsoft Edge", "Qwen") and text(generated.get("backend"))
-                 and text(generated.get("model_id")), label + " actual IndexTTS, edge-tts or Qwen generation record required")
-        actual_execution = obj(generated.get("execution"))
-        if cloud and not (is_creator_clone_seg and cloud_language == "Chinese"):
-            confirmed_execution = cloud_voice_execution(execution)
-        elif is_creator_clone_seg:
-            confirmed_execution = local_indextts2_execution(execution)
-        else:
-            confirmed_execution = execution.get("status") == "confirmed" and execution.get("mode") in ("local_project", "service")
-        need(confirmed_execution
-             and all(text(execution.get(k)) and actual_execution.get(k) == execution.get(k)
-                     for k in ("status", "mode", "location", "confirmation_reference")),
-             label + " execution differs from confirmed location")
-        revision, model_hash = generated.get("resolved_model_revision"), generated.get("model_manifest_sha256")
-        voice = obj(generated.get("voice"))
-        effective = generated.get("effective_generation_params")
-        runtime = generated.get("load_parameters") if execution.get("mode") == "local_project" else generated.get("runtime_parameters")
-        if not cloud and not is_creator_clone_seg:
-            if revision or model_hash:
-                need(bool(re.fullmatch(r"[0-9a-f]{40}", str(revision)))
-                     and bool(re.fullmatch(r"[0-9a-f]{64}", str(model_hash))), label + " model version evidence invalid")
-            else:
-                need(text(generated.get("model_version_reference")), label + " model version evidence required")
-            if generated.get("provider") == "Microsoft Edge":
-                need(voice.get("speaker") == "zh-CN-YunxiNeural"
-                     and voice.get("language") == "Chinese"
-                     and voice.get("rate", "+4%") == "+4%",
-                     label + " default edge-tts voice zh-CN-YunxiNeural (+4%) required")
-            else:
-                need(text(voice.get("speaker")) and voice.get("speaker") == "Serena"
-                     and voice.get("language") == "Chinese"
-                     and text(voice.get("instruct")), label + " actual voice and instruct required")
-            need(isinstance(effective, dict) and bool(effective), label + " actual effective generation parameters required")
-            need(isinstance(runtime, dict) and bool(runtime), label + " actual runtime parameters required")
-        config = {key: generated.get(key) for key in ("backend", "provider", "model_id", "resolved_model_revision",
-                  "model_manifest_sha256", "repo_commit", "checkpoints_fingerprint_sha256",
-                  "model_fingerprint_sha256", "model_version_reference", "voice", "effective_generation_params",
-                  "actual_device", "environment")}
-        config["runtime"] = runtime
-        try:
-            encoded = json.dumps(config, ensure_ascii=False, sort_keys=True, allow_nan=False)
-            if baseline is None:
-                baseline = encoded
-            else:
-                need(encoded == baseline, label + " voice/model/runtime/effective parameters drift")
-        except (TypeError, ValueError):
-            need(False, label + " configuration must contain finite JSON values")
-        generated_input, generated_output = obj(generated.get("input")), obj(generated.get("output"))
-        need(generated_input.get("sha256") == input_ref.get("sha256")
-             and generated_input.get("text_transformation") == "none", label + " generation input mismatch/transformation")
-        need(generated_output.get("sha256") == output_ref.get("sha256"), label + " generation output mismatch")
-    need(script_bytes is not None and len(inputs) == len(segments) and b"".join(inputs) == script_bytes,
-         "ordered segment inputs must exactly reconstruct whole script bytes")
-
-    final_post = read_record(narration.get("postprocess_record"), "multi-source postprocess record")
-    master_mode = final_post.get("mode")
-    mastered = master_mode in ("whole_track_linear_gain", "whole_track_speech_polish")
-    post = (read_record(final_post.get("upstream_record"), "upstream concatenation record")
-            if mastered else final_post)
-    need(post.get("schema_version") == 1 and post.get("status") == "processed"
-         and post.get("mode") == "concatenate_full_segments" and not post.get("source")
-         and (not mastered or not post.get("upstream_record")),
-         "multi-source postprocess must concatenate complete segments")
-    need(post.get("sources") == sources, "postprocess sources must match all ordered segment outputs")
-    steps = post.get("steps")
-    need(isinstance(steps, list) and bool(steps)
-         and all(isinstance(s, dict) and text(s.get("tool")) and text(s.get("version")) and bool(s.get("parameters"))
-                 for s in steps), "postprocess actual tool/version/parameters required")
-    if cloud and isinstance(steps, list):
-        need(all(_is_google_flow_tool(s.get("tool")) for s in steps if isinstance(s, dict)),
-             "narration: Google Flow voice processing must run in Google Flow without local audio tools")
-    assembly_ref = obj(post.get("output"))
-    assembly_path = evidence(assembly_ref, "assembled output")
-    assembly_info = audio_info(assembly_path, "assembled output")
-    output_ref = obj(final_post.get("output"))
-    need(output_ref.get("sha256") == narration.get("audio_sha256"), "postprocess output must bind current narration")
-    output_info = assembly_info
-    if mastered:
-        need(final_post.get("schema_version") == 1 and final_post.get("status") == "processed"
-             and not final_post.get("sources"), "whole-track master record schema invalid")
-        source_ref = obj(final_post.get("source"))
-        need(all(source_ref.get(key) == assembly_ref.get(key) for key in ("file", "sha256")),
-             "whole-track master source must exactly bind upstream assembled output")
-        evidence(source_ref, "whole-track master source")
-        master_steps = final_post.get("steps")
-        valid_step = (isinstance(master_steps, list) and len(master_steps) == 1
-                      and isinstance(master_steps[0], dict)
-                      and text(master_steps[0].get("tool")) and text(master_steps[0].get("version")))
-        need(valid_step, "whole-track master requires one actual gain/resample step")
-        if cloud and valid_step:
-            need(_is_google_flow_tool(master_steps[0].get("tool")),
-                 "narration: Google Flow voice processing must run in Google Flow without local audio tools")
-        params = obj(master_steps[0].get("parameters")) if valid_step else {}
-        rate = params.get("output_sample_rate_hz")
-        if master_mode == "whole_track_speech_polish":
-            need(params.get("processing_mode") == "whole_track_speech_polish"
-                 and params.get("speed_factor") == 1 and not isinstance(params.get("speed_factor"), bool)
-                 and params.get("pitch_shift_semitones") == 0 and not isinstance(params.get("pitch_shift_semitones"), bool)
-                 and params.get("channels") == "preserve" and params.get("codec") == "pcm_f32le"
-                 and params.get("per_shot_normalization") is False and params.get("echo") == "none"
-                 and text(params.get("filter_chain"))
-                 and isinstance(rate, int) and not isinstance(rate, bool) and rate > 0,
-                 "whole-track speech polish permits declared non-echo EQ/comp/loudnorm and resampling only, preserving pitch/speed")
-        else:
-            need(params.get("processing_mode") == "whole_track_linear_gain" and number(params.get("gain_db"))
-                 and params.get("speed_factor") == 1 and not isinstance(params.get("speed_factor"), bool)
-                 and params.get("pitch_shift_semitones") == 0 and not isinstance(params.get("pitch_shift_semitones"), bool)
-                 and params.get("channels") == "preserve" and params.get("codec") == "pcm_f32le"
-                 and params.get("per_shot_normalization") is False and params.get("dynamic_compression") is False
-                 and isinstance(rate, int) and not isinstance(rate, bool) and rate > 0,
-                 "whole-track master permits only declared constant gain and resampling, without pitch/speed/dynamic processing")
-        output_path = evidence(output_ref, "whole-track master output")
-        output_info = audio_info(output_path, "whole-track master output")
-        if output_info is not None:
-            need(output_info["format"][:2] == ("pcm_f32le", rate),
-                 "whole-track master actual PCM codec/rate differs from declared transform")
-        if assembly_info is not None and output_info is not None:
-            need(assembly_info["format"][2] == output_info["format"][2],
-                 "whole-track master must preserve assembled channels")
-            # A rate conversion may round at the PCM sample boundary. This is
-            # timing/provenance validation, not a voice-quality or pitch test.
-            extra_tol = 0.005 if master_mode == "whole_track_speech_polish" else 0.000001
-            precision = 1 / assembly_info["format"][1] + 1 / output_info["format"][1] + extra_tol
-            need(abs(assembly_info["duration"] - output_info["duration"]) <= precision,
-                 "whole-track master must preserve complete assembled duration; cuts/gaps/speed changes unsupported")
-    valid_infos = bool(infos) and all(info is not None for info in infos) and assembly_info is not None
-    boundaries = []
-    if valid_infos:
-        need(all(info["format"] == assembly_info["format"] for info in infos),
-             "complete segments and output must share PCM codec/sample rate/channels")
-        elapsed = 0.0
-        for info in infos[:-1]:
-            elapsed += info["duration"]
-            boundaries.append(elapsed)
-        need(abs(sum(info["duration"] for info in infos) - assembly_info["duration"]) < 0.05,
-             "assembled duration must equal complete ordered source durations; cuts/gaps unsupported")
-
-    review = obj(narration.get("source_listen_review"))
-    need(review.get("status") == "pass" and review.get("scope") == "assembled_voice_track"
-         and review.get("heard") is True and review.get("method") == "continuous_playback"
-         and review.get("playback_speed") == 1 and not isinstance(review.get("playback_speed"), bool),
-         "ready segmented narration requires actual normal-speed boundary listening")
-    need(review.get("file") == output_ref.get("file") and review.get("sha256") == output_ref.get("sha256"),
-         "boundary listening must bind current assembled audio")
-    for key in ("reviewer", "capability", "environment", "reviewed_at"):
-        need(observed(review.get(key)), "boundary listening " + key + " required")
-    reviews = review.get("boundaries")
-    if not need(isinstance(reviews, list) and len(reviews) == max(0, len(segments) - 1),
-                "every adjacent segment boundary must have listening evidence"):
-        reviews = []
-    for index, item in enumerate(reviews):
-        item = obj(item)
-        label = "boundary " + str(index + 1)
-        need(("status" not in item or item["status"] == "pass")
-             and ("heard" not in item or item["heard"] is True),
-             label + " explicit failed/unheard review cannot be overridden by overall pass")
-        need(index + 1 < len(ids) and item.get("left_segment_id") == ids[index]
-             and item.get("right_segment_id") == ids[index + 1], label + " segment order mismatch")
-        at, span = item.get("at_seconds"), item.get("range")
-        timing_valid = index < len(boundaries) and number(at) and abs(at - boundaries[index]) < 0.05
-        need(timing_valid, label + " time must match actual source durations")
-        valid_span = isinstance(span, list) and len(span) == 2 and all(number(v) for v in span)
-        need(valid_span and timing_valid and 0 <= span[0] < at < span[1]
-             and output_info is not None and span[1] <= output_info["duration"] + 0.001,
-             label + " listening range must cross the actual join")
-        need(observed(item.get("note")), label + " actual continuity observations required")
-        evidence(item.get("evidence"), label + " listening evidence")
-    return errors
 
 
 def topic_review_sha256(data):
@@ -867,7 +323,10 @@ def check(data, root, stage, *, stored_video=None):
                 if isinstance(timing, dict) and timing.get("mode") == "relative_plan":
                     errors.append(f"{stage}: actual audio timing required; relative_plan is only a G1/plan artifact")
         if stage not in ("G5", "G6"):
-            errors.extend(check_stage(data, root, stage, stored_video=stored_video))
+            # The plan and direct stage paths share voice-source diagnostics.
+            already_reported = set(errors)
+            errors.extend(e for e in check_stage(data, root, stage, stored_video=stored_video)
+                          if e not in already_reported)
         notes.append("Stage evidence checks only; no actual viewing, quality or authorization is supplied by the checker")
         return errors, notes
     complete = stage in ("delivery", "quality", "publish_ready")
@@ -902,12 +361,6 @@ def check(data, root, stage, *, stored_video=None):
         if not require(target is not None, f"{label}: path must stay inside the episode directory"):
             return None
         return target if require(target.is_file(), f"{label}: file not found: {value}") else None
-
-    def hashed_file(ref, label):
-        ref = ref if isinstance(ref, dict) else {}
-        path = local_file(ref.get("file"), label)
-        if path:
-            require(ref.get("sha256") == selection.evidence_digest(path), label + " hash stale/missing")
 
     require(data.get("schema_version") == 1, "schema_version must be 1")
     require(nonempty(data.get("episode_id")), "episode_id is missing")
@@ -991,152 +444,15 @@ def check(data, root, stage, *, stored_video=None):
     narration_id = narration.get("asset_id")
     if nonempty(narration_id):
         require(narration_id in assets and assets[narration_id].get("kind") == "audio", "narration: asset_id must reference an audio asset")
-    if voice_type == "synthetic":
+    if voice_type == "synthetic" and not (ready or complete):
         require(nonempty(narration.get("disclosure")), "narration: synthetic voice disclosure required")
-    reuse = narration.get("reuse_record", {})
-    reused = isinstance(reuse, dict) and reuse.get("status") == "previously_accepted"
-    execution = narration.get("execution", {})
-    execution = execution if isinstance(execution, dict) else {}
-
-    def _safe_read_rel_json(rel_name):
-        if not isinstance(rel_name, str) or not rel_name.strip() or Path(rel_name).is_absolute():
-            return None
-        try:
-            cand = (root / rel_name).resolve()
-            if not cand.is_relative_to(root) or not cand.is_file():
-                return None
-            obj_val = json.loads(cand.read_text(encoding="utf-8"))
-            return obj_val if isinstance(obj_val, dict) else None
-        except (OSError, ValueError, RuntimeError):
-            return None
-
-    cloud_uses_indextts2 = False
-    if cloud_narration and language == "Chinese":
-        single_peek = narration.get("generation_record")
-        if isinstance(single_peek, dict) and nonempty(single_peek.get("file")):
-            rec_peek = _safe_read_rel_json(single_peek.get("file"))
-            cloud_uses_indextts2 = _is_creator_clone_record(rec_peek)
-        elif isinstance(narration.get("generation_manifest"), dict) and nonempty(narration["generation_manifest"].get("file")):
-            man_peek = _safe_read_rel_json(narration["generation_manifest"].get("file"))
-            segs_peek = man_peek.get("segments") if isinstance(man_peek, dict) else None
-            if isinstance(segs_peek, list) and segs_peek and isinstance(segs_peek[0], dict):
-                s0_ref = segs_peek[0].get("generation_record")
-                if isinstance(s0_ref, dict):
-                    cloud_uses_indextts2 = _is_creator_clone_record(_safe_read_rel_json(s0_ref.get("file")))
-
-    if cloud_narration and (ready or complete):
-        require(voice_type == "synthetic", "narration: the Google Flow route requires Google Flow-generated voiceover")
-        if cloud_uses_indextts2:
-            require(local_indextts2_execution(execution), "narration: confirmed local IndexTTS-2.5 execution location/reference required")
-        else:
-            require(cloud_voice_execution(execution), "narration: confirmed cloud service location/reference required")
-    elif voice_type == "synthetic" and ready and not reused:
-        require(execution.get("status") == "confirmed"
-                and execution.get("mode") in ("local_project", "service")
-                and nonempty(execution.get("location"))
-                and nonempty(execution.get("confirmation_reference")),
-                "narration: confirmed Qwen execution location/reference required")
-    manifest_ref = narration.get("generation_manifest")
-    has_manifest = bool(manifest_ref) and (not isinstance(manifest_ref, dict) or any(manifest_ref.values()))
-    if has_manifest and (ready or complete):
-        single_ref = narration.get("generation_record")
-        has_single = bool(single_ref) and (not isinstance(single_ref, dict) or any(single_ref.values()))
-        require(voice_type == "synthetic" and (cloud_narration or not reused) and not has_single,
-                "narration: choose exactly one generation manifest, single generation record or accepted reuse")
-        errors.extend(check_voice_segments(narration, root, cloud=cloud_narration, cloud_language=language))
+    voice_checks = Checks(data, root, stored_video=stored_video)
+    validate_ready_voice_source(voice_checks, complete=complete)
+    errors.extend(voice_checks.errors)
     if complete:
         require(ready and voice_type in ("human", "synthetic"), f"narration: ready {language or 'Chinese'} voiceover required; captions/music alone are incomplete")
         require(nonempty(narration_id), "narration: recorded voiceover asset_id required")
         require(nonempty(narration.get("series_sample_reference")), "narration: first shared series voice sample reference required")
-    if complete or (cloud_narration and ready):
-        if voice_type == "synthetic":
-            if reused:
-                require(nonempty(reuse.get("reference")) and reuse.get("audio_sha256") == narration.get("audio_sha256")
-                        and nonempty(reuse.get("audio_sha256")), "narration: existing accepted audio reference/hash required")
-            if not has_manifest and (cloud_narration or not reused):
-                record_ref = narration.get("generation_record", {})
-                record_ref = record_ref if isinstance(record_ref, dict) else {}
-                record_file = local_file(record_ref.get("file"), "narration generation record")
-                if record_file:
-                    require(file_sha256(record_file) == record_ref.get("sha256"), "narration: stale generation record hash")
-                    try:
-                        generated = json.loads(record_file.read_text(encoding="utf-8"))
-                        require(isinstance(generated, dict), "narration: malformed generation record")
-                        if not isinstance(generated, dict):
-                            generated = {}
-                        is_indextts2 = _is_indextts2_record(generated)
-                        is_qwen3_clone = _is_qwen3_clone_record(generated)
-                        is_creator_clone = is_indextts2 or is_qwen3_clone
-                        if language == "Chinese" and not is_creator_clone:
-                            require(
-                                _has_explicit_mandarin_voice_override(narration, generated),
-                                "narration: Mandarin episodes require the creator's local IndexTTS-2.5 cloned voice (local_indextts2 / user_clone); silent fallback to non-clone Chinese TTS is forbidden without explicit narration.voice_override authorization",
-                            )
-                        if cloud_narration:
-                            if is_indextts2 and language == "Chinese":
-                                check_indextts2_voice_generation(generated, require, "narration:", language)
-                            elif is_qwen3_clone and language == "Chinese":
-                                check_qwen3_clone_voice_generation(generated, require, "narration:", language)
-                            else:
-                                check_cloud_voice_generation(generated, require, hashed_file, "narration:", language)
-                        elif is_indextts2:
-                            check_indextts2_voice_generation(generated, require, "narration:", "Chinese")
-                        elif is_qwen3_clone:
-                            check_qwen3_clone_voice_generation(generated, require, "narration:", "Chinese")
-                        else:
-                            require(generated.get("status") == "generated" and nonempty(generated.get("backend"))
-                                    and generated.get("provider") in ("IndexTTS", "Microsoft Edge", "Qwen")
-                                    and nonempty(generated.get("model_id")), "narration: actual synthesis backend/model required")
-                        actual_execution = generated.get("execution", {})
-                        require(isinstance(actual_execution, dict)
-                                and all(actual_execution.get(k) == execution.get(k)
-                                        for k in ("status", "mode", "location", "confirmation_reference")),
-                                "narration: generation execution differs from confirmed location")
-                        if not cloud_narration and not is_creator_clone:
-                            revision = generated.get("resolved_model_revision")
-                            manifest = generated.get("model_manifest_sha256")
-                            if revision or manifest:
-                                require(bool(re.fullmatch(r"[0-9a-f]{40}", str(revision)))
-                                        and bool(re.fullmatch(r"[0-9a-f]{64}", str(manifest))),
-                                        "narration: resolved model revision/manifest required when claimed")
-                            else:
-                                require(nonempty(generated.get("model_version_reference")),
-                                        "narration: actual model version reference or unavailable-version evidence required")
-                            voice = generated.get("voice", {})
-                            if generated.get("provider") == "Microsoft Edge":
-                                require(isinstance(voice, dict) and voice.get("speaker") == "zh-CN-YunxiNeural"
-                                        and voice.get("language") == "Chinese"
-                                        and voice.get("rate", "+4%") == "+4%",
-                                        "narration: current voice configuration changed")
-                            else:
-                                require(isinstance(voice, dict) and voice.get("speaker") == "Serena"
-                                        and voice.get("language") == "Chinese",
-                                        "narration: current voice configuration changed")
-                        source = generated.get("input", {})
-                        require(isinstance(source, dict) and source.get("sha256") == narration.get("script_sha256")
-                                and nonempty(narration.get("script_sha256")), "narration: generation input differs from current script")
-                        output = generated.get("output", {})
-                        output = output if isinstance(output, dict) else {}
-                        require(nonempty(output.get("sha256")), "narration: generation output hash required")
-                        if narration.get("postprocess_record"):
-                            post_ref = narration["postprocess_record"]
-                            post_ref = post_ref if isinstance(post_ref, dict) else {}
-                            post_file = local_file(post_ref.get("file"), "narration postprocess record")
-                            if post_file:
-                                require(file_sha256(post_file) == post_ref.get("sha256"), "narration: stale postprocess record hash")
-                                post = json.loads(post_file.read_text(encoding="utf-8"))
-                                valid_post = (isinstance(post, dict) and post.get("status") == "processed"
-                                              and isinstance(post.get("source"), dict) and post["source"].get("sha256") == output.get("sha256")
-                                              and isinstance(post.get("output"), dict) and post["output"].get("sha256") == narration.get("audio_sha256")
-                                              and isinstance(post.get("steps"), list) and bool(post["steps"]))
-                                require(valid_post, "narration: postprocess source/output/steps must bind actual audio")
-                                if cloud_narration and valid_post:
-                                    require(all(_is_google_flow_tool(s.get("tool")) for s in post["steps"] if isinstance(s, dict)),
-                                            "narration: Google Flow voice processing must run in Google Flow without local audio tools")
-                        else:
-                            require(output.get("sha256") == narration.get("audio_sha256"), "narration: generated output differs from actual audio")
-                    except (OSError, ValueError, TypeError) as exc:
-                        require(False, "narration: unreadable generation/postprocess record: " + str(exc))
     elif not ready:
         notes.append(f"narration: pending {language or 'Chinese'} voiceover; captions/music alone are not a completed episode")
     # Shotbook declarations constrain the packet; they never prove visual quality.
@@ -1266,7 +582,9 @@ def check(data, root, stage, *, stored_video=None):
         notes.append("PLAN ONLY: no footage, rights, decoding, scientific accuracy or visual/mobile approval is established")
         return errors, notes
 
-    errors.extend(check_stage(data, root, "G6" if stage == "publish_ready" else "G5", stored_video=stored_video))
+    already_reported = set(errors)
+    errors.extend(e for e in check_stage(data, root, "G6" if stage == "publish_ready" else "G5",
+                                         stored_video=stored_video) if e not in already_reported)
     errors.extend(check_finesse(data))
     require(nonempty(data.get("production_statement")), "actual production_statement required")
     deliverables = data.get("deliverables", {})
@@ -1362,15 +680,59 @@ def check(data, root, stage, *, stored_video=None):
     return errors, notes
 
 
+# Keep this list in step with the checker's direct and transitive local imports.
+# The receipt tests verify that import coverage (including lazy imports) cannot drift.
+VALIDATION_RESOURCE_PATHS = (
+    "scripts/check_episode.py",
+    "scripts/connection_guard.py",
+    "scripts/cover_guard.py",
+    "scripts/episode_reference_guard.py",
+    "scripts/feedback_guard.py",
+    "scripts/global_skill.py",
+    "scripts/label_permission_guard.py",
+    "scripts/model_source_guard.py",
+    "scripts/narration_wording.py",
+    "scripts/opening_alignment_guard.py",
+    "scripts/opening_hook.py",
+    "scripts/origin_guard.py",
+    "scripts/presentation_checks.py",
+    "scripts/realism_guard.py",
+    "scripts/render_gate.py",
+    "scripts/scene_context_guard.py",
+    "scripts/stage_checks.py",
+    "scripts/subject_motion.py",
+    "scripts/task_scope.py",
+    "scripts/title_wording.py",
+    "scripts/topic_index.py",
+    "scripts/topic_selection_guard.py",
+    "scripts/video_storage.py",
+    "scripts/voice_provenance.py",
+    "config/production-policy.json",
+    "config/series-profile.json",
+    "assets/production-asset.schema.json",
+    "indexes/rule-owners.json",
+)
+
+
 def validation_resources():
-    """Fingerprint the local rules used by this checker, not external evidence."""
+    """Fingerprint shipped validation rules, not machine-local settings or external evidence."""
     root = Path(__file__).resolve().parents[1]
-    names = (
-        "scripts/task_scope.py", "scripts/check_episode.py", "scripts/stage_checks.py", "scripts/video_storage.py", "scripts/render_gate.py", "scripts/realism_guard.py", "scripts/origin_guard.py", "scripts/topic_selection_guard.py", "scripts/connection_guard.py", "scripts/cover_guard.py", "scripts/feedback_guard.py", "scripts/opening_alignment_guard.py", "scripts/opening_hook.py", "scripts/subject_motion.py", "scripts/presentation_checks.py", "scripts/label_permission_guard.py",
-        "scripts/narration_wording.py", "config/production-policy.json", "config/series-profile.json",
-        "assets/production-asset.schema.json", "indexes/rule-owners.json",
-    )
-    return {name: file_sha256(root / name) for name in names}
+    return {name: file_sha256(root / name) for name in VALIDATION_RESOURCE_PATHS}
+
+
+def receipt_voice_source(data):
+    """Select the same voice provenance for final QA and the packaged copy."""
+    narration = data["narration"]
+    if narration.get("voice_type") == "human":
+        return "human"
+    if narration.get("voice_type") != "synthetic":
+        raise ValueError("narration: ready narration requires voice_type human or synthetic")
+    design = data.get("design")
+    cloud = isinstance(design, dict) and design.get("production_route") == "google_flow"
+    source, issue = voice_source(narration, cloud=cloud)
+    if issue:
+        raise ValueError(issue)
+    return source
 
 
 def main():
@@ -1384,7 +746,7 @@ def main():
     args = parser.parse_args()
     started_at = datetime.now(timezone.utc).isoformat()
     errors, notes = [], []
-    packet_hash, resources, stored_video = None, {}, None
+    packet_hash, resources, stored_video, voice_index = None, {}, None, None
     result, exit_code = "invalid_input", 2
     try:
         # Refuse existing files (including dangling symlinks) before expensive checks.
@@ -1406,6 +768,11 @@ def main():
                 errors.append("stored video changed during validation")
         else:
             errors, notes = check(data, episode_dir, args.stage)
+        if not errors and args.stage in ("G5", "delivery", "publish_ready"):
+            try:
+                voice_index = verified_voice_sources(data, receipt_voice_source(data), episode_dir)
+            except (OSError, ValueError, RuntimeError) as exc:
+                errors.append(f"Cannot verify current voice sources: {exc}")
         if file_sha256(args.episode) != packet_hash:
             errors.append("episode changed during validation; rerun against a stable packet")
         if args.report and validation_resources() != resources:
@@ -1425,6 +792,8 @@ def main():
         if stored_video is not None:
             receipt["stored_video"] = {"episode_file": stored_video.episode_file,
                                        "file": str(stored_video.path), "sha256": stored_video.sha256}
+        if not errors and voice_index is not None:
+            receipt["voice_sources"] = voice_index
         try:
             # Exclusive creation protects packets, media and earlier receipts.
             with args.report.open("x", encoding="utf-8") as handle:

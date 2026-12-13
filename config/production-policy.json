@@ -221,7 +221,7 @@
   },
   "opening_hook": {
     "owner": "references/viral-appeal-and-packaging.md#win-the-first-two-seconds",
-    "applies_to": "complete new films intended for feed platforms; qa.opening_hook.status=not_applicable only with a commission reference and concrete non-feed reason",
+    "applies_to": "all complete workflow 3 episodes; only legacy plans can use a documented non-feed exception",
     "classification": "Production defaults for the first two seconds. Technical flags must be repaired or carry a concrete recorded exception; the cold two-second test records actual perception and is not an audience prediction.",
     "required_stages": [
       "G1",

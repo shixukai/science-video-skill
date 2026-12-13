@@ -7,10 +7,14 @@ import re
 from pathlib import Path
 import shutil
 import subprocess
+import unicodedata
+from voice_provenance import (_is_google_flow_tool, _is_google_flow_url, _voice_ref_declared, check_single_generation,
+                              check_voice_segments, ready_voice_asset, substantive, voice_source_path)
 from task_scope import cover_keys, validate_scope
 from subject_motion import validate as validate_subject_motion
 from cover_guard import validate_cover_review
-from render_gate import validate_final_execution, validate_roughcut_execution
+from render_gate import check_baseline, validate_final_execution, validate_roughcut_execution, validate_sample_execution
+from scene_context_guard import concrete, dependency_id_errors, guarded_visual_sample, hybrid_choice, validate_composite_review
 from topic_selection_guard import validate_topic_selection
 from connection_guard import validate_connection_review
 from feedback_guard import validate_feedback
@@ -107,8 +111,148 @@ def relation_steps(coverage):
 
 explanation_steps = relation_steps
 
-def substantive(value):
- return text(value) and value.strip().lower() not in ('n/a','na','none','not_applicable','not applicable','pending','todo','tbd','不适用','无')
+def voice_reuse_flags(narration):
+ """Return (claimed, valid). A status alone never proves a prior review."""
+ reuse=obj(narration.get('reuse_record'))
+ if reuse.get('status')!='previously_accepted':return False,False
+ reference=reuse.get('reference')
+ digest=narration.get('audio_sha256')
+ if not text(reference):return True,False
+ reference=unicodedata.normalize('NFKC',reference).strip().casefold()
+ # A template, a bare review state or a punctuation-only field is not a reference.
+ token=re.sub(r'[\W_]+','',reference)
+ valid=(concrete(reference) and substantive(reference) and concrete(token) and substantive(token)
+        and token not in ('null','notapplicable','notreviewed','unreviewed','blocked','placeholder',
+                          'accepted','previouslyaccepted','待听验','待审核','未审核','待确认','已通过')
+        and isinstance(digest,str) and bool(re.fullmatch(r'[0-9a-f]{64}',digest))
+        and reuse.get('audio_sha256')==digest)
+ return True,valid
+
+def voice_source(narration, *, cloud):
+ """Choose the sole active synthetic source, or return a blocking diagnostic."""
+ single=_voice_ref_declared(narration.get('generation_record'))
+ segments=_voice_ref_declared(narration.get('generation_manifest'))
+ claimed,valid=voice_reuse_flags(narration)
+ if (single and segments) or (not cloud and claimed and (single or segments)):
+  return None,'narration: choose exactly one generation manifest, single generation record or accepted reuse'
+ if claimed and not valid:
+  return None,'narration: existing accepted audio reference/hash required'
+ for key in ('generation_record','generation_manifest','postprocess_record'):
+  path=obj(narration.get(key)).get('file')
+  if text(path) and not voice_source_path(path):
+   return None,'narration: '+key+' path missing/unsafe'
+ # Google Flow can retain review history, but must supply generation provenance.
+ if valid and not cloud:
+  if _voice_ref_declared(narration.get('postprocess_record')):
+   return None,'narration: postprocess_record requires a generation source, not accepted reuse'
+  return 'reuse',None
+ if segments:return 'generation_manifest',None
+ if single:return 'generation_record',None
+ return None,'narration generation record: file path is missing'
+
+def _validate_single_voice_output(checks,narration,generated,cloud,audio_path):
+ """Bind one generated take directly or through a current whole-track master."""
+ raw=obj(generated.get('output')).get('sha256')
+ audio=narration.get('audio_sha256')
+ if not text(raw):
+  checks.errors.append('narration: generation output hash required')
+ ref=narration.get('postprocess_record')
+ if not _voice_ref_declared(ref):
+  if not text(raw) or raw!=audio:
+   checks.errors.append('narration: generated output differs from actual audio')
+  return
+ try:
+  before=len(checks.errors)
+  path=checks.evidence(ref,'narration postprocess record')
+  if path is None or len(checks.errors)!=before:return
+  post=obj(json.loads(path.read_text(encoding='utf-8')))
+  source,master=obj(post.get('source')),obj(post.get('output'))
+  steps=seq(post.get('steps'))
+  if not (type(post.get('schema_version')) is int and post['schema_version']==1
+          and post.get('status')=='processed' and text(raw) and source.get('sha256')==raw
+          and not post.get('sources') and post.get('mode')!='concatenate_full_segments'
+          and not _voice_ref_declared(post.get('upstream_record'))
+          and text(audio) and master.get('sha256')==audio and steps
+          and all(substantive(obj(step).get('tool')) for step in steps)):
+   checks.errors.append('narration: postprocess source/output/steps must bind actual audio')
+   return
+  if cloud and not all(_is_google_flow_tool(step['tool']) for step in steps):
+   checks.errors.append('narration: Google Flow voice processing must run in Google Flow without local audio tools')
+  # Synthesis paths may be record-relative or digest-only. The mastering tool
+  # records episode-relative paths for the preserved take and the actual master.
+  checks.voice_evidence(source,'narration postprocess source')
+  master_path=checks.voice_evidence(master,'narration postprocess output')
+  if master_path and audio_path:
+   checks.need(master_path==audio_path,'narration: master must reference the narration asset file')
+ except (OSError,ValueError,RuntimeError):
+  checks.errors.append('narration: unsafe or unreadable postprocess record or audio')
+
+def _ready_voice_path(checks,narration):
+ """Never take the first matching asset or trust two matching declarations alone."""
+ try:
+  audio=ready_voice_asset(checks.data)
+ except ValueError as exc:
+  checks.need(False,str(exc))
+  return
+ try:
+  checks.voice_evidence({'file':narration.get('script_file'),'sha256':narration.get('script_sha256')},'narration script')
+  before=len(checks.errors)
+  path=checks.voice_evidence(audio,'source narration')
+  if len(checks.errors)==before:return path
+ except (OSError,ValueError,RuntimeError):
+  checks.errors.append('narration: unsafe or unreadable source narration')
+
+def validate_ready_voice_source(checks, *, complete=False):
+ """Bind a ready working voice before any render; reuse its duration for G2."""
+ narration=obj(checks.data.get('narration'))
+ if not complete and narration.get('status')!='ready':return
+ audio_path=_ready_voice_path(checks,narration)
+ _validate_voice_provenance(checks,narration,audio_path)
+ if audio_path:return checks.duration(audio_path,require_video=False,label='source narration')
+
+def _validate_voice_provenance(checks,narration,audio_path):
+ voice_type=narration.get('voice_type')
+ if voice_type not in ('human','synthetic'):
+  checks.errors.append('narration: ready narration requires voice_type human or synthetic')
+  return
+ cloud=obj(checks.data.get('design')).get('production_route')=='google_flow'
+ language=narration_language(checks.data)
+ if language is None:
+  checks.errors.append('narration: unsupported language for this production route')
+ if voice_type=='human':
+  if cloud:checks.errors.append('narration: the Google Flow route requires Google Flow-generated voiceover')
+  if any(_voice_ref_declared(narration.get(k)) for k in ('generation_manifest','generation_record')):
+   checks.errors.append('narration: generation manifest or generation record requires synthetic voice')
+  if _voice_ref_declared(narration.get('postprocess_record')):
+   checks.errors.append('narration: postprocess_record requires a synthetic generation source')
+  return
+ if not text(narration.get('disclosure')):
+  checks.errors.append('narration: synthetic voice disclosure required')
+ source,issue=voice_source(narration,cloud=cloud)
+ if issue:
+  checks.errors.append(issue)
+  return
+ if source=='reuse':return
+ if source=='generation_manifest':
+  errors=check_voice_segments(narration,checks.root,cloud=cloud,cloud_language=language)
+  checks.errors.extend(errors)
+  if not errors and audio_path:
+   # Segment validation already binds this review to the final output file.
+   master_path=checks.file_path(narration['source_listen_review']['file'])
+   checks.need(master_path==audio_path,'narration: master must reference the narration asset file')
+  return
+ try:
+  before=len(checks.errors)
+  path=checks.evidence(narration.get(source),'narration generation record')
+  if path and len(checks.errors)==before:
+   record=obj(json.loads(path.read_text(encoding='utf-8')))
+   check_single_generation(checks,narration,record,cloud=cloud,language=language)
+   if record.get('status')!='generated':
+    checks.errors.append('narration: actual generated voice record required')
+   else:
+    _validate_single_voice_output(checks,narration,record,cloud,audio_path)
+ except (OSError,ValueError,RuntimeError):
+  checks.errors.append('narration: unsafe or unreadable voice source')
 
 def local_repair_scope(data):
  """Narrow chapter-only repair scope; never an episode or release exemption."""
@@ -131,10 +275,10 @@ def content_scope(data):
 
 def dependencies(data, representative=False):
  """One typed dependency resolver for evidence checks and immutable context binding."""
- errors=[];known={obj(a).get('id') for a in seq(data.get('assets')) if text(obj(a).get('id'))}
+ errors=list(dependency_id_errors(data));known={obj(a).get('id') for a in seq(data.get('assets')) if concrete(obj(a).get('id'))}
  def refs(value,label,present=True):
   if not present:return set()
-  if not isinstance(value,list) or not all(text(i) for i in value):
+  if not isinstance(value,list) or not all(concrete(i) for i in value):
    errors.append(label+' must be an asset-ID list');return set()
   if len(set(value))!=len(value):errors.append(label+' contains duplicate asset IDs')
   if not set(value)<=known:errors.append(label+' dependency cannot be resolved')
@@ -142,10 +286,12 @@ def dependencies(data, representative=False):
  design=obj(data.get('design'));animation=obj(obj(obj(data.get('qa')).get('visual_frames')).get('animation'))
  selected={x for x in seq(animation.get('step_ids')) if text(x)}
  selected_shots={i for coverage in seq(obj(data.get('topic_alignment')).get('coverage')) for step in relation_steps(coverage) if text(obj(step).get('id')) and obj(step).get('id') in selected for i in seq(obj(step).get('shot_ids')) if text(i)}
+ if representative and guarded_visual_sample(data):
+  selected_shots.update(obj(row).get('shot_id') for row in seq(animation.get('shot_intervals')) if text(obj(row).get('shot_id')))
  used=set()
  for shot in seq(data.get('shots')):
   shot=obj(shot);ids=refs(shot.get('asset_ids'),'shot '+str(shot.get('id')))
-  if not representative or shot.get('id') in selected_shots:used.update(ids)
+  if concrete(shot.get('id')) and (not representative or shot.get('id') in selected_shots):used.update(ids)
  voice=obj(data.get('narration')).get('asset_id')
  if text(voice):
   if voice not in known:errors.append('narration dependency cannot be resolved')
@@ -206,6 +352,9 @@ def context_sha256(data, gate):
  if data.get("workflow_version") not in (None,2):result["workflow_version"]=data.get("workflow_version")
  if gate=='G1':
   result['viewing_order']=[obj(shot).get('id') for shot in seq(data.get('shots'))]
+  choice=hybrid_choice(data)
+  if choice is not None:
+   result['hybrid_background_plan']={k:v for k,v in choice.items() if k!='review'}
  # Freeze the media actually reviewed at each early audiovisual gate. Review
  # conclusions stay outside the digest so recording them cannot hash itself.
  if gate=='G2':
@@ -311,6 +460,11 @@ class Checks:
   if not self.need(p is not None and p.is_file(),label+' evidence path missing/unsafe'):return None
   self.need(r.get('sha256')==self.evidence_digest(p),label+' evidence hash stale')
   return p
+ def voice_evidence(self,ref,label):
+  """Apply the receipt's episode-relative path contract before resolution."""
+  name=obj(ref).get('file')
+  if text(name) and not self.need(voice_source_path(name),label+' path missing/unsafe'):return None
+  return self.evidence(ref,label)
  def duration(self,path,require_audio=True,require_video=True,label='viewing media',formal_output=False):
   cache_key=(path,require_audio,require_video,formal_output)
   if cache_key in self.cache:return self.cache[cache_key]
@@ -995,6 +1149,7 @@ class Checks:
  def run(self,target,policy):
   validate_scope(self)
   validate_topic_selection(self)
+  voice_duration=validate_ready_voice_source(self)
   self.errors.extend(check_opening_plan(self.data))
   from origin_guard import validate_origin, validate_origin_plan
   origin_all = [obj(shot).get('id') for shot in seq(self.data.get('shots'))]
@@ -1047,18 +1202,19 @@ class Checks:
    language = narration_language(self.data)
    self.need(narration.get('status')=='ready' and language is not None,
              f"actual ready {language or 'Chinese'} working narration required")
-   audio=next((a for a in seq(self.data.get('assets')) if isinstance(a,dict) and a.get('id')==narration.get('asset_id')), {})
-   self.need(audio.get('kind')=='audio','source narration must be an audio asset')
-   audio_path=self.evidence({'file':audio.get('file'),'sha256':narration.get('audio_sha256')},'source narration')
-   if audio_path:self.whole_shot_coverage(self.duration(audio_path,require_video=False,label='source narration'))
+   self.whole_shot_coverage(voice_duration)
   if n>=2:
    self.animation(steps,cards);self.failures(final=n>=4);self.asset_catalog(steps,representative=True)
-   validate_connection_review(self,'G3',dependencies(self.data,True)[1])
+   sample_ids=dependencies(self.data,True)[1]
+   validate_connection_review(self,'G3',sample_ids)
    animation=self.record('visual_frames.animation')
+   if expanding and guarded_visual_sample(self.data):
+    validate_sample_execution(self,check_baseline(self))
+   validate_composite_review(self,'G3',sample_ids,expanding=expanding)
    validate_subject_motion(self,animation.get('subject_motion'),obj(animation.get('viewing')),'G3',policy['subject_motion'],set(x for x in seq(animation.get('step_ids')) if text(x)))
    validate_text_review(self,'G3',obj(animation.get('viewing')),text_items)
    validate_voice_continuity(self,'G3',obj(animation.get('viewing')))
-   validate_opening_hook(self,policy,'G3')
+   if expanding:validate_opening_hook(self,policy,'G3')
    if n>=3:self.asset_catalog(steps,representative=False)
    design=obj(self.data.get('design'));approval=obj(design.get('approval'))
    self.need(approval.get('status')=='pass','actual design approval missing/failed')
@@ -1085,6 +1241,7 @@ class Checks:
   if n>=4:
    validate_final_execution(self)
    validate_connection_review(self,'G5',[obj(s).get('id') for s in seq(self.data.get('shots'))])
+   validate_composite_review(self,'G5',[obj(s).get('id') for s in seq(self.data.get('shots'))])
    if cover_keys(self.data):validate_cover_review(self)
    validate_opening_review(self)
    validate_opening_hook(self,policy,'G5')

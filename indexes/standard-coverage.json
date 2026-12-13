@@ -7,7 +7,7 @@
     {
       "owner_id": "topic",
       "file": "references/topic-contract.md",
-      "sha256": "85fb14a2194418def48cb6ac7cccb04deaeffb96e57ef73857cc79b0f9e26b9d",
+      "sha256": "52aee4643af0c1d54a6847e00f91d6df024b25b7f7c49ca1784bd34cae419ae5",
       "anchors": [
         "preserve-the-original-topic-question-type-and-delivery-scope-during-local-revisions",
         "preserve-the-original-anchor",
@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "cbd0e1c2f54bc37856297944b7c18d58bf0c255c5042b59de4c4a8280829abe5",
+      "sha256": "6e9031f5770a6ad92bdd7530e365b949aa8e483314c83c78578f5f350a0f784e",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -93,7 +93,7 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "ad4f05ac1760f0fda7b35471a321f4054bf0d6f32459aa8ad851776eb811311e",
+      "sha256": "e3364d364fc86a88bfe5db12b2be1149be08fa9c29a8dce5924205e604d543fe",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "2dcb56b83609d70a3a496864053ded3bfe53d129719d520852dfd24d7b95ceb1",
+      "sha256": "42294e8a69fba1357cdaa30fc8c6ef324d4800a48f6945904b23f0d604ec1892",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
@@ -197,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "29497f2948ae48a6ab987e2dfb0012a5a1da19aecac16003ff6c04ff7d1a9dc0",
+      "sha256": "eed257b1e21841f0267671ee134fd0bfb24b3d049f996a17349bae1f0c6b23c8",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
@@ -331,7 +331,7 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "0bc5a508b34ba2e3ee3a6d5a9a084eca6618c8e13fc6cee5b67a2f599dabb640",
+      "sha256": "be854ddb5b6315e79eb66dd47896496b0b580e51f9789e0b82bd553b093496a4",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",

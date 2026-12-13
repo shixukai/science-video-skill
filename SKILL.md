@@ -7,7 +7,7 @@ description: Plan, produce, review or repair science videos, covers and 3D asset
 
 **Separate background decision for every video — 是否使用电影感 2D 背景？** Record an explicit yes or no and the reason in [the production brief and visual review](references/visual-system.md#cinematic-2d-background). Check the actual image before expanding. This is independent of location suitability, host continuity and the cover. Decide from the brief and the scene. Do not infer permission to borrow a previous episode.
 
-**The setting must support the action.** Explain why the subject is there, how it is supported, and what drives it. For a mechanism installed in a larger object, [show the complete host, attached part and local reveal](references/engineering-blender.md#scene-logic-and-assembly-continuity) in that order. Check the return to the intact host. A scenic background cannot justify a floating mechanism, missing structure or an unexplained disassembly. Repair these before showing the sample.
+**The setting must support the action.** Explain why the subject is there, how it is supported, and what drives it. For every route, review the scene muted without captions or decorative graphics: if the viewer cannot identify the causal action or changed condition, restage it before polishing the scene. An explanatory insert may inherit the context from its adjacent shot only through a clear continuity cue. For a mechanism installed in a larger object, [show the complete host, attached part and local reveal](references/engineering-blender.md#scene-logic-and-assembly-continuity) in that order. Check the return to the intact host. A scenic background cannot justify a floating mechanism, missing structure or an unexplained disassembly. Repair these before showing the sample.
 
 **Prior episodes are off by default.** Create each episode from this Skill, the current brief and independently sourced evidence. Before opening or using any other episode for production, require the user's explicit direction identifying that episode and permitting its use for this project. Apply only the requested aspects. Praise, a mention, a request to analyze a past result, publication or previous approval grants no creative permission. Keep requested analysis separate. With no permission, proceed independently without asking for a reference. This applies to the entire team, from scripts and assets through picture, sound, covers and review. Use index metadata for duplicate checks. See [reference permissions](references/production-checkpoints.md#prior-episode-permissions).
 
@@ -117,7 +117,7 @@ Use [brief-template.md](assets/brief-template.md), [episode-template.json](asset
     python -X utf8 scripts/check_reference_system.py .
     python -X utf8 scripts/synthesize_indextts2.py --check-only
     python -X utf8 scripts/synthesize_qwen3_clone.py --check-only
-    python -X utf8 scripts/topic_index.py check-duplicate --topic <topic> --query <keyword>
+    python -X utf8 scripts/topic_index.py check-duplicate --topic <topic> --title <question> --mechanisms <keywords>
     python -X utf8 scripts/topic_index.py status
     python -X utf8 scripts/topic_index.py index-add --topic <topic> --title <title> --slug <slug> --status <status>
     python -X utf8 scripts/colab_cli.py audit-blend --blend <packed.blend> --shards 2 --strict --report <new-audit.json>
@@ -127,7 +127,7 @@ Use [brief-template.md](assets/brief-template.md), [episode-template.json](asset
     python -X utf8 scripts/render_gate.py run <episode.json> --phase roughcut|sample|full --shot-ids SH1,SH2 --output <out.mp4> --receipt <new-receipt.json>
     python -X utf8 scripts/gemini_api_cli.py preflight --check-auth
     python -X utf8 scripts/google_flow_audit.py measure <zh.mp4> --en-video <en.mp4> --episode-zh <episode.zh.json> --episode-en <episode.en.json> --clips-dir <clips-dir> --report <new-flow-audit.json>
-    python -X utf8 scripts/opening_hook.py measure <export.mp4> --captions <captions.srt> --preview-dir <local-preview-dir> --report <new-hook-report.json>
+    python -X utf8 scripts/opening_hook.py measure <export.mp4> --episode <episode.json> --captions <captions.srt> --preview-dir <local-preview-dir> --report <new-hook-report.json>
     python -X utf8 scripts/realistic_audit.py measure <export.mp4> --shots <shots.json> [--delivery-fps 24] --report <new-audit-report.json>
     python -X utf8 scripts/retention_timeline.py measure <export.mp4> --episode <episode.json> [--narration <dry-voice-stem.wav>] --preview-dir <local-preview-dir> --report <new-retention-report.json>
     python -X utf8 scripts/feed_package.py compose <textless-16x9-or-native-9x16.mp4> --captions <captions.srt> --topic <topic> --question <line1\nline2> --output <feed-916.mp4> --report <new-feed-report.json>
@@ -139,5 +139,7 @@ Use [brief-template.md](assets/brief-template.md), [episode-template.json](asset
     python -X utf8 scripts/deliver_episode.py approve --slug <slug> --yes
     python -X utf8 scripts/deliver_episode.py archive --slug <slug> --platforms <douyin ...> --yes
     python -X utf8 scripts/deliver_episode.py inspect --slug <slug> [--tier <review-pending|release-candidate|archive>]
+
+For `release-candidate`, supply both `--qa-dir` and `--episode-json`. Each master must have a current G5 passing receipt bound to that episode and the exact reviewed master.
 
 Exit codes: `0` = passed, `1` = blocking findings, `2` = input/execution error. Always write new receipt filenames and follow structural checks with actual audiovisual review.

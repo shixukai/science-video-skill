@@ -2,13 +2,15 @@
 import copy
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from opening_hook import check_hook_plan, load_policy, measure, sha256_file, spoken_units, validate_opening_hook
+from opening_hook import check_hook_plan, hook_plan_sha256, load_policy, measure, sha256_file, spoken_units, validate_opening_hook
 from opening_alignment_guard import check_opening_plan
 
 POLICY = load_policy()
@@ -18,10 +20,12 @@ HAS_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
 def good_opening():
     return {
+        "shot_ids": ["SH1"],
         "voiceover": "冰是固体，却浮在水上。同样多的水，结冰后体积变大了。",
         "hook": {
             "pattern": "strange_phenomenon",
-            "first_frame": "冰块正落入透明水杯，溅起水花后浮在水面",
+            "first_frame": "冰块正落入透明水杯",
+            "visual_event": "冰块落入杯中并浮起",
             "frame0_motion": "冰块在第0帧已在下落途中",
             "first_sound": "冰块入水的清脆声与旁白同时起",
             "first_line": "冰是固体，却浮在水上。",
@@ -32,18 +36,128 @@ def good_opening():
             "source_shot_id": "SH1",
             "return_in_body": "SH6 回到同一杯水解释密度",
             "candidates": [
-                {"pattern": "strange_phenomenon", "first_frame": "冰落水浮起", "first_line": "冰是固体，却浮在水上。",
+                {"pattern": "strange_phenomenon", "first_frame": "冰块正落入透明水杯",
+                 "source_shot_id": "SH1", "visual_event": "冰块落入杯中并浮起", "first_line": "冰是固体，却浮在水上。",
                  "tension": "反常", "selected": True, "lost_because": ""},
-                {"pattern": "extreme_contrast", "first_frame": "冰与石蜡并排入水", "first_line": "冰浮起，固体石蜡却沉底。",
-                 "tension": "同为固体结果相反", "selected": False, "lost_because": "需要额外解释石蜡，首帧主体变成两个"},
+                {"pattern": "extreme_contrast", "first_frame": "冰与石子并排入水", "first_line": "冰浮起，固体石子却沉底。",
+                 "visual_event": "石子下沉而冰块浮起",
+                 "tension": "同为固体结果相反", "selected": False, "lost_because": "需要额外解释石子，首帧主体变成两个"},
                 {"pattern": "stakes_in_action", "first_frame": "冻裂的水管", "first_line": "这根水管，是被冰撑裂的。",
+                 "visual_event": "裂缝沿水管延伸",
                  "tension": "日常损失", "selected": False, "lost_because": "答案偏向膨胀力而不是浮起，承诺偏题"},
             ],
         },
     }
 
 
+def current_episode():
+    opening = good_opening()
+    opening.update(title="浮冰", spoken_question="为什么冰能浮起？", answer_route="解释密度",
+                   question_comparison="都是问冰浮起的原因", question_relation="specific_equivalent",
+                   visual_handoff="跟着冰进入水面", cover_question="为什么冰能浮起？")
+    return dict(workflow_version=3, scope={"kind": "episode"}, episode_id="SYNTHETIC",
+                shots=[{"id": "SH1", "shotbook": {"action": opening["hook"]["visual_event"]}}],
+                topic_alignment={"opening": opening})
+
+
 class HookPlanTests(unittest.TestCase):
+    def test_hook_candidates_need_different_events_and_the_real_winner(self):
+        opening = good_opening()
+        rows = opening["hook"]["candidates"]
+        for row in rows:
+            row["first_frame"] = rows[0]["first_frame"]
+            del row["visual_event"]
+        self.assertTrue(any("distinct visual events" in e for e in check_hook_plan(opening, POLICY)))
+        rows[1]["visual_event"] = "Synthetic distinct action"
+        rows[2]["first_frame"] = "A different first frame"
+        self.assertTrue(any("same first_frame" in e for e in check_hook_plan(opening, POLICY)))
+        for i, row in enumerate(rows):
+            row["visual_event"] = f"Synthetic distinct action {i}"
+        opening["hook"]["visual_event"] = rows[0]["visual_event"]
+        self.assertEqual(check_hook_plan(opening, POLICY), [])
+        rows[0]["first_line"] = "Another draft line"
+        self.assertTrue(any("selected candidate first_line" in e for e in check_hook_plan(opening, POLICY)))
+        rows[1]["pattern"] = []
+        rows[1]["selected"] = "false"
+        issues = check_hook_plan(opening, POLICY)
+        self.assertTrue(any("pattern invalid" in e for e in issues))
+        self.assertTrue(any("selected must be boolean" in e for e in issues))
+
+    def test_cjk_spacing_does_not_create_a_new_visual_event(self):
+        opening = good_opening()
+        rows = opening["hook"]["candidates"]
+        for row, frame in zip(rows, ("冰块，落入水杯", "冰块 落入水杯", "冰块落入水杯")):
+            row["visual_event"] = frame
+        self.assertTrue(any("distinct visual events" in e for e in check_hook_plan(opening, POLICY)))
+
+    def test_current_plan_needs_explicit_events_not_first_frame_paraphrases(self):
+        opening = good_opening()
+        rows = opening["hook"]["candidates"]
+        for row, frame in zip(rows, ("冰块掉进透明杯里的水，然后浮起来", "一块冰落入玻璃杯中的水，随后浮到水面",
+                                     "杯中的水接住落下的冰块，冰块接着浮上来")):
+            row["first_frame"] = frame
+            del row["visual_event"]
+        opening["hook"]["first_frame"] = rows[0]["first_frame"]
+        self.assertTrue(any("distinct visual events" in e for e in check_hook_plan(opening, POLICY)))
+
+    def test_current_plan_needs_the_winning_frame_and_real_first_action(self):
+        data = current_episode()
+        self.assertEqual(check_opening_plan(data), [])  # No media needed at G1.
+        hook = data["topic_alignment"]["opening"]["hook"]
+        winner = hook["candidates"][0]
+        for key, value in (("first_frame", "车轮驶过海堤"), ("visual_event", "车轮转动"),
+                           ("source_shot_id", "SH999")):
+            winner[key] = value
+            self.assertTrue(any("selected candidate " + key in e for e in check_opening_plan(data)))
+            winner[key] = hook[key]
+        winner["source_shot_id"] = hook["source_shot_id"] = "SH999"
+        data["topic_alignment"]["opening"]["shot_ids"] = ["SH999"]
+        self.assertTrue(any("unique first shot" in e for e in check_opening_plan(data)))
+        data = current_episode()
+        data["shots"][0]["shotbook"]["action"] = "车轮转动"
+        self.assertTrue(any("shotbook.action" in e for e in check_opening_plan(data)))
+
+    def test_current_plan_cannot_skip_hook_with_missing_or_null_record(self):
+        data = current_episode()
+        opening = data["topic_alignment"]["opening"]
+        del opening["hook"]
+        self.assertTrue(check_opening_plan(data))
+        opening["hook"] = None
+        self.assertTrue(check_opening_plan(data))
+        data["qa"] = {"opening_hook": {"status": "not_applicable"}}
+        self.assertTrue(check_opening_plan(data))
+        data["qa"]["opening_hook"].update(not_applicable_reason="课堂内单独播放", commission_reference="委托书第2项")
+        self.assertTrue(any("cannot waive" in e for e in check_opening_plan(data)))
+        data["workflow_version"] = 2
+        self.assertEqual(check_opening_plan(data), [])
+        del data["qa"]
+        data["workflow_version"] = 3
+        data["scope"]["kind"] = "chapter"
+        self.assertEqual(check_opening_plan(data), [])
+
+    def test_current_hook_checked_through_stage_entry(self):
+        from stage_checks import check_stage
+        data = current_episode()
+        data["qa"] = {"visual_frames": {"animation": {"next_action": "expand"}}}
+        opening = data["topic_alignment"]["opening"]
+        with tempfile.TemporaryDirectory() as folder:
+            def hook_errors(stage):
+                return [e for e in check_stage(data, folder, stage) if "opening hook" in e]
+            self.assertEqual(hook_errors("G1"), [])
+            self.assertTrue(any("qa.opening_hook required" in e for e in hook_errors("G3")))
+            self.assertTrue(any("qa.opening_hook required" in e for e in hook_errors("G5")))
+            data["qa"]["opening_hook"] = {"status": "not_applicable", "commission_reference": "draft note",
+                                            "not_applicable_reason": "classroom"}
+            for stage in ("G1", "G3", "G5"):
+                self.assertTrue(any("cannot waive" in e for e in hook_errors(stage)))
+            del data["qa"]["opening_hook"]
+            data["qa"]["visual_frames"]["animation"]["next_action"] = "repair_sample"
+            self.assertEqual(hook_errors("G3"), [])
+            self.assertTrue(any("qa.opening_hook required" in e for e in hook_errors("G5")))
+            del opening["hook"]
+            for stage in ("G1", "G3", "G5"):
+                self.assertTrue(any("requires opening.hook" in e for e in hook_errors(stage)))
+
     def test_complete_front_loaded_plan_passes(self):
         self.assertEqual(check_hook_plan(good_opening(), POLICY), [])
 
@@ -105,6 +219,7 @@ class HookPlanTests(unittest.TestCase):
         opening["hook"]["first_line"] = "岩石坡上稳稳停着几颗两厘米见方的粪粒。"
         opening["hook"]["payload_clause"] = "稳稳停着几颗两厘米见方的粪粒"
         opening["voiceover"] = opening["hook"]["first_line"] + "它的肠道出口明明是柔软的圆环。"
+        opening["hook"]["candidates"][0]["first_line"] = opening["hook"]["first_line"]
         self.assertEqual(check_hook_plan(opening, POLICY), [])
 
         bad = good_opening()
@@ -139,6 +254,7 @@ class HookPlanTests(unittest.TestCase):
         pain["voiceover"] = pain["hook"]["first_line"]
         pain["hook"]["candidates"][0]["pattern"] = "everyday_pain_point"
         pain["hook"]["candidates"][1]["pattern"] = "overlooked_detail"
+        pain["hook"]["candidates"][0]["first_line"] = pain["hook"]["first_line"]
         self.assertEqual(check_hook_plan(pain, POLICY), [])
 
         detail = good_opening()
@@ -147,6 +263,7 @@ class HookPlanTests(unittest.TestCase):
         detail["hook"]["payload_clause"] = "决定了油满就自动停"
         detail["voiceover"] = detail["hook"]["first_line"]
         detail["hook"]["candidates"][0]["pattern"] = "overlooked_detail"
+        detail["hook"]["candidates"][0]["first_line"] = detail["hook"]["first_line"]
         self.assertEqual(check_hook_plan(detail, POLICY), [])
 
         bad_def = good_opening()
@@ -253,6 +370,277 @@ class HookEvidenceTests(unittest.TestCase):
 
     def test_bound_cold_tested_report_passes(self):
         self.assertEqual(self.run_validate(self.qa(self.write_report())), [])
+
+    @patch("opening_hook._probe", return_value=(5, {}, {"index": 1}, 5))
+    def test_current_reports_require_observation_and_plan_binding(self, probe):
+        data = current_episode()
+        def errors(qa, stage):
+            checks = FakeChecks(self.root, qa)
+            checks.data = data
+            checks.duration = lambda *a, **kw: 5.0  # Only a declaration test.
+            validate_opening_hook(checks, FULL_POLICY, stage)
+            return checks.errors
+        for stage in ("G3", "G5"):
+            self.assertTrue(any("qa.opening_hook required" in e for e in errors({}, stage)))
+            excuse = {"status": "not_applicable", "commission_reference": "draft", "not_applicable_reason": "classroom"}
+            self.assertTrue(any("cannot waive" in e for e in errors({"opening_hook": excuse}, stage)))
+        cold = dict(self.cold, matches_selected_visual=True)
+        def evidence():
+            return self.write_report(cold_test=cold, opening_plan_sha256=hook_plan_sha256(data))
+        qa = self.qa(evidence())
+        qa["opening_hook"]["sample"] = qa["opening_hook"]["final"]
+        self.assertTrue(any("candidate boards" in e for e in errors(qa, "G3")))
+        self.assertEqual(errors(qa, "G5"), [])
+        cold.update(distinct_candidate_events=True, candidate_comparison="单杯中回浮、双物反向、水管开裂")
+        qa = self.qa(evidence())
+        qa["opening_hook"]["sample"] = qa["opening_hook"]["final"]
+        for stage in ("G3", "G5"):
+            self.assertEqual(errors(qa, stage), [])
+        data["shots"][0]["shotbook"]["subject"] = "replacement"
+        for stage in ("G3", "G5"):
+            self.assertTrue(any("stale opening plan" in e for e in errors(qa, stage)))
+        cold["matches_selected_visual"] = False
+        self.assertTrue(any("selected shot" in e for e in errors(self.qa(evidence()), "G5")))
+
+    @patch("opening_hook._probe", return_value=(5, {}, {"index": 1}, 5))
+    def test_paraphrase_is_not_an_independent_board_review(self, probe):
+        data = current_episode()
+        rows = data["topic_alignment"]["opening"]["hook"]["candidates"]
+        rows[1]["visual_event"] = "同一块冰掉进杯里浮起"
+        rows[2]["visual_event"] = "杯中冰块落水后上浮"
+        cold = dict(self.cold, matches_selected_visual=True, candidate_comparison="三者都是同一块冰落水上浮",
+                    distinct_candidate_events=False)
+        for change, message in (({}, "candidate boards"), ({"review_task_id": ""}, "review_task_id")):
+            evidence = self.write_report(cold_test=dict(cold, **change), opening_plan_sha256=hook_plan_sha256(data))
+            checks = FakeChecks(self.root, {"opening_hook": {"sample": {"status": "pass", "evidence": evidence}}})
+            checks.data = data
+            checks.duration = lambda *a, **kw: 5.0
+            validate_opening_hook(checks, FULL_POLICY, "G3")
+            self.assertTrue(any(message in e for e in checks.errors), checks.errors)
+
+    @patch("opening_hook._probe", return_value=(5, {}, {"index": 1}, 5))
+    def test_hook_binds_opening_sources_and_layers_not_tail_only_assets(self, probe):
+        data = current_episode()
+        data["shots"][0]["asset_ids"] = ["model", "plate"]
+        data["shots"].extend([
+            dict(id="SH2", shotbook=dict(start=4, end=5), asset_ids=["cut"]),
+            dict(id="SH3", shotbook=dict(start=5, end=8), asset_ids=["tail"])])
+        data["assets"] = [dict(id=i, file=i + ".blend", sha256="a"*64)
+                          for i in ("model", "plate", "cut", "tail", "texture")]
+        model, plate, cut, tail, texture = data["assets"]
+        model["origin"] = dict(inputs=[dict(asset_id="texture")])
+        layers = dict(SH1=dict(mode="flat", model_objects=["ice"], plate_layers=["plate"],
+                                asset_bindings=dict(ice=dict(asset_id="model", path="/Glass/Ice"))),
+                      SH3=dict(mode="native", model_objects=["tail"], plate_layers=[]))
+        data["design"] = dict(cinematic_2d_background=dict(use=True, composite_shots=layers))
+        cold = dict(self.cold, matches_selected_visual=True, distinct_candidate_events=True,
+                    candidate_comparison="Synthetic three-board comparison only")
+        evidence = self.write_report(cold_test=cold, opening_plan_sha256=hook_plan_sha256(data))
+        qa = self.qa(evidence)
+        qa["opening_hook"]["sample"] = qa["opening_hook"]["final"]
+
+        def errors(stage):
+            checks = FakeChecks(self.root, qa)
+            checks.data, checks.duration = data, lambda *args, **kw: 5.0
+            validate_opening_hook(checks, FULL_POLICY, stage)
+            return checks.errors
+
+        data["assets"].reverse()
+        data["shots"][0]["asset_ids"].reverse()
+        tail["sha256"] = "b"*64
+        layers["SH3"]["model_objects"] = ["new tail"]
+        for stage in ("G3", "G5"):
+            self.assertEqual(errors(stage), [])
+            for obj, key, changed in ((model, "sha256", "c"*64), (plate, "file", "new.png"),
+                                      (cut, "sha256", "d"*64), (texture, "sha256", "e"*64),
+                                      (layers["SH1"]["asset_bindings"]["ice"], "path", "/Glass/Water")):
+                previous, obj[key] = obj[key], changed
+                self.assertIn("stale opening plan", str(errors(stage)), (stage, key))
+                obj[key] = previous
+
+    @patch("subprocess.run")
+    def test_stream_fixture_selects_only_an_advertised_sync_option(self, run):
+        for options, expected in ((b"-fps_mode[:<stream_spec>] mode", "-fps_mode"),
+                                  (b"-vsync sync\n-fps_mode mode", "-fps_mode"),
+                                  (b"-vsync <> sync", "-vsync")):
+            with self.subTest(options=options):
+                run.return_value.stdout = options
+                run.return_value.stderr = b""
+                self.make_streams(5, 5)
+                args = run.call_args.args[0]
+                self.assertEqual(args[args.index("passthrough") - 1], expected)
+        run.return_value.stdout = b""
+        with self.assertRaisesRegex(RuntimeError, "passthrough"):
+            self.make_streams(5, 5)
+
+    def make_streams(self, video_s, audio_s, video_offset=0, audio_offset=0):
+        help_run = subprocess.run(["ffmpeg", "-hide_banner", "-h", "full"], check=True,
+                                  capture_output=True, timeout=30)
+        flags = re.findall(rb"(?m)^\s*(-fps_mode|-vsync)(?=[\s\[:]|$)", help_run.stdout + b"\n" + help_run.stderr)
+        sync = next((flag for flag in ("-fps_mode", "-vsync") if flag.encode() in flags), None)
+        if not sync:
+            raise RuntimeError("FFmpeg does not advertise a passthrough sync option")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-itsoffset", str(video_offset),
+                        "-i", f"testsrc2=size=1920x1080:rate=30:duration={video_s}",
+                        "-f", "lavfi", "-itsoffset", str(audio_offset), "-i", f"sine=frequency=400:duration={audio_s}",
+                        sync, "passthrough", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
+                        "-crf", "35", "-c:a", "pcm_s16le" if self.video.suffix == ".mkv" else "aac",
+                        str(self.video)], check=True, capture_output=True, timeout=120)
+
+    def measure_cli(self, data, report):
+        episode = self.root / "episode.json"
+        episode.write_text(json.dumps(data), encoding="utf-8")
+        return subprocess.run([sys.executable, "-X", "utf8", str(Path(__file__).resolve().parents[1] / "opening_hook.py"),
+                               "measure", str(self.video), "--episode", str(episode), "--report", str(report)],
+                              capture_output=True, encoding="utf-8", timeout=120)
+
+    @unittest.skipUnless(HAS_FFMPEG, "ffmpeg/ffprobe unavailable")
+    def test_opening_binds_decoded_voice_and_timed_words_not_the_tail(self):
+        from stage_checks import Checks
+        data = current_episode()
+        self.make_streams(5, 5)
+        book = data["shots"][0]["shotbook"]
+        book.update(start=0, end=4, narration_exact_text="冰是固体，却浮在水上。", beats=[dict(at=1.5)])
+        second = dict(start=4, end=5, narration_exact_text="同样多的水，")
+        tail = dict(start=5, end=7, narration_exact_text="结冰后体积变大了。")
+        data["shots"].extend([dict(id="SH2", shotbook=second), dict(id="SH3", shotbook=tail)])
+        audio = self.root / "voice.wav"
+        asset = dict(id="voice", file=audio.name, kind="audio")
+        data["assets"] = [asset]
+        narration = data["narration"] = dict(asset_id="voice", script_file="master.txt")
+
+        def set_voice(first, last):
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+                            "-i", f"sine=frequency={first}:duration=5", "-f", "lavfi",
+                            "-i", f"sine=frequency={last}:duration=2",
+                            "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1", str(audio)],
+                           check=True, capture_output=True, timeout=30)
+            narration["audio_sha256"] = asset["sha256"] = sha256_file(audio)
+
+        def set_script():
+            script = self.root / narration["script_file"]
+            script.write_text("".join(s["shotbook"]["narration_exact_text"] for s in data["shots"]),
+                              encoding="utf-8")
+            narration["script_sha256"] = sha256_file(script)
+
+        def errors(stage="G3"):
+            checks = Checks(data, self.root)
+            validate_opening_hook(checks, FULL_POLICY, stage)
+            return checks.errors
+
+        for direct in (False, True):
+            with self.subTest(direct_shot_reference=direct):
+                data["shots"][0]["asset_ids"] = ["voice"] if direct else []
+                set_voice(400, 400)
+                set_script()
+                path = self.root / "exports" / f"measured-{direct}.json"
+                result = self.measure_cli(data, path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(path.read_text(encoding="utf-8"))
+                report["cold_test"].update(self.cold, matches_selected_visual=True,
+                                           distinct_candidate_events=True, candidate_comparison="Synthetic only")
+                evidence = self.write_report(**report)
+                data["qa"] = self.qa(evidence)
+                data["qa"]["opening_hook"]["sample"] = data["qa"]["opening_hook"]["final"]
+                self.assertEqual(errors(), [])
+                set_voice(400, 800)
+                tail["narration_exact_text"] += "看。"
+                set_script()
+                self.assertEqual(errors(), [])
+                # Only the source stem changes. Existing sample and report bytes stay untouched.
+                set_voice(800, 800)
+                for stage in ("G3", "G5"):
+                    self.assertIn("stale opening plan", str(errors(stage)))
+                set_voice(400, 400)
+                for row, key, changed in ((book, "narration_exact_text", "首句已改。"),
+                                          (second, "narration_exact_text", "下一句也改了。"),
+                                          (book["beats"][0], "at", 1.8), (second, "start", 4.1)):
+                    previous, row[key] = row[key], changed
+                    set_script()
+                    self.assertIn("stale opening plan", str(errors()), key)
+                    row[key] = previous
+                set_script()
+                self.assertEqual(errors(), [])
+                for row, key in ((narration, "audio_sha256"), (asset, "sha256")):
+                    previous, row[key] = row[key], "0" * 64
+                    self.assertIn("narration", str(errors()))
+                    row[key] = previous
+                audio.write_bytes(b"not decodable audio")
+                narration["audio_sha256"] = asset["sha256"] = sha256_file(audio)
+                self.assertIn("narration", str(errors()))
+
+    @unittest.skipUnless(HAS_FFMPEG, "ffmpeg/ffprobe unavailable")
+    def test_measure_and_g3_reject_short_or_delayed_tracks_even_with_five_second_container(self):
+        from stage_checks import check_stage
+        data = current_episode()
+        cold = dict(self.cold, matches_selected_visual=True, distinct_candidate_events=True,
+                    candidate_comparison="Synthetic comparison; no human review")
+        for streams in ((1, 5), (5, 1), (5, 5, 1, 0), (5, 5, 0, 1)):
+            with self.subTest(streams=streams):
+                self.make_streams(*streams)
+                report = self.root / "measurement.json"
+                cli = self.measure_cli(data, report)
+                self.assertEqual(cli.returncode, 2, cli.stderr)
+                self.assertIn("both cover", cli.stderr)
+                self.assertFalse(report.exists())
+                if min(streams[:2]) == 1:
+                    diagnostic = measure(self.video, POLICY)
+                    self.assertLessEqual(diagnostic["window_s"][1], 1.001)
+                    self.assertIn("incomplete_opening_av", diagnostic["flags"])
+                # Even a re-hashed report claiming a longer window cannot pass G3.
+                evidence = self.write_report(cold_test=cold, opening_plan_sha256=hook_plan_sha256(data))
+                data["qa"] = dict(opening_hook=dict(sample=dict(evidence=evidence, status="pass")),
+                                  visual_frames=dict(animation=dict(next_action="expand")))
+                errors = check_stage(data, self.root, "G3")
+                self.assertIn("both cover", str(errors))
+                self.assertIn("window exceeds decoded", str(errors))
+
+    @unittest.skipUnless(HAS_FFMPEG, "ffmpeg/ffprobe unavailable")
+    def test_g5_follows_only_verified_master_not_sample_alias_or_outside_path(self):
+        from stage_checks import Checks
+        from video_storage import bind_stored_video
+        # Matroska often omits per-track duration; use actual decoded timestamps.
+        self.video = self.video.with_suffix(".mkv")
+        self.make_streams(5, 5)
+        data = current_episode()
+        data["deliverables"] = dict(video="exports/final.mkv")
+        path = self.root / "reports" / "hook.json"
+        path.parent.mkdir()
+        result = self.measure_cli(data, path)
+        self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
+        report = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(report["video"]["file"], "../exports/final.mkv")
+        report["cold_test"].update(self.cold, matches_selected_visual=True,
+                                   distinct_candidate_events=True, candidate_comparison="Synthetic only")
+        evidence = dict(file="reports/hook.json")
+        data["qa"] = self.qa(evidence)
+        data["qa"]["opening_hook"]["sample"] = data["qa"]["opening_hook"]["final"]
+
+        def errors(stored=None, stage="G5", name="../exports/final.mkv"):
+            report["video"]["file"] = name
+            path.write_text(json.dumps(report), encoding="utf-8")
+            evidence["sha256"] = sha256_file(path)
+            checks = Checks(data, self.root, stored_video=stored)
+            validate_opening_hook(checks, FULL_POLICY, stage)
+            return checks.errors
+
+        self.assertEqual(errors(), [])
+        with tempfile.TemporaryDirectory() as directory:
+            storage = Path(directory).resolve()
+            config = storage / "storage.json"
+            config.write_text(json.dumps(dict(archive_root=str(storage))), encoding="utf-8")
+            destination = storage / "release-candidate" / "synthetic" / "master.mkv"
+            destination.parent.mkdir(parents=True)
+            self.video.rename(destination)
+            stored = bind_stored_video(data, self.root, destination, config=config)
+            self.assertTrue(errors())
+            self.assertEqual(errors(stored), [])
+            self.assertTrue(errors(stored, "G3"))
+            for name in ("../missing/final.mkv", "../alias/../exports/final.mkv", str(self.video), str(destination),
+                         f"../../{storage.name}/release-candidate/synthetic/master.mkv"):
+                self.assertTrue(errors(stored, name=name), name)
+            destination.write_bytes(b"changed after binding")
+            self.assertIn("hash stale", str(errors(stored)))
 
     def test_two_second_observation_does_not_require_finished_sentence(self):
         # Observation evidence and measurement coverage have different jobs.

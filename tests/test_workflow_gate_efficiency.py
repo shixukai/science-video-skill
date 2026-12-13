@@ -230,6 +230,137 @@ class GatesRegression(unittest.TestCase):
   self.assert_reject('full primary explanation evidence incomplete','G5')
  def test_fixture_valid_complete_path(self):self.assertEqual(self.complete(),[])
 
+ def check_voice_gates(self,expected=None):
+  # Refresh all *synthetic* bindings first: stale receipts must not be the reason for rejection.
+  stage_fixture.refresh(self.d)
+  self.d['qa']['shotbook']['reviewed_sha256']=check.shotbook_sha256(self.d)
+  self.d['qa']['topic_alignment']['reviewed_sha256']=check.topic_review_sha256(self.d)
+  results={gate:self.complete(gate) for gate in ('plan','G1','G2','G3','G5')}
+  results.update(stage_G3=self.errors('G3'),sample=render_gate.preflight(self.d,self.root,'sample',['SH1']),
+                 full=self.full_preflight())
+  for gate,errors in results.items():
+   with self.subTest(gate=gate):
+    if expected is None:self.assertEqual(errors,[])
+    else:self.assertTrue(any(expected in error for error in errors),errors)
+
+ def test_ready_reuse_requires_a_real_reference_before_expansion(self):
+  voice=self.d['narration']
+  voice.pop('execution',None);voice.pop('generation_record',None)
+  accepted=voice['reuse_record']
+  self.check_voice_gates()
+  for reference in ('',True,' PeNdInG ','<review receipt>','待审','not_reviewed','N/A'):
+   with self.subTest(reference=reference):
+    accepted['reference']=reference
+    self.check_voice_gates('accepted audio reference/hash')
+  voice['status']='pending'
+  self.assertEqual(self.complete('plan'),[])
+  self.assertEqual(render_gate.preflight(self.d,self.root,'sample',['SH1']),[])
+  self.d.pop('narration')
+  self.assertEqual(render_gate.preflight(self.d,self.root,'sample',['SH1']),[])
+
+ def test_ready_local_reuse_and_new_generation_are_mutually_exclusive(self):
+  voice=self.d['narration']
+  voice['generation_record']={'file':'','sha256':''}
+  self.check_voice_gates()
+  for digest in ('b'*64,voice['audio_sha256']):
+   with self.subTest(output=digest):
+    voice['generation_record']=self.write('generation.json',{'provider':'Microsoft Edge',
+     'backend':'edge-tts','output':{'sha256':digest}})
+    self.check_voice_gates('choose exactly one')
+  voice.pop('generation_record')
+  voice['generation_manifest']=self.write('segments.json',{'mode':'ordered_full_segments'})
+  self.check_voice_gates('choose exactly one')
+
+ def test_unaccepted_take_never_waives_the_source_even_at_full_preflight(self):
+  voice=self.d['narration']
+  voice['reuse_record']['status']='pending'
+  voice.pop('execution',None);voice.pop('generation_record',None)
+  self.check_voice_gates('generation record: file path')
+
+ def test_hash_current_but_unfinished_take_is_not_a_ready_generated_source(self):
+  voice=self.d['narration']
+  voice['reuse_record']['status']='pending'
+  voice['generation_record']=self.write('generation.json',{'status':'pending'})
+  voice.pop('execution',None)
+  self.check_voice_gates('confirmed Qwen execution')
+  voice['execution']={'status':'confirmed','mode':'local_project','location':'fixture',
+                      'confirmation_reference':'synthetic declaration only'}
+  self.check_voice_gates('actual generated voice record')
+  voice['generation_record']=self.write('generation.json',{'status':'generated','output':{'sha256':'b'*64}})
+  self.check_voice_gates('generated output differs')
+  voice['generation_record']={'file':'\x00','sha256':'a'*64}
+  self.check_voice_gates('unsafe or unreadable voice source')
+  voice['status']='pending'
+  self.assertEqual(self.complete('plan'),[])
+  self.assertEqual(render_gate.preflight(self.d,self.root,'sample',['SH1']),[])
+
+ def single_voice_master(self,*,cloud=False):
+  voice=self.d['narration']
+  voice.pop('reuse_record')
+  if cloud:
+   self.d['design'].update(production_route='google_flow',cinematic_2d_background={
+    'use':False,'reason':'synthetic 2D test only','shot_scope':'SH1','treatment':'plain field',
+    'review':{'status':'pass','observation':'synthetic fixture only','frame':self.ref('p.png')}})
+  voice['execution']={'status':'confirmed','mode':'service','location':'https://speech.platform.bing.com/fixture',
+                      'confirmation_reference':'synthetic test only; no request sent'}
+  (self.root/'take.bin').write_bytes(b'synthetic raw take; not voice audio')
+  generated={'schema_version':1,'status':'generated','provider':'Microsoft Edge','backend':'edge-tts',
+             'model_id':'edge-tts','model_version_reference':'synthetic test only','execution':voice['execution'],
+             'voice':{'speaker':'zh-CN-YunxiNeural','language':'Chinese','rate':'+4%'},
+             'voice_override':{'authorized_non_clone_mandarin':True,'reason':'legacy software fixture',
+                               'user_authorization_reference':'synthetic override fixture only'},
+             'cloud_evidence':self.write('job.json',{'job':'synthetic fixture only'}),
+             'input':{'sha256':voice['script_sha256']},'output':self.ref('take.bin')}
+  post={'schema_version':1,'status':'processed','source':self.ref('take.bin'),
+        'output':self.ref('audio.bin'),'steps':[{'tool':'ffmpeg'}]}
+  voice['generation_record']=self.write('generation.json',generated)
+  voice['postprocess_record']=self.write('post.json',post)
+  return voice,generated,post
+
+ def test_ready_single_master_requires_current_record_and_matching_take(self):
+  voice,generated,post=self.single_voice_master()
+  self.check_voice_gates()
+  path=self.root/'post.json'
+  path.unlink()
+  self.check_voice_gates('postprocess record')
+  path.write_text(json.dumps(post)+' ',encoding='utf-8')
+  self.check_voice_gates('postprocess record')
+  path.write_text('{',encoding='utf-8')
+  voice['postprocess_record']=self.ref('post.json')
+  self.check_voice_gates('unreadable')
+  voice['postprocess_record']=self.write('post.json',post)
+  (self.root/'take-2.bin').write_bytes(b'second synthetic take')
+  generated['output']=self.ref('take-2.bin')
+  voice['generation_record']=self.write('generation.json',generated)
+  self.check_voice_gates('postprocess source/output/steps')
+  # A raw legacy take can still bind the actual master directly by digest.
+  voice.pop('postprocess_record')
+  self.check_voice_gates('generated output differs')
+  generated['output']={'sha256':voice['audio_sha256']}
+  voice['generation_record']=self.write('generation.json',generated)
+  self.check_voice_gates()
+
+ def test_ready_single_master_checks_steps_and_both_audio_bindings(self):
+  voice,generated,post=self.single_voice_master()
+  for updates in ({'status':'pending'},{'steps':[]},{'steps':[{'tool':'ffmpeg'},None]},
+                  {'steps':[{'tool':'  '}]},{'output':self.ref('take.bin')}):
+   with self.subTest(updates=updates):
+    voice['postprocess_record']=self.write('post.json',{**post,**updates})
+    self.check_voice_gates('postprocess source/output/steps')
+  voice['postprocess_record']=self.write('post.json',post)
+  (self.root/'take.bin').write_bytes(b'raw take replaced after mastering')
+  self.check_voice_gates('postprocess source')
+  voice['status']='pending'
+  self.assertEqual(self.complete('plan'),[])
+  self.assertEqual(render_gate.preflight(self.d,self.root,'sample',['SH1']),[])
+
+ def test_ready_single_master_does_not_skip_flow_tool_policy_at_preflight(self):
+  voice,generated,post=self.single_voice_master(cloud=True)
+  self.check_voice_gates()
+  post['steps'].append({'tool':'synthesize_voice.py'})
+  voice['postprocess_record']=self.write('post.json',post)
+  self.check_voice_gates('without local audio tools')
+
  def test_verified_video_can_be_checked_after_each_move(self):
   from video_storage import bind_stored_video
 

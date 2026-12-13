@@ -546,6 +546,14 @@ def upsert_topic_index(
     }
 
 
+def matches_query(query: str, rec: dict[str, str]) -> bool:
+    """A query hit is a match even when the same record also produces a warning."""
+    key = normalize_text(query)
+    return bool(key) and key in normalize_text(" ".join(
+        rec.get(k, "") for k in ("topic", "title", "mechanisms", "collection", "slug", "notes")
+    ))
+
+
 def match_topic(
     cand_topic: str,
     cand_title: str,
@@ -762,11 +770,7 @@ def cmd_check_duplicate(args: argparse.Namespace) -> int:
 
     def _inspect_record(rec: dict[str, str], source: str) -> None:
         if query:
-            q_norm = normalize_text(query)
-            blob = normalize_text(" ".join(
-                rec.get(k, "") for k in ("topic", "title", "mechanisms", "collection", "slug", "notes")
-            ))
-            if q_norm and q_norm in blob:
+            if matches_query(query, rec):
                 matches.append({"source": source, "match_type": "query", **rec})
             if not any((cand_topic, cand_title, cand_slug, cand_mech)):
                 return

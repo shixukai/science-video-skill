@@ -256,7 +256,8 @@ def ledger_flags(ledger, duration, policy):
     if ledger["promise_time_s"] is not None and ledger["promise_time_s"] > promise_end:
         flags.append("late_viewing_promise")
         intervals["late_viewing_promise"] = [[round(ledger["promise_time_s"], 3), round(ledger["promise_time_s"], 3)]]
-    gaps = payoff_gaps(ledger, duration, policy["payoff_gap_review_s"]) if ledger["steps"] else []
+    has_bookends = ledger["promise_time_s"] is not None and ledger["answer_time_s"] is not None
+    gaps = payoff_gaps(ledger, duration, policy["payoff_gap_review_s"]) if ledger["steps"] or has_bookends else []
     if gaps:
         flags.append("payoff_gap_over_review")
         intervals["payoff_gap_over_review"] = gaps

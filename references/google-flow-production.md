@@ -65,7 +65,7 @@ Adapt approved Chinese narration into natural, active-voice spoken English prese
 
 Bind staged cloud clips (`ai_generated`), prompt-ledger proofs (recording `gemini_api_cli` interaction IDs or Flow Web card indices), and audio stems into sibling `episode.zh.json` and `episode.en.json`, then run:
 1. `python -X utf8 scripts/google_flow_audit.py measure <zh.mp4> --episode-zh <episode.zh.json> --en-video <en.mp4> --episode-en <episode.en.json> --clips-dir <clips-dir> --report <flow-audit.json>`
-2. `python -X utf8 scripts/opening_hook.py measure <export.mp4> --captions <srt> --preview-dir <dir> --report <hook.json>` (both editions)
+2. `python -X utf8 scripts/opening_hook.py measure <export.mp4> --episode <episode.json> --captions <srt> --preview-dir <dir> --report <hook.json>` (both editions)
 3. `python -X utf8 scripts/realistic_audit.py measure <export.mp4> --shots <shots.json> --delivery-fps 24 --report <realistic-audit.json>` (both editions)
 4. `python -X utf8 scripts/check_episode.py <episode.zh.json|episode.en.json> --stage delivery --report <delivery.json>`
 

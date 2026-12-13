@@ -56,6 +56,8 @@
       "boundaries": ""
     },
     "topic_selection": {
+      "topic": "",
+      "mechanisms": [],
       "audience_category": "ordinary_adults",
       "selection_origin": "editorial",
       "editorial_screen": null,
@@ -113,6 +115,7 @@
         "whole_to_part_bridge": "",
         "first_frame": "",
         "frame0_motion": "",
+        "visual_event": "",
         "first_sound": "",
         "first_line": "",
         "payload_clause": "",
@@ -124,7 +127,7 @@
         "format": { "id": "", "familiar_shell": "", "unpredictable_variable": "" },
         "trust_cue": "",
         "candidates": [
-          { "pattern": "", "first_frame": "", "first_line": "", "tension": "", "selected": false, "lost_because": "" }
+          { "pattern": "", "first_frame": "", "visual_event": "", "source_shot_id": "", "first_line": "", "tension": "", "selected": false, "lost_because": "" }
         ]
       }
     },
@@ -182,6 +185,7 @@
       "shot_scope": "",
       "source": "",
       "depth_and_occlusion": "",
+      "composite_shots": {},
       "review": { "status": "pending", "frame": { "file": "", "sha256": "" }, "observation": "" }
     },
     "scene_context": {

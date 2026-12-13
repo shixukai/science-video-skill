@@ -66,6 +66,16 @@ class LedgerTests(unittest.TestCase):
         self.assertIn([15.0, 45.0], intervals["payoff_gap_over_review"])
         self.assertIn("long_tail_after_answer", flags)
 
+    def test_no_intermediate_payoffs_still_measure_bookends(self):
+        flags, intervals, _ = self.flags(episode([], promise=4, answer=59), duration=60)
+        self.assertIn("payoff_gap_over_review", flags)
+        self.assertEqual(intervals["payoff_gap_over_review"], [[4,59]])
+        threshold = RETENTION["payoff_gap_review_s"]
+        flags, _, _ = self.flags(episode([], promise=4, answer=4 + threshold), duration=60)
+        self.assertNotIn("payoff_gap_over_review", flags)
+        flags, _, _ = self.flags(episode([], promise=None, answer=None), duration=60)
+        self.assertNotIn("payoff_gap_over_review", flags)
+
     def test_untimed_fields_are_missing_not_passed(self):
         data = episode([{"scope_id": "R1", "opens_question": "q", "closes_question": "", "time_s": None}],
                        promise=None, answer=None)

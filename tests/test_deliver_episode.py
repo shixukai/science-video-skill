@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 DELIVER_SCRIPT = ROOT / "scripts" / "deliver_episode.py"
@@ -47,7 +48,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             for title, expected in ((bad, 2), (missing, 2), (good, 0)):
                 row = {"topic": "自行车变速", "title": title,
                        "editorial_screen": fixtures.synthetic_editorial_screen(title),
-                       "duplicate_check": {"index_exists": True, "index_count": 9, "status": "clear"}}
+                       "mechanisms": ["Synthetic shift"],
+                       "duplicate_check": fixtures.synthetic_series_check("自行车变速", title, ["Synthetic shift"])}
                 for command, data in ((["topic-outline"], {"items": [row]}),
                                       (["topic-manifest", "--slug", "test-gear", "--out-dir", tmp], row)):
                     src.write_text(json.dumps(data), encoding="utf-8")
@@ -77,7 +79,8 @@ class DeliverEpisodeTests(unittest.TestCase):
                                    ("进站后，缆车为什么会慢下来？", 0)):
                 row = {"topic": "脱挂式客运索道进站减速", "title_subject": "缆车", "title": text,
                        "editorial_screen": fixtures.synthetic_editorial_screen(text),
-                       "duplicate_check": {"index_exists": True, "index_count": 9, "status": "clear"}}
+                       "mechanisms": ["Synthetic guide"],
+                       "duplicate_check": fixtures.synthetic_series_check("脱挂式客运索道进站减速", text, ["Synthetic guide"])}
                 src.write_text(json.dumps(row), encoding="utf-8")
                 code, result = _run_cli(cmd)
                 self.assertEqual(code, expected, result)
@@ -133,7 +136,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             def row(question):
                 return {"topic":"一般物件","title":question,
                         "editorial_screen":fixtures.synthetic_editorial_screen(question),
-                        "duplicate_check":{"index_exists":True,"index_count":9,"status":"clear"}}
+                        "mechanisms":["Synthetic coupling"],
+                        "duplicate_check":fixtures.synthetic_series_check("一般物件",question,["Synthetic coupling"])}
             good = row("Synthetic reviewed question")
             src.write_text(json.dumps({"items":[good]}), encoding="utf-8")
             self.assertEqual(_run_cli(batch)[0], 0)
@@ -177,7 +181,9 @@ class DeliverEpisodeTests(unittest.TestCase):
             screen.pop("daily_reach")
             reach = screen["engineering_reach"] = fixtures.synthetic_engineering_reach()
             row = {"topic": "Synthetic transport device", "title": screen["depth_review"]["question"],
-                   "duplicate_check": {"status": "clear", "index_count": 2, "index_exists": True},
+                   "mechanisms": ["Synthetic guide"],
+                   "duplicate_check": fixtures.synthetic_series_check(
+                       "Synthetic transport device", screen["depth_review"]["question"], ["Synthetic guide"]),
                    "hook_lab": {"first_visible_change": "10 s, guide separates from carrier"},
                    "editorial_screen": screen}
             for key in ("decisive_frame", "source", None):
@@ -199,6 +205,38 @@ class DeliverEpisodeTests(unittest.TestCase):
                              row["hook_lab"]["first_visible_change"]):
                 self.assertIn(expected, notes)
 
+    def test_series_lookup_round_trip_binds_outline_manifest_and_cli_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            topic_index.upsert_topic_index(root, topic="Unrelated indexed entry", slug="unrelated")
+            buf = io.StringIO()
+            question = "Synthetic reviewed question"
+            with contextlib.redirect_stdout(buf):
+                code = topic_index.main(["check-duplicate", "--archive-root", tmp, "--topic", "Test subject",
+                                         "--title", question, "--mechanisms", "First,Second"])
+            self.assertEqual(code, 0)
+            row = {"topic": "Test subject", "title": question, "mechanisms": ["First", "Second"],
+                   "editorial_screen": fixtures.synthetic_editorial_screen(question),
+                   "duplicate_check": json.loads(buf.getvalue())}
+            src = root / "input.json"
+            for cmd in (["topic-outline"], ["topic-manifest", "--out-dir", tmp, "--slug", "test-subject"]):
+                def run(item, override=()):
+                    src.write_text(json.dumps({"items": [item]} if cmd[0] == "topic-outline" else item),
+                                   encoding="utf-8")
+                    return _run_cli(cmd + ["--input-json", str(src), *override])
+                for patch in ({"topic": "Other object"}, {"mechanisms": ["Other mechanism"]},
+                              {"title": "Other question",
+                               "editorial_screen": fixtures.synthetic_editorial_screen("Other question")}):
+                    code, result = run(dict(row, **patch))
+                    self.assertEqual(code, 2)
+                    self.assertIn("series lookup candidate", str(result))
+                if cmd[0] == "topic-manifest":
+                    self.assertEqual(run(row, ["--mechanisms", "Other"])[0], 2)
+                    self.assertFalse((root / "topic-decision.json").exists())
+                self.assertEqual(run(row)[0], 0)
+            decision = json.loads((root / "topic-decision.json").read_text(encoding="utf-8"))
+            self.assertEqual(decision["duplicate_check"], row["duplicate_check"])
+
     def test_commission_label_alone_is_no_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)/"pitch.json"
@@ -216,6 +254,30 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(_run_cli(cmd)[0],0)
             proof.write_bytes(b'changed')
             self.assertEqual(_run_cli(cmd)[0],2)
+
+    def _receipt(self, episode, **updates):
+        # Synthetic check_episode.py --report shape, not human or audiovisual approval.
+        from check_episode import validation_resources
+        packet = json.loads(episode.read_bytes())
+        narration = packet.get("narration", {})
+        if narration.get("status") == "ready" and narration.get("generation_record"):
+            audio = next(a for a in packet["assets"] if a["id"] == narration["asset_id"])
+            updates.setdefault("voice_sources", [
+                {"role": "output", "parent": "", "file": audio["file"], "sha256": audio["sha256"]},
+                {"role": "script", "parent": "", "file": narration["script_file"], "sha256": narration["script_sha256"]},
+                {"role": "generation_record", "parent": "", **narration["generation_record"]}])
+        return dict({
+            "schema_version": 1, "kind": "local_check_receipt", "stage": "G5",
+            "result": "local_checks_pass", "exit_code": 0, "errors": [],
+            "episode": {"file": str(episode), "sha256": deliver.sha256_file(episode)},
+            "validation_resources": validation_resources(),
+            "completed_at": "2026-12-10T02:00:00+00:00",
+        }, **updates)
+
+    def _write_receipt(self, files, episode=None):
+        report = files["qa_dir"] / "check-g5-v2.json"
+        report.write_text(json.dumps(self._receipt(episode or files["ep_json"])), encoding="utf-8")
+        return report
 
     def _seed_workspace(self, work: Path, slug: str) -> dict[str, Path]:
         work.mkdir(parents=True, exist_ok=True)
@@ -244,6 +306,10 @@ class DeliverEpisodeTests(unittest.TestCase):
 
         ep_json = work / "episode.json"
         ep_json.write_text(json.dumps({
+            "episode_id": slug, "deliverables": {"video": master.name},
+            "qa": {"reviewed_sha256": {"video": deliver.sha256_file(master),
+                                        "cover_3_4": deliver.sha256_file(cover34),
+                                        "cover_4_3": deliver.sha256_file(cover43)}},
             "title": "电水壶为什么水开就自动断电？",
             "cover_topic": "电水壶双金属片",
             "douyin_collection": {"title": "透视日常造物"},
@@ -271,6 +337,409 @@ class DeliverEpisodeTests(unittest.TestCase):
             "ep_json": ep_json,
         }
 
+    def _cover_receipt(self, files, ratio="4_3", *, palette="dark_ocean_gold", name=None, digest=None):
+        path = files["qa_dir"] / (name or f"receipt-{ratio}.json")
+        path.write_text(json.dumps({
+            "tool": "scripts/compose_cover.py", "ratio_key": "cover_" + ratio,
+            "typography": {"palette": palette},
+            "files": {"export": {"sha256": digest or deliver.sha256_file(files["cover" + ratio.replace("_", "")])}},
+        }), encoding="utf-8")
+        return path
+
+    def _delivery_case(self, root):
+        files = self._seed_workspace(root / "source", "case")
+        self._write_receipt(files)
+        base = ["--archive-root", str(root / "out"), "--slug", "case"]
+        stage = ["stage", *base, "--master", str(files["master"]), "--episode-json", str(files["ep_json"]),
+                 "--qa-dir", str(files["qa_dir"]), "--yes"]
+        return files, base, stage
+
+    def test_supplied_cover_must_match_the_reviewed_primary_master_and_ratio(self):
+        for mode in ("replaced", "wrong-ratio", "secondary-only", "missing-hash", "video-only", "other-ratio"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                self._cover_receipt(files)
+                cover = files["cover43"]
+                packet = json.loads(files["ep_json"].read_bytes())
+                if mode in ("missing-hash", "video-only", "other-ratio"):
+                    if mode == "missing-hash":
+                        del packet["qa"]["reviewed_sha256"]["cover_4_3"]
+                    elif mode == "video-only":
+                        packet["delivery_scope"] = "video_only"
+                    else:
+                        packet["requested_cover_keys"] = ["cover_3_4"]
+                    files["ep_json"].write_text(json.dumps(packet))
+                    self._write_receipt(files)
+                elif mode == "wrong-ratio":
+                    cover.write_bytes(files["cover34"].read_bytes())
+                    self._cover_receipt(files)
+                else:
+                    cover.write_bytes(b"new cover")
+                    if mode == "secondary-only":
+                        second = root / "second.mp4"
+                        second.write_bytes(b"second master")
+                        packet["deliverables"]["video"] = second.name
+                        packet["qa"]["reviewed_sha256"].update(
+                            video=deliver.sha256_file(second), cover_4_3=deliver.sha256_file(cover))
+                        ep2 = root / "second.json"
+                        ep2.write_text(json.dumps(packet))
+                        (files["qa_dir"] / "second.json").write_text(json.dumps(self._receipt(ep2)))
+                        self._cover_receipt(files)
+                        stage += ["--master", str(second), "--episode-json", str(ep2)]
+                stage += ["--cover", str(cover)]
+                direct = stage + ["--target", "release-candidate", "--force"]
+                for args in (direct + ["--dry-run"], direct):
+                    rc, result = _run_cli(args)
+                    self.assertEqual(rc, 2, result)
+                    self.assertIn("cover_4_3", result["message"])
+                self.assertEqual(_run_cli(stage + ["--gate-status", "blocked"])[0], 0)
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                self.assertFalse((root / "out/release-candidate/case").exists())
+
+    def test_cover_receipt_order_never_grants_a_palette_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            self._cover_receipt(files, palette="daylight_navy", name="light.json")
+            old = self._cover_receipt(files, name="a-old.json", digest="f" * 64)
+            direct = stage + ["--target", "release-candidate", "--cover", str(files["cover43"])]
+            for path in ("a-old.json", "z-old.json"):
+                if old.name != path:
+                    old = old.rename(old.with_name(path))
+                rc, result = _run_cli(direct)
+                self.assertEqual(rc, 2, result)
+                self.assertIn("daylight_navy", result["message"])
+            self.assertEqual(_run_cli(direct + ["--force"])[0], 0)
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+            self._cover_receipt(files, name="z-old.json")
+            rc, result = _run_cli(direct + ["--replace", "--force"])
+            self.assertEqual(rc, 2, result)
+            self.assertIn("conflicting", result["message"].lower())
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+
+    def test_cover_receipt_requires_matching_export_even_for_dark_palette(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            direct = stage + ["--target", "release-candidate"]
+            self._cover_receipt(files, digest="0" * 64)
+            self.assertEqual(_run_cli(direct + ["--cover", str(files["cover43"]), "--force"])[0], 2)
+            # Without a supplied cover, stale receipts are not a staged asset.
+            self.assertEqual(_run_cli(direct)[0], 0)
+            pub = root / "out/release-candidate/case/publish_kit/publish-manifest.json"
+            self.assertEqual(json.loads(pub.read_bytes())["platforms"]["xiaohongshu"]["status"], "needs_4_3_cover")
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+
+    def test_inspect_rechecks_current_cover_not_just_manifest_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            self._cover_receipt(files)
+            self.assertEqual(_run_cli(stage + ["--target", "release-candidate", "--cover", str(files["cover43"])])[0], 0)
+            dest = root / "out/release-candidate/case"
+            dm = dest / "delivery-manifest.json"
+            manifest = json.loads(dm.read_bytes())
+            kit = manifest["publish_kit"]
+            row = kit["covers"][0]
+            cover = dest / row["rel_path"]
+            cover.write_bytes(b"other")
+            row.update(bytes=cover.stat().st_size, sha256=deliver.sha256_file(cover))
+            pub = json.loads((dest / "publish_kit/publish-manifest.json").read_bytes())
+            pub["covers"] = kit["covers"]
+            kit["files"] = deliver._write_publish_pair(dest, pub)
+            dm.write_text(json.dumps(manifest))
+            rc, result = _run_cli(["inspect", *base])
+            self.assertEqual(rc, 1, result)
+            self.assertIn("cover_4_3", str(result["errors"]))
+
+    def test_stale_voice_record_cannot_change_engine_or_grant_override(self):
+        for mode in ("engine", "override", "missing-hash"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                path = files["qa_dir"] / "tts.json"
+                path.write_text(json.dumps({"provider": "Edge", "backend": "other"}))
+                ref = {"file": "qa/tts.json", "sha256": deliver.sha256_file(path)}
+                if mode == "missing-hash":
+                    del ref["sha256"]
+                packet = json.loads(files["ep_json"].read_bytes())
+                packet["narration"] = {"voice_type": "synthetic", "generation_record": ref}
+                files["ep_json"].write_text(json.dumps(packet))
+                self._write_receipt(files)
+                record = {"provider": "IndexTTS", "backend": "local_indextts2"}
+                if mode == "override":
+                    record = {"voice_override": {"authorized_non_clone_mandarin": True,
+                                                 "confirmation_reference": "synthetic approval"}}
+                path.write_text(json.dumps(record))
+                direct = stage + ["--target", "release-candidate"]
+                for args in (direct, direct + ["--force", "--dry-run"]):
+                    rc, result = _run_cli(args)
+                    self.assertEqual(rc, 2, result)
+                    self.assertIn("tts.json", result["message"])
+                self.assertEqual(_run_cli(stage)[0], 0)
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+
+    def test_packaged_generation_record_must_be_tracked_and_current(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            records = root / "source/records"
+            records.mkdir()
+            voice = records / "voice.json"
+            voice.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+            # A same-basename record in a different input group isn't the referenced record.
+            (files["qa_dir"] / voice.name).write_bytes(voice.read_bytes())
+            packet = json.loads(files["ep_json"].read_bytes())
+            packet["narration"] = {"voice_type": "synthetic", "generation_record": {
+                "file": "records/voice.json", "sha256": deliver.sha256_file(voice)}}
+            files["ep_json"].write_text(json.dumps(packet))
+            self._write_receipt(files)
+            direct = stage + ["--target", "release-candidate", "--force"]
+            self.assertEqual(_run_cli(direct + ["--dry-run"])[0], 2)
+            self.assertEqual(_run_cli(direct + ["--records-dir", str(records)])[0], 0)
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+            dest = root / "out/release-candidate/case"
+            dm = dest / "delivery-manifest.json"
+            manifest = json.loads(dm.read_bytes())
+            rows = manifest["materials"]["records"]
+            voice_row = next(r for r in rows if r["rel_path"].endswith("voice.json"))
+            rows.remove(voice_row)
+            dm.write_text(json.dumps(manifest))
+            rc, result = _run_cli(["inspect", *base])
+            self.assertEqual(rc, 1, result)
+            self.assertIn("voice.json", str(result["errors"]))
+            staged = dest / voice_row["rel_path"]
+            staged.write_bytes(staged.read_bytes() + b" ")
+            voice_row.update(sha256=deliver.sha256_file(staged), bytes=staged.stat().st_size)
+            rows.append(voice_row)
+            dm.write_text(json.dumps(manifest))
+            self.assertEqual(_run_cli(["inspect", *base])[0], 1)
+            self.assertEqual(_run_cli(["archive", *base, "--force", "--yes"])[0], 2)
+
+    def _voice_packet(self, files, ref, *, language="zh-CN", **updates):
+        packet = files["ep_json"]
+        data = json.loads(packet.read_bytes())
+        if language.startswith("en"):
+            data["design"]["production_route"] = "google_flow"
+        data["narration"] = {
+            "voice_type": "synthetic", "language": language, "audio_sha256": "a" * 64,
+            "execution": {"mode": "local_project", "location": "fixture/indextts2"},
+            "generation_record": ref, **updates,
+        }
+        packet.write_text(json.dumps(data))
+        self._write_receipt(files, packet)
+
+    def test_pending_reuse_and_english_do_not_waive_the_record_hash(self):
+        for language in ("zh-CN", "en-US"):
+            with self.subTest(language=language), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                voice = files["qa_dir"] / "voice.json"
+                voice.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+                ref = {"file": "qa/voice.json", "sha256": deliver.sha256_file(voice)}
+                self._voice_packet(files, ref, language=language,
+                                   reuse_record={"status": "pending", "reference": "unreviewed take"})
+                self.assertEqual(_run_cli(stage + ["--target", "release-candidate", "--dry-run"])[0], 0)
+                voice.write_text(json.dumps({"provider": "another service"}))
+                direct = stage + ["--target", "release-candidate", "--force"]
+                for command in (direct + ["--dry-run"], direct):
+                    rc, error = _run_cli(command)
+                    self.assertEqual(rc, 2, error)
+                    self.assertIn("Stale generation_record", error["message"])
+                self.assertEqual(_run_cli(stage)[0], 0)
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                # Released-tier inspection must not accept the stale record either.
+                (root / "out/release-candidate").mkdir()
+                (root / "out/review-pending/case").rename(root / "out/release-candidate/case")
+                rc, result = _run_cli(["inspect", *base])
+                self.assertEqual(rc, 1, result)
+                self.assertIn("Stale generation_record", str(result["errors"]))
+
+    def test_single_record_exceptions_match_g5(self):
+        accepted = {"status": "previously_accepted", "reference": "fixture", "audio_sha256": "a" * 64}
+        with tempfile.TemporaryDirectory() as tmp:
+            files, base, stage = self._delivery_case(Path(tmp))
+            direct = stage + ["--target", "release-candidate"]
+            for reuse in ({}, dict(accepted, status="pending"), dict(accepted, reference=" "),
+                          dict(accepted, reference="pending"), dict(accepted, reference="未验"),
+                          dict(accepted, reference=True), dict(accepted, audio_sha256="b" * 64),
+                          {"status": "previously_accepted", "reference": "fixture"}):
+                with self.subTest(reuse=reuse):
+                    self._voice_packet(files, {}, reuse_record=reuse)
+                    self.assertEqual(_run_cli(direct + ["--dry-run", "--force"])[0], 2)
+            self._voice_packet(files, {"file": "", "sha256": ""},
+                               generation_manifest={"file": "voice/segments.json", "sha256": "c" * 64})
+            self.assertEqual(_run_cli(direct + ["--dry-run"])[0], 0)
+            self._voice_packet(files, {"file": "qa/missing.json", "sha256": "d" * 64}, reuse_record=accepted)
+            self.assertEqual(_run_cli(direct + ["--dry-run", "--force"])[0], 2)
+            self._voice_packet(files, {}, reuse_record=accepted)
+            self.assertEqual(_run_cli(direct)[0], 0)
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+            packet = json.loads(files["ep_json"].read_bytes())
+            packet["design"]["production_route"] = "google_flow"
+            files["ep_json"].write_text(json.dumps(packet))
+            self._write_receipt(files)
+            self.assertEqual(_run_cli(direct + ["--dry-run", "--force"])[0], 2)
+
+    def test_local_sources_are_exclusive_even_with_current_receipts_and_force(self):
+        accepted = {"status": "previously_accepted", "reference": "fixture", "audio_sha256": "a" * 64}
+        segments = {"file": "voice/segments.json", "sha256": "c" * 64}
+        for sources in ("reuse+single", "reuse+segments", "single+segments"):
+            with self.subTest(sources=sources), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                voice = files["qa_dir"] / "voice.json"
+                voice.write_text(json.dumps({"provider": "Microsoft Edge", "backend": "edge-tts",
+                                             "output": {"sha256": "b" * 64}}))
+                record = {"file": "qa/voice.json", "sha256": deliver.sha256_file(voice)}
+                self._voice_packet(files, record if "single" in sources else {},
+                                   reuse_record=accepted if "reuse" in sources else {},
+                                   generation_manifest=segments if "segments" in sources else {})
+                direct = stage + ["--target", "release-candidate", "--force"]
+                for command in (direct + ["--dry-run"], direct):
+                    rc, error = _run_cli(command)
+                    self.assertEqual(rc, 2, error)
+                    self.assertIn("choose exactly one", error["message"])
+                self.assertEqual(_run_cli(stage)[0], 0)  # Quarantine remains possible.
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                (root / "out/release-candidate").mkdir()
+                (root / "out/review-pending/case").rename(root / "out/release-candidate/case")
+                rc, result = _run_cli(["inspect", *base])
+                self.assertEqual(rc, 1, result)
+                self.assertIn("choose exactly one", str(result["errors"]))
+
+    def test_flow_reuse_never_displaces_its_required_generation_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files, _, stage = self._delivery_case(Path(tmp))
+            voice = files["qa_dir"] / "voice.json"
+            voice.write_text(json.dumps({"provider": "Google Flow", "backend": "flow_speech",
+                                         "output": {"sha256": "a" * 64}}))
+            record = {"file": "qa/voice.json", "sha256": deliver.sha256_file(voice)}
+            accepted = {"status": "previously_accepted", "reference": "fixture", "audio_sha256": "a" * 64}
+            direct = stage + ["--target", "release-candidate", "--dry-run"]
+            self._voice_packet(files, record, language="en-US", reuse_record=accepted)
+            self.assertEqual(_run_cli(direct)[0], 0)
+            voice.write_text("{}")
+            self.assertEqual(_run_cli(direct + ["--force"])[0], 2)
+            self._voice_packet(files, {}, language="en-US", reuse_record=accepted,
+                               generation_manifest={"file": "voice/segments.json", "sha256": "c" * 64})
+            self.assertEqual(_run_cli(direct)[0], 0)
+
+    def test_voice_record_mapping_uses_the_exact_episode_relative_input(self):
+        for folder in ("qa/voice", "voice", "records"):
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                voice = root / "source" / folder / "record.json"
+                voice.parent.mkdir(parents=True)
+                voice.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+                self._voice_packet(files, {"file": folder + "/record.json", "sha256": deliver.sha256_file(voice)})
+                other = root / "unrelated" / voice.name
+                other.parent.mkdir()
+                other.write_bytes(voice.read_bytes())
+                wrong = stage + ["--records-dir", str(other.parent)]
+                self.assertEqual(_run_cli(wrong + ["--target", "release-candidate", "--dry-run"])[0], 2)
+                self.assertEqual(_run_cli(wrong)[0], 0)
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                args = stage + ["--records-dir", str(voice.parent), "--replace"]
+                self.assertEqual(_run_cli(args + ["--target", "release-candidate", "--dry-run"])[0], 0)
+                self.assertEqual(_run_cli(args)[0], 0)
+                voice.unlink()  # Promotion checks packaged bytes only, never the original source.
+                self.assertEqual(_run_cli(["approve", *base, "--yes"])[0], 0)
+                self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+
+    def test_same_named_voice_files_are_bound_to_their_own_masters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            primary = root / "source/voice/record.json"
+            secondary = root / "en/voice/record.json"
+            for path in (primary, secondary):
+                path.parent.mkdir(parents=True)
+            primary.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+            secondary.write_text(json.dumps({"provider": "Edge", "backend": "edge-tts"}))
+            # Only the second master's optional same-name postprocess file travels.
+            omitted, included = root / "source/post.json", secondary.parent / "post.json"
+            omitted.write_text('{"label":"first"}')
+            included.write_text('{"label":"second"}')
+            self._voice_packet(files, {"file": "voice/record.json", "sha256": deliver.sha256_file(primary)},
+                               postprocess_record={"file": "post.json", "sha256": deliver.sha256_file(omitted)})
+            master = root / "en/secondary.mp4"
+            master.write_bytes(b"SYNTHETIC-SECONDARY")
+            packet = root / "en/secondary.json"
+            data = json.loads(files["ep_json"].read_bytes())
+            data["design"]["production_route"] = "google_flow"
+            data["deliverables"]["video"] = master.name
+            data["qa"]["reviewed_sha256"]["video"] = deliver.sha256_file(master)
+            data["narration"] = {"language": "en-US", "voice_type": "synthetic", "generation_record": {
+                "file": "voice/record.json", "sha256": deliver.sha256_file(secondary)}, "postprocess_record": {
+                "file": "voice/post.json", "sha256": deliver.sha256_file(included)}}
+            packet.write_text(json.dumps(data))
+            (files["qa_dir"] / "en-receipt.json").write_text(json.dumps(self._receipt(packet)))
+            args = stage + ["--master", str(master), "--episode-json", str(packet),
+                            "--records-dir", str(primary.parent), "--audio-dir", str(secondary.parent),
+                            "--target", "release-candidate"]
+            rc, result = _run_cli(args)
+            self.assertEqual(rc, 0, result)
+            self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+            secondary.write_bytes(primary.read_bytes())
+            self.assertEqual(_run_cli(args + ["--dry-run", "--force"])[0], 2)
+
+    def test_voice_record_paths_are_portable_and_unambiguous(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files, _, stage = self._delivery_case(Path(tmp))
+            voice = files["qa_dir"] / "record.json"
+            voice.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
+            direct = stage + ["--target", "release-candidate", "--dry-run", "--force"]
+            drive = "X:"
+            for name in (str(voice), drive + r"\qa\record.json", drive + r"qa\record.json", r"..\qa\record.json",
+                         "qa/../qa/record.json", "qa/record.json/"):
+                with self.subTest(name=name):
+                    self._voice_packet(files, {"file": name, "sha256": deliver.sha256_file(voice)})
+                    self.assertEqual(_run_cli(direct)[0], 2)
+            self._voice_packet(files, {"file": r"qa\record.json", "sha256": deliver.sha256_file(voice)})
+            self.assertEqual(_run_cli(direct)[0], 0)
+            self.assertEqual(_run_cli(direct + ["--records-dir", str(voice.parent)])[0], 2)
+
+    def test_stage_rejects_output_collisions_before_dry_run_or_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, _, stage = self._delivery_case(root)
+            for arg, name, same in (("--cover", "cover_4x3.png", True), ("--cover", "COVER_4x3.PNG", False),
+                                    ("--publish-copy", "cover_4x3.png", True),
+                                    ("--publish-copy", "Publish-manifest.MD", True),
+                                    ("--publish-copy", "publish-manifest.json", False),
+                                    ("--master", "Delivery-manifest.JSON", False)):
+                path = root / name
+                path.write_bytes(files["cover43"].read_bytes() if same else b"conflict")
+                args = stage + ["--cover", str(files["cover43"]), arg, str(path)]
+                with self.subTest(name=name, arg=arg), mock.patch.object(deliver, "copy_file_verified") as copy:
+                    dry = _run_cli(args + ["--dry-run"])
+                    self.assertEqual(dry[0], 2, dry)
+                    self.assertIn("duplicate", dry[1]["message"].lower())
+                    self.assertEqual(_run_cli(args), dry)
+                    copy.assert_not_called()
+                    self.assertFalse((root / "out").exists())
+
+    def test_temp_package_is_verified_before_exposing_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, _, stage = self._delivery_case(root)
+            write = deliver.write_md_atomic
+
+            def corrupt_after_manifest(path, text):
+                result = write(path, text)
+                if path.name == "delivery-manifest.md":
+                    (path.parent / files["master"].name).write_bytes(b"changed after gate check")
+                return result
+
+            with mock.patch.object(deliver, "write_md_atomic", corrupt_after_manifest):
+                rc, result = _run_cli(stage + ["--target", "release-candidate"])
+                self.assertEqual(rc, 2, result)
+                self.assertIn("sha256", result["message"].lower())
+            self.assertFalse((root / "out/release-candidate/case").exists())
+
     def test_full_lifecycle_manifests_confirmation_and_inspect(self):
         slug = "20261206-kettle-bimetallic-strip"
         with tempfile.TemporaryDirectory() as tmp:
@@ -279,11 +748,15 @@ class DeliverEpisodeTests(unittest.TestCase):
             work = base / "work"
             files = self._seed_workspace(work, slug)
 
+            self._write_receipt(files)
+            self._cover_receipt(files)
+            self._cover_receipt(files, "3_4")
             # 1. Emit Manifest #1: Topic Decision (.json + .md)
             td_input = work / "topic-input.json"
             td_input.write_text(json.dumps({
                 "editorial_screen": fixtures.synthetic_editorial_screen("电水壶为什么水开就自动断电？"),
-                "duplicate_check": {"status":"clear", "index_exists":True, "index_count":1},
+                "duplicate_check": fixtures.synthetic_series_check(
+                    "电水壶双金属片", "电水壶为什么水开就自动断电？", ["双金属片受热弯曲", "蒸汽导管", "弹片跳闸开关"]),
                 "topic": "电水壶双金属片",
                 "title_subject": "电水壶",
                 "title": "电水壶为什么水开就自动断电？",
@@ -370,6 +843,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(res_loc["status"], "staged_local")
             self.assertTrue((local_out / slug / "delivery-manifest.json").is_file())
             self.assertTrue((local_out / slug / "delivery-manifest.md").is_file())
+            dm = json.loads((local_out / slug / "delivery-manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(dm["qa_summary"]["gate_status"], "unverified")
             local_manifest = local_out / slug / "publish_kit" / "publish-manifest.json"
             local_note = json.loads(local_manifest.read_text(encoding="utf-8"))["platforms"]["xiaohongshu"]
             self.assertEqual(local_note["status"], "needs_4_3_cover")
@@ -429,6 +904,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             dm_rc = json.loads((rc_dir / "delivery-manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(dm_rc["tier"], "release-candidate")
             self.assertEqual(dm_rc["stage"], "release_candidate")
+            self.assertEqual(dm_rc["qa_summary"]["gate_status"], "local_checks_pass")
             self.assertIsNotNone(dm_rc["approved_at_utc"])
             self.assertEqual(res_ap["topic_index_sync"]["counts"]["release_candidate"], 1)
             self.assertEqual(res_ap["topic_index_sync"]["counts"]["review_pending"], 0)
@@ -544,6 +1020,242 @@ class DeliverEpisodeTests(unittest.TestCase):
             text = code_path.read_text(encoding="utf-8")
             self.assertIsNone(private_re.search(text), f"Private path in {code_path}")
 
+    def test_release_requires_current_success_for_exact_packet_rules_and_master(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = self._seed_workspace(root / "work", "proof")
+            args = ["stage", "--target", "release-candidate", "--archive-root", str(root),
+                    "--slug", "proof", "--master", str(files["master"]), "--yes"]
+            self.assertEqual(_run_cli(args + ["--force"])[0], 2)
+            args += ["--episode-json", str(files["ep_json"]), "--qa-dir", str(files["qa_dir"])]
+            valid = self._receipt(files["ep_json"])
+            dest = root / "release-candidate" / "proof"
+            report = files["qa_dir"] / "g5.json"
+            for patch in ({"result": None}, {"exit_code": False}, {"exit_code": 1}, {"result": "passed"},
+                          {"errors": ["still blocked"]}, {"stage": "plan"}, {"completed_at": "invalid"},
+                          {"episode": {"sha256": "e" * 64}}, {"validation_resources": {}},
+                          {"stored_video": {"episode_file": files["master"].name, "sha256": "a" * 64}}):
+                with self.subTest(patch=patch):
+                    receipt = dict(valid, **patch)
+                    if "result" in patch and patch["result"] is None:
+                        del receipt["result"]
+                    report.write_text(json.dumps(receipt), encoding="utf-8")
+                    self.assertEqual(_run_cli(args + ["--force"])[0], 2)
+                    self.assertFalse(dest.exists())
+            report.write_text(json.dumps(valid), encoding="utf-8")
+            # A newer or tied failure wins even when sorted filenames or offsets suggest otherwise.
+            failed = files["qa_dir"] / "a-failed.json"
+            for stamp in ("2026-12-10T02:00:00Z", "2026-12-09T23:00:00-04:00"):
+                failed.write_text(json.dumps(dict(valid, completed_at=stamp, result="blocked")), encoding="utf-8")
+                self.assertEqual(_run_cli(args)[0], 2)
+            failed.write_text(json.dumps(dict(valid, episode={}, result="blocked")), encoding="utf-8")
+            self.assertEqual(_run_cli(args)[0], 2)
+            failed.unlink()
+            self.assertEqual(_run_cli(args + ["--dry-run"])[0], 0)
+            files["master"].write_bytes(b"unreviewed replacement")
+            self.assertIn("master", _run_cli(args)[1]["message"])
+            self.assertFalse(dest.exists())
+
+    def test_pending_qa_is_not_a_release_even_with_force_or_a_status_label(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = self._seed_workspace(root / "work", "pending")
+            base = ["--archive-root", str(root), "--slug", "pending", "--yes"]
+            args = ["stage", *base, "--episode-json", str(files["ep_json"]),
+                    "--master", str(files["master"]), "--qa-dir", str(files["qa_dir"]),
+                    "--cover", str(files["cover43"])]
+            self.assertEqual(_run_cli(args + ["--gate-status", "G5_passed"])[0], 2)
+            self.assertEqual(_run_cli(args)[0], 0)
+            staged = root / "review-pending" / "pending"
+            dm = staged / "delivery-manifest.json"
+            pm = staged / "publish_kit" / "publish-manifest.json"
+            self.assertEqual(json.loads(dm.read_text())["qa_summary"]["gate_status"], "unverified")
+            self.assertEqual(json.loads(pm.read_text())["platforms"]["xiaohongshu"]["status"], "needs_qa")
+            self.assertEqual(_run_cli(["approve", *base, "--force"])[0], 2)
+            receipt = self._receipt(files["ep_json"], result="blocked", exit_code=1)
+            (files["qa_dir"] / "failed.json").write_text(json.dumps(receipt), encoding="utf-8")
+            self.assertEqual(_run_cli(args + ["--replace"])[0], 0)
+            manifest = json.loads(dm.read_text())
+            self.assertEqual(manifest["qa_summary"]["gate_status"], "blocked")
+            manifest["qa_summary"]["gate_status"] = "G5_passed"
+            dm.write_text(json.dumps(manifest), encoding="utf-8")
+            self.assertEqual(_run_cli(["approve", *base])[0], 2)
+            self.assertEqual(_run_cli(["archive", *base, "--source", "review-pending",
+                                       "--allow-skip-review", "--force"])[0], 2)
+            self.assertTrue(staged.is_dir())
+            self.assertFalse((root / "archive" / "pending").exists())
+            self.assertFalse((root / "release-candidate" / "pending").exists())
+
+    def test_each_language_needs_its_own_packet_and_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = self._seed_workspace(root / "work", "dual")
+            self._write_receipt(files)
+            second = root / "other-language.mp4"
+            second.write_bytes(b"independent-language-master")
+            packet = root / "episode-en.json"
+            packet.write_text(json.dumps({"episode_id": "dual-en", "deliverables": {"video": second.name},
+                                         "qa": {"reviewed_sha256": {"video": deliver.sha256_file(second)}}}))
+            base = ["--archive-root", str(root), "--slug", "dual", "--yes"]
+            args = ["stage", *base, "--master", str(files["master"]), "--master", str(second),
+                    "--episode-json", str(files["ep_json"]), "--qa-dir", str(files["qa_dir"])]
+            target = ["--target", "release-candidate"]
+            self.assertEqual(_run_cli(args + target)[0], 2)
+            args += ["--episode-json", str(packet)]
+            self.assertEqual(_run_cli(args + target)[0], 2)
+            (files["qa_dir"] / "check-en.json").write_text(json.dumps(self._receipt(packet)))
+            self.assertEqual(_run_cli(args)[0], 0)
+            self.assertEqual(_run_cli(["approve", *base])[0], 0)
+            self.assertEqual(_run_cli(["inspect", *base[:-1]])[0], 0)
+            (root / "release-candidate" / "dual" / second.name).write_bytes(b"changed")
+            self.assertEqual(_run_cli(["archive", *base, "--force"])[0], 1)
+
+    def test_release_rejects_duplicate_packets_and_renamed_master_copies(self):
+        for variant in ("same_path", "copied_packet", "copied_master"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files = self._seed_workspace(root / "work", "dual")
+                self._write_receipt(files)
+                second = root / "other-language.mp4"
+                second.write_bytes(files["master"].read_bytes())
+                packet = files["ep_json"]
+                if variant != "same_path":
+                    packet = root / "other-language.json"
+                    packet.write_bytes(files["ep_json"].read_bytes())
+                if variant == "copied_master":
+                    data = json.loads(packet.read_bytes())
+                    data["deliverables"]["video"] = second.name
+                    packet.write_text(json.dumps(data), encoding="utf-8")
+                    (files["qa_dir"] / "other.json").write_text(json.dumps(self._receipt(packet)))
+                base = ["--archive-root", str(root), "--slug", "dual"]
+                args = ["stage", *base, "--master", str(files["master"]), "--master", str(second),
+                        "--episode-json", str(files["ep_json"]), "--episode-json", str(packet),
+                        "--qa-dir", str(files["qa_dir"]), "--yes", "--force"]
+                self.assertEqual(_run_cli(args + ["--target", "release-candidate"])[0], 2)
+                self.assertEqual(_run_cli(args)[0], 0)
+                pending = root / "review-pending" / "dual"
+                manifest = json.loads((pending / "delivery-manifest.json").read_bytes())
+                self.assertEqual(manifest["qa_summary"]["gate_status"], "blocked")
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                # Simulate an already staged legacy package; labels cannot cure a duplicate.
+                (root / "release-candidate").mkdir(exist_ok=True)
+                pending.rename(root / "release-candidate" / "dual")
+                self.assertEqual(_run_cli(["inspect", *base])[0], 1)
+                self.assertEqual(_run_cli(["archive", *base, "--yes", "--force"])[0], 2)
+
+    def test_stage_assertion_matches_dry_run_and_rechecks_copied_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = self._seed_workspace(root / "work", "dry-run")
+            args = ["stage", "--archive-root", str(root / "nas"), "--slug", "dry-run",
+                    "--master", str(files["master"]), "--episode-json", str(files["ep_json"]),
+                    "--qa-dir", str(files["qa_dir"]), "--yes"]
+            for expected in ("unverified", "blocked", "local_checks_pass"):
+                if expected != "unverified":
+                    report = self._write_receipt(files)
+                    if expected == "blocked":
+                        report.write_text(json.dumps(self._receipt(files["ep_json"], result="blocked")))
+                assertion = ["--gate-status", "blocked" if expected != "blocked" else "unverified"]
+                actual = _run_cli(args + assertion)
+                self.assertEqual(actual[0], 2)
+                self.assertEqual(_run_cli(args + assertion + ["--dry-run"]), actual)
+                rc, dry = _run_cli(args + ["--dry-run", "--gate-status", expected])
+                self.assertEqual(rc, 0, dry)
+                self.assertEqual(dry["gate_status"], expected)
+                self.assertFalse((root / "nas").exists())
+            direct = [*args, "--target", "release-candidate", "--gate-status", "blocked"]
+            self.assertEqual(_run_cli(direct + ["--dry-run"])[0], 2)
+            self.assertEqual(_run_cli(direct)[0], 2)
+            copy = deliver.copy_file_verified
+
+            def change_before_copy(source, destination):
+                if source == report:
+                    source.write_text(json.dumps(self._receipt(files["ep_json"], result="blocked")))
+                return copy(source, destination)
+
+            with mock.patch.object(deliver, "copy_file_verified", change_before_copy):
+                rc, error = _run_cli(args + ["--gate-status", "local_checks_pass"])
+                self.assertEqual(rc, 2, error)
+                self.assertIn("blocked", error["message"])
+            self.assertFalse((root / "nas" / "review-pending" / "dry-run").exists())
+
+    def test_light_cover_authorization_is_bound_and_publish_state_follows_promotion(self):
+        for route in ("approve", "direct", "skip_review"):
+            with self.subTest(route=route), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files = self._seed_workspace(root / "work", "light")
+                self._write_receipt(files)
+                receipt = files["qa_dir"] / "cover_4x3.json"
+                receipt.write_text(json.dumps({
+                    "tool": "scripts/compose_cover.py", "ratio_key": "cover_4_3",
+                    "typography": {"palette": "daylight_navy"},
+                    "files": {"export": {"sha256": deliver.sha256_file(files["cover43"])}},
+                }))
+                base = ["--archive-root", str(root), "--slug", "light"]
+                stage = ["stage", *base, "--master", str(files["master"]),
+                         "--episode-json", str(files["ep_json"]), "--qa-dir", str(files["qa_dir"]),
+                         "--cover", str(files["cover43"]), "--yes"]
+                if route == "direct":
+                    self.assertEqual(_run_cli(stage + ["--target", "release-candidate", "--force"])[0], 0)
+                else:
+                    self.assertEqual(_run_cli(stage + ["--force"])[0], 0)
+                    pending = root / "review-pending" / "light"
+                    manifest = json.loads((pending / "delivery-manifest.json").read_bytes())
+                    self.assertIsNone(manifest["qa_summary"].get("creator_override"))
+                    self.assertEqual(manifest["qa_summary"]["gate_status"], "blocked")
+                    self.assertIn("needs_qa", (pending / "publish_kit" / "publish-manifest.md").read_text(encoding="utf-8"))
+                    move = ["approve", *base] if route == "approve" else [
+                        "archive", *base, "--source", "review-pending", "--allow-skip-review"]
+                    self.assertEqual(_run_cli(move + ["--yes"])[0], 2)
+                    self.assertEqual(_run_cli(move + ["--dry-run", "--force"])[0], 0)
+                    self.assertEqual(_run_cli(move + ["--yes"])[0], 2)
+                    self.assertEqual(_run_cli(move + ["--yes", "--force"])[0], 0)
+                tier = "archive" if route == "skip_review" else "release-candidate"
+                dest = root / tier / "light"
+                inspect = ["inspect", *base, "--tier", tier]
+                rc, result = _run_cli(inspect)
+                self.assertEqual(rc, 0, result.get("errors"))
+                dm = dest / "delivery-manifest.json"
+                original = dm.read_bytes()
+                manifest = json.loads(original)
+                summary = manifest["qa_summary"]
+                self.assertEqual(summary["gate_status"], "local_checks_pass")
+                self.assertIn("daylight_navy", json.dumps(summary["creator_override"]))
+                self.assertIn("daylight_navy", (dest / "delivery-manifest.md").read_text(encoding="utf-8"))
+                for entry in manifest["publish_kit"]["files"]:
+                    pub = dest / entry["rel_path"]
+                    self.assertEqual(deliver.sha256_file(pub), entry["sha256"])
+                    self.assertEqual(pub.stat().st_size, entry["bytes"])
+                    self.assertIn("ready_for_agent_submission", pub.read_text(encoding="utf-8"))
+                summary.pop("creator_override")
+                dm.write_text(json.dumps(manifest))
+                self.assertEqual(_run_cli(inspect)[0], 1)
+                if tier == "release-candidate":
+                    self.assertNotEqual(_run_cli(["archive", *base, "--yes"])[0], 0)
+                dm.write_bytes(original)
+                # Updating the ordinary file hash must not silently re-authorize new evidence.
+                for rel in ["qa/cover_4x3.json", "qa/check-g5-v2.json", "publish_kit/cover_4x3.png"]:
+                    changed = dest / rel
+                    raw = changed.read_bytes()
+                    changed.write_bytes(raw + b" ")
+                    manifest = json.loads(original)
+                    rows = manifest["qa_files"] + manifest["publish_kit"]["covers"]
+                    row = next(item for item in rows if item["rel_path"] == rel)
+                    row.update(sha256=deliver.sha256_file(changed), bytes=changed.stat().st_size)
+                    dm.write_text(json.dumps(manifest))
+                    self.assertEqual(_run_cli(inspect)[0], 1, rel)
+                    dm.write_bytes(original)
+                    changed.write_bytes(raw)
+                with mock.patch("check_episode.validation_resources", return_value={"stale": "yes"}):
+                    self.assertEqual(_run_cli(inspect)[0], 1)
+                if tier == "release-candidate":
+                    self.assertEqual(_run_cli(["archive", *base, "--yes"])[0], 0)
+                    self.assertEqual(_run_cli(["inspect", *base, "--tier", "archive"])[0], 0)
+                archived = root / "archive" / "light"
+                transfer = json.loads((archived / "archive-manifest.json").read_bytes())
+                for row in transfer["transferred_files"]:
+                    self.assertEqual(row["destination_sha256"], deliver.sha256_file(archived / row["rel_path"]))
+
     def test_release_candidate_blocks_failed_g5_receipt_and_light_cover_palette(self):
         slug = "20261210-rc-gate-check"
         with tempfile.TemporaryDirectory() as tmp:
@@ -554,14 +1266,9 @@ class DeliverEpisodeTests(unittest.TestCase):
 
             # 1. Blocked G5 check receipt prevents direct stage into release-candidate
             g5_blocked = files["qa_dir"] / "check-g5-v1.json"
-            g5_blocked.write_text(json.dumps({
-                "schema_version": 1,
-                "kind": "local_check_receipt",
-                "stage": "G5",
-                "result": "blocked",
-                "exit_code": 1,
-                "completed_at": "2026-12-10T01:00:00+00:00",
-            }), encoding="utf-8")
+            blocked = self._receipt(files["ep_json"], result="blocked", exit_code=1,
+                                    completed_at="2026-12-10T01:00:00+00:00")
+            g5_blocked.write_text(json.dumps(blocked), encoding="utf-8")
             rc_blk, res_blk = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -569,6 +1276,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "--target", "release-candidate",
                 "--master", str(files["master"]),
                 "--qa-dir", str(files["qa_dir"]),
+                "--episode-json", str(files["ep_json"]),
                 "--yes",
             ])
             self.assertEqual(rc_blk, 2)
@@ -577,21 +1285,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertFalse((archive_root / "release-candidate" / slug).exists())
 
             # Newer passing G5 receipt clears the G5 block, but a light-palette cover receipt is still blocked
-            (files["qa_dir"] / "check-g5-v2.json").write_text(json.dumps({
-                "schema_version": 1,
-                "kind": "local_check_receipt",
-                "stage": "G5",
-                "result": "passed",
-                "exit_code": 0,
-                "completed_at": "2026-12-10T02:00:00+00:00",
-            }), encoding="utf-8")
-            light_cov = files["qa_dir"] / "cover_3x4_v1_receipt.json"
-            light_cov.write_text(json.dumps({
-                "schema_version": 1,
-                "tool": "scripts/compose_cover.py",
-                "ratio_key": "cover_3_4",
-                "typography": {"palette": "daylight_terracotta"},
-            }), encoding="utf-8")
+            self._write_receipt(files)
+            self._cover_receipt(files, "3_4", palette="daylight_terracotta")
             rc_lgt, res_lgt = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -599,19 +1294,16 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "--target", "release-candidate",
                 "--master", str(files["master"]),
                 "--qa-dir", str(files["qa_dir"]),
+                "--cover", str(files["cover34"]),
+                "--episode-json", str(files["ep_json"]),
                 "--yes",
             ])
             self.assertEqual(rc_lgt, 2)
             self.assertIn("daylight_terracotta", res_lgt["message"])
             self.assertFalse((archive_root / "release-candidate" / slug).exists())
 
-            # Dark-palette cover receipt allows clean promotion to release-candidate
-            (files["qa_dir"] / "cover_3x4_v2_receipt.json").write_text(json.dumps({
-                "schema_version": 1,
-                "tool": "scripts/compose_cover.py",
-                "ratio_key": "cover_3_4",
-                "typography": {"palette": "dark_terracotta"},
-            }), encoding="utf-8")
+            # Reissue the receipt with a dark palette for this export.
+            self._cover_receipt(files, "3_4")
             rc_ok, res_ok = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -619,6 +1311,8 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "--target", "release-candidate",
                 "--master", str(files["master"]),
                 "--qa-dir", str(files["qa_dir"]),
+                "--cover", str(files["cover34"]),
+                "--episode-json", str(files["ep_json"]),
                 "--yes",
             ])
             self.assertEqual(rc_ok, 0, res_ok)
@@ -644,7 +1338,14 @@ class DeliverEpisodeTests(unittest.TestCase):
             }), encoding="utf-8")
 
             ep_data = json.loads(files["ep_json"].read_text(encoding="utf-8"))
+            audio, script = work / "voice.wav", work / "script.txt"
+            audio.write_bytes(b"SYNTHETIC-AUDIO-FIXTURE")
+            script.write_bytes(b"Synthetic script fixture")
+            track = {"asset_id": "VOICE", "audio_sha256": deliver.sha256_file(audio),
+                     "script_file": script.name, "script_sha256": deliver.sha256_file(script)}
+            ep_data["assets"] = [{"id": "VOICE", "kind": "audio", "file": audio.name, "sha256": track["audio_sha256"]}]
             ep_data["narration"] = {
+                **track,
                 "language": "zh-CN",
                 "status": "ready",
                 "voice_type": "synthetic",
@@ -654,10 +1355,11 @@ class DeliverEpisodeTests(unittest.TestCase):
                     "location": "edge-tts-cloud-service",
                     "confirmation_reference": "series default",
                 },
-                "generation_record": {"file": "qa/tts-record-edge.json"},
+                "generation_record": {"file": "qa/tts-record-edge.json", "sha256": deliver.sha256_file(edge_gen)},
             }
             files["ep_json"].write_text(json.dumps(ep_data, ensure_ascii=False, indent=2), encoding="utf-8")
 
+            self._write_receipt(files)
             # Direct release-candidate staging MUST block silent non-clone Chinese voice
             rc_blk, res_blk = _run_cli([
                 "stage",
@@ -713,6 +1415,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             }
             ov_ep_path = work / "episode_override.json"
             ov_ep_path.write_text(json.dumps(ep_ov, ensure_ascii=False, indent=2), encoding="utf-8")
+            self._write_receipt(files, ov_ep_path)
             rc_ov, res_ov = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -736,6 +1439,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "voice": {"speaker": "user_clone", "language": "Chinese"},
             }), encoding="utf-8")
             ep_data["narration"] = {
+                **track,
                 "language": "zh-CN",
                 "status": "ready",
                 "voice_type": "synthetic",
@@ -746,9 +1450,10 @@ class DeliverEpisodeTests(unittest.TestCase):
                     "location": "/fixture-only/indextts2",
                     "confirmation_reference": "audition #5",
                 },
-                "generation_record": {"file": "qa/tts-record-idx.json"},
+                "generation_record": {"file": "qa/tts-record-idx.json", "sha256": deliver.sha256_file(idx_gen)},
             }
             files["ep_json"].write_text(json.dumps(ep_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            self._write_receipt(files)
             rc_ok, res_ok = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -781,10 +1486,11 @@ class DeliverEpisodeTests(unittest.TestCase):
                     "location": "/fixture-only/qwen3-tts-base",
                     "confirmation_reference": "recovered #5 Option 3",
                 },
-                "generation_record": {"file": "qa/tts-record-q3.json"},
+                "generation_record": {"file": "qa/tts-record-q3.json", "sha256": deliver.sha256_file(q3_gen)},
             })
             q3_ep_path = work / "episode_q3.json"
             q3_ep_path.write_text(json.dumps(ep_q3, ensure_ascii=False, indent=2), encoding="utf-8")
+            self._write_receipt(files, q3_ep_path)
             rc_q3, res_q3 = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
