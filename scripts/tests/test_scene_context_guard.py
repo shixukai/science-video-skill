@@ -192,6 +192,126 @@ class AssemblyTests(unittest.TestCase):
         binding.update(asset_id="P1", path="/Head")
         self.assertIn("must resolve", str(self.errors(False)))
 
+    def test_native_label_and_partial_plate_inventory_cannot_hide_a_visual_source(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        shot = self.data["shots"][1]
+        row = self.choice["composite_shots"]["SH2"]
+        row.update(mode="native", plate_layers=[])
+        for kind in ("graphic", "ai_generated", "simulation", "real_capture", "real_observation", "screen_recording"):
+            with self.subTest(kind=kind):
+                self.data["assets"][-1]["kind"] = kind
+                self.assertIn("SH2 unlisted visual input P2", str(self.errors(False)))
+        for stage in ("G3", "G5"):
+            checks = Checks(self.data, self.root)
+            validate_composite_review(checks, stage, ["SH2"])
+            self.assertIn("SH2 unlisted visual input P2", str(checks.errors))
+        row.update(mode="flat", plate_layers=["P1"])
+        shot["asset_ids"].append("P1")
+        self.assertIn("SH2 unlisted visual input P2", str(self.errors(False)))
+        row["plate_layers"].append("P2")
+        self.assertEqual(self.errors(False), [])
+
+    def test_no_background_still_requires_explained_inputs_and_an_actual_decision(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        self.data["shots"] = self.data["shots"][1:]
+        self.choice.pop("composite_shots")
+        self.choice["use"] = False
+        self.assertIn("SH2 unlisted visual input P2", str(self.errors(False)))
+        shot = self.data["shots"][0]
+        shot["asset_ids"].remove("P2")
+        self.assertEqual(self.errors(False), [])
+        simulation = dict(id="SIM", kind="simulation", file="motion.mp4")
+        self.data["assets"].append(simulation)
+        shot["asset_ids"].append("SIM")
+        self.assertIn("SH2 unlisted visual input SIM", str(self.errors(False)))
+        simulation["origin"] = dict(category="self_rendered")
+        self.assertEqual(self.errors(False), [])
+        self.data["design"] = {}
+        self.hook["host_relation"] = "standalone"
+        self.assertIn("separate true/false", str(self.errors(False)))
+        for s in self.data["shots"]:
+            s["modality"] = "pure_2d"
+            s["shotbook"]["realism"]["medium"] = "pure_2d"
+        self.assertIn("model input needs a declared 3D shot", str(self.errors(False)))
+        shot["asset_ids"] = ["P2"]
+        self.data["shots"] = [shot]
+        self.assertEqual(self.errors(False), [])  # Explicit 2D, no direct model or controlled route.
+
+    def test_a_frame_image_cannot_become_a_model_and_a_shared_model_needs_a_user(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        self.data["assets"][1]["file"] = "bench.SVG"
+        self.assertIn("image cannot be a 3D model", str(self.errors(False)))
+        self.data["shots"] = [dict(id="SH1", modality="pure_2d", asset_ids=["P1"])]
+        self.data["design"] = dict(render_asset_ids=["M2"], cinematic_2d_background=dict(
+            self.choice, use=False, composite_shots={}))
+        self.hook["host_relation"] = "standalone"
+        self.assertIn("unlisted visual input M2", str(self.errors(False)))
+
+    def test_shared_inputs_need_scope_but_not_lighting_or_sound_as_visible_plates(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        self.data["assets"].extend([dict(id="SND", kind="audio"), dict(id="FONT", kind="font"),
+                                    dict(id="LIGHT", kind="graphic", file="light.exr")])
+        design = self.data["design"]
+        design.update(render_asset_ids=["SND", "FONT", "LIGHT"], font_asset_id="FONT")
+        self.data["narration"] = dict(asset_id="SND")
+        self.data["shots"][0]["asset_ids"].extend(["SND", "FONT"])
+        self.data["assets"][-3]["origin"] = dict(inputs=[dict(asset_id="LIGHT")])
+        self.assertIn("unlisted visual input LIGHT", str(self.errors(False)))  # audio cannot own scenery
+        self.data["assets"][0]["origin"] = dict(inputs=[dict(asset_id="LIGHT")])
+        self.assertEqual(self.errors(False), [])
+        design["font_asset_id"] = "P2"
+        self.data["narration"]["asset_id"] = "P2"
+        self.assertIn("font_asset_id must resolve to a font", str(self.errors(False)))
+        self.assertIn("narration.asset_id must resolve to audio", str(self.errors(False)))
+
+    def test_graphic_overlay_is_scoped_to_an_authorized_marker_and_reviewed_sample(self):
+        from label_permission_guard import scope
+        self.test_visible_panorama_requires_source_and_occlusion()
+        self.choice["composite_shots"]["SH2"].update(mode="native", plate_layers=[])
+        self.data["shots"][1]["shotbook"].update(start=1, end=2)
+        png(self.root / "marker.png", 8, 8)
+        source = ref(self.root, "marker.png")
+        self.data["assets"][-1].update(source)
+        marker = dict(id="MARK", surface="frame", shot_ids=["SH2"], text="A", kind="marking",
+                      representation="spatial_3d", purposes=["mechanism"], position="left pivot",
+                      time_range=[1, 1.5], graphic_source=source, graphic_sha256=source["sha256"])
+        self.data["presentation_text"] = dict(items=[marker])
+        self.assertIn("user consent", str(self.errors(False)))
+        quote = "Synthetic test only, not user authorization."
+        (self.root / "fixture.txt").write_text(quote)
+        marker["user_approval"] = dict(scope=scope(marker), user_message_ref="fixture", user_quote=quote,
+                                       evidence=ref(self.root, "fixture.txt"))
+        self.assertEqual(self.errors(False), [])
+        for key, wrong in (("shot_ids", ["SH1"]), ("time_range", [0, 1]), ("surface", "cover"),
+                           ("graphic_sha256", "b"*64), ("graphic_source", dict(source, file="unrelated.png")),
+                           ("representation", "screen_2d"), ("purposes", ["internal_qa"]), ("purposes", [])):
+            with self.subTest(key=key):
+                original, marker[key] = marker[key], wrong
+                self.assertIn("unlisted visual input P2", str(self.errors(False)))
+                marker[key] = original
+        self.choice.update(use=False, composite_shots={})
+        self.data["shots"].pop(0)
+        self.assertEqual(self.errors(False), [])
+        self.data["qa"] = dict(visual_frames=dict(animation=dict(shot_intervals=[dict(shot_id="SH2")])))
+        checks = Checks(self.data, self.root)
+        validate_composite_review(checks, "G3", ["SH3"])
+        self.assertIn("G3 unreviewed graphic overlay P2", str(checks.errors))
+
+    def test_packed_model_and_plate_need_distinct_scene_paths_in_the_same_source(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        self.data["assets"][1]["file"] = "scene.blend"
+        self.data["shots"][1]["asset_ids"] = ["M2"]
+        row = self.choice["composite_shots"]["SH2"]
+        row.update(model_objects=["arm"], plate_layers=["wall"], asset_bindings={
+            "arm": dict(asset_id="M2", path="/Set/Arm"), "wall": dict(asset_id="M2", path="/Set/Wall")})
+        self.assertEqual(self.errors(False), [])
+        row["asset_bindings"]["wall"]["path"] = "/Set/Arm/"
+        self.assertIn("duplicate object/layer source", str(self.errors(False)))
+        row["asset_bindings"]["wall"]["path"] = "/Set/Wall"
+        row["model_objects"] = ["M2"]
+        row["asset_bindings"].pop("arm")
+        self.assertIn("must resolve", str(self.errors(False)))
+
     def test_negative_decision_needs_a_reason_and_an_alternative(self):
         self.choice.pop("reason")
         self.choice.pop("treatment")

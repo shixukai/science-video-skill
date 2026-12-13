@@ -1,8 +1,12 @@
 """Evidence for an installed mechanism and hybrid shots, not visual-quality inference."""
 import hashlib
 import json
+import posixpath
+import re
 
 HYBRID = ("flat", "layered", "panorama")
+MODEL_KINDS = ("model_3d", "simulation")
+PLATE_KINDS = ("graphic", "ai_generated", "simulation", "real_capture", "real_observation", "screen_recording")
 
 COMPOSITE_OBSERVATIONS = ("camera_and_scale", "light_and_material", "contact_and_occlusion",
                           "focus_and_edges", "motion_and_cut", "editorial_function")
@@ -24,7 +28,7 @@ def installed_subject(data):
 def background_required(data):
     design = obj(data.get("design"))
     return bool(design.get("production_route") or installed_subject(data)
-                or "cinematic_2d_background" in design)
+                or "cinematic_2d_background" in design or has_3d_inputs(data))
 
 
 def background_review(data):
@@ -57,12 +61,22 @@ def three_d(shot):
             or realism.get("renderer") == "three_d_engine")
 
 
+def has_3d_inputs(data):
+    shots = seq(data.get("shots"))
+    if any(three_d(obj(s)) for s in shots):
+        return True
+    models = {obj(a).get("id") for a in seq(data.get("assets"))
+              if obj(a).get("kind") == "model_3d" and concrete(a.get("id"))}
+    shared = seq(obj(data.get("design")).get("render_asset_ids"))
+    return (any(concrete(i) and i in models for i in shared)
+            or any(concrete(i) and i in models for s in shots for i in seq(obj(s).get("asset_ids"))))
+
+
 def hybrid_choice(data):
     design = obj(data.get("design"))
     choice = obj(design.get("cinematic_2d_background"))
-    shot_3d = any(three_d(obj(s)) for s in seq(data.get("shots")))
     declared = bool(obj(choice.get("composite_shots")))
-    controlled = design.get("production_route") == "controlled_3d" or shot_3d or declared
+    controlled = design.get("production_route") == "controlled_3d" or has_3d_inputs(data) or declared
     return choice if controlled and choice.get("use") is True else None
 
 
@@ -88,6 +102,105 @@ def composite_plan_sha256(data, shot_ids):
                                     separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def graphic_overlays(data, shot, asset):
+    """A matching file alone is not a scoped, permitted graphic marker."""
+    from label_permission_guard import single_letter_marker, valid_range
+    from presentation_checks import ALLOWED
+    sha = asset.get("sha256")
+    if (asset.get("kind") != "graphic" or not concrete(asset.get("file"))
+            or not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{64}", sha)):
+        return {}
+    book = obj(shot.get("shotbook"))
+    span = [book.get("start"), book.get("end")]
+    matches = {}
+    for raw in seq(obj(data.get("presentation_text")).get("items")):
+        item = obj(raw)
+        ref = obj(item.get("graphic_source"))
+        scope, purposes, interval = item.get("shot_ids"), item.get("purposes"), item.get("time_range")
+        if (concrete(item.get("id")) and item.get("surface") == "frame"
+                and item.get("kind") in (None, "auxiliary_text", "marking")
+                and ids(scope) and shot.get("id") in scope
+                and purposes and ids(purposes) and set(purposes) <= ALLOWED
+                and concrete(item.get("position")) and valid_range(interval)
+                and (not valid_range(span) or interval[0] < span[1] and interval[1] > span[0])
+                and (not three_d(shot) or item.get("representation") == "spatial_3d"
+                     and single_letter_marker(item.get("text")))
+                and item.get("source_asset_id", asset["id"]) == asset["id"]
+                and ref.get("file") == asset["file"] and item.get("graphic_sha256") == ref.get("sha256") == sha):
+            matches[item["id"]] = item
+    return matches
+
+
+def validate_input_roles(checks, plan, stage=None, shot_ids=None):
+    """Check direct shot inputs in both directions, including a negative background decision."""
+    from label_permission_guard import validate_label_plan
+    from origin_guard import model_file
+    data = checks.data
+    design = obj(data.get("design"))
+    shots = [obj(s) for s in seq(data.get("shots"))]
+    if not plan and not has_3d_inputs(data):
+        return
+    assets = {a["id"]: a for a in seq(data.get("assets")) if isinstance(a, dict) and concrete(a.get("id"))}
+    if not stage:
+        used = {i for shot in shots for i in seq(shot.get("asset_ids")) if concrete(i)}
+        # A texture or lighting input belongs to its scene's dependency inventory,
+        # not to the visible plates. Global visual inputs still need a named use.
+        parents = {obj(p).get("asset_id") for i in used if obj(assets.get(i)).get("kind") in MODEL_KINDS
+                   for p in seq(obj(assets[i].get("origin")).get("inputs")) if concrete(obj(p).get("asset_id"))}
+        for aid in seq(design.get("render_asset_ids")):
+            if concrete(aid) and obj(assets.get(aid)).get("kind") in (*MODEL_KINDS, *PLATE_KINDS):
+                checks.need(aid in used or aid in parents,
+                            f"cinematic 2D composite unlisted visual input {aid} in design.render_asset_ids")
+        if "font_asset_id" in design:
+            font = design["font_asset_id"]
+            checks.need(concrete(font) and obj(assets.get(font)).get("kind") == "font",
+                        "design.font_asset_id must resolve to a font")
+        voice = obj(data.get("narration")).get("asset_id")
+        if concrete(voice):
+            checks.need(obj(assets.get(voice)).get("kind") == "audio", "narration.asset_id must resolve to audio")
+    else:
+        review = obj(checks.record("presentation_text").get(stage))
+        reviewed = seq(obj(obj(review.get("channel_reviews")).get("frame")).get("item_ids"))
+        if stage == "G3":
+            timeline = seq(checks.record("visual_frames.animation").get("shot_intervals"))
+            shot_ids = [*shot_ids, *(obj(row).get("shot_id") for row in timeline)]
+    for shot in shots:
+        sid = shot.get("id")
+        if not concrete(sid) or shot_ids is not None and sid not in shot_ids:
+            continue
+        row = obj(plan.get(sid))
+        mode = row.get("mode")
+        model_ids = {aid for ident, aid, _ in sources(row) if ident in seq(row.get("model_objects")) and concrete(aid)}
+        plate_ids = {aid for ident, aid, _ in sources(row) if ident in seq(row.get("plate_layers")) and concrete(aid)}
+        for aid in seq(shot.get("asset_ids")):
+            if not concrete(aid):
+                continue  # The general dependency guard owns malformed IDs.
+            asset = obj(assets.get(aid))
+            kind = asset.get("kind")
+            prefix = f"cinematic 2D composite {sid}"
+            if kind == "model_3d":
+                checks.need(three_d(shot), prefix + " model input needs a declared 3D shot")
+                suffix = posixpath.splitext(str(asset.get("file", "")).strip())[1].lower()
+                checks.need(suffix not in (".svg", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"),
+                            f"{prefix} {aid} image cannot be a 3D model")
+            if kind in ("audio", "font") or not three_d(shot) and mode != "plate_only":
+                continue
+            if plan:
+                if ((aid in model_ids and kind in MODEL_KINDS)
+                        or (mode in (*HYBRID, "plate_only") and aid in plate_ids and kind in PLATE_KINDS)):
+                    continue
+            elif kind == "model_3d" or kind == "simulation" and (
+                    model_file(asset) or obj(asset.get("origin")).get("category") == "self_rendered"):
+                continue
+            markers = graphic_overlays(data, shot, asset)
+            if not checks.need(bool(markers), f"{prefix} unlisted visual input {aid}: bind its model, plate or graphic overlay"):
+                continue
+            if stage:
+                checks.need(all(i in reviewed for i in markers), f"{prefix} {stage} unreviewed graphic overlay {aid}")
+            else:
+                validate_label_plan(checks, markers)
+
+
 def validate_composite_plan(checks, choice):
     plan = obj(choice.get("composite_shots"))
     shots = seq(checks.data.get("shots"))
@@ -108,7 +221,7 @@ def validate_composite_plan(checks, choice):
                            prefix + " model_objects and plate_layers need unique stable IDs"):
             continue
         if mode == "native":
-            checks.need(not plates and (not three_d(shot) or models),
+            checks.need(not plates and bool(models) == three_d(shot),
                         prefix + " native shot must not list visible image layers or omit its 3D model")
         else:
             visible_plate = True
@@ -126,10 +239,12 @@ def validate_composite_plan(checks, choice):
                     prefix + " asset_bindings must refer to listed objects or layers")
         shot_assets = seq(shot.get("asset_ids"))
         mapped = set()
+        packed_models = set()
         for ident, aid, path in sources(row):
             matches = [a for a in assets if a.get("id") == aid]
-            kinds = ("model_3d", "simulation") if ident in models else (
-                "graphic", "ai_generated", "simulation", "real_capture", "real_observation", "screen_recording")
+            kinds = MODEL_KINDS if ident in models else PLATE_KINDS
+            if ident in plates and concrete(aid) and aid in packed_models and concrete(path):
+                kinds = (*kinds, "model_3d")
             if not checks.need(concrete(aid) and aid in shot_assets and len(matches) == 1
                                and matches[0].get("kind") in kinds,
                                f"{prefix} {ident} must resolve to a compatible visual asset used by this shot"):
@@ -139,13 +254,14 @@ def validate_composite_plan(checks, choice):
                 if not checks.need(binding.get("asset_id") == aid and concrete(path),
                                    f"{prefix} {ident} requires an asset ID and scene path"):
                     continue
-            key = (aid, path.strip())
+                if ident in models:
+                    packed_models.add(aid)
+            key = (aid, posixpath.normpath(path.strip().replace("\\", "/")) if path else "")
             checks.need(key not in mapped, prefix + " duplicate object/layer source")
+            checks.need(all(other != aid or (location and path) for other, location in mapped),
+                        prefix + " packed objects and layers each require a distinct scene path")
             mapped.add(key)
-        for asset in assets:
-            if asset.get("kind") == "model_3d" and asset.get("id") in shot_assets:
-                checks.need(any(aid == asset.get("id") for aid, _ in mapped),
-                            prefix + " unlisted 3D model input")
+    validate_input_roles(checks, plan)
     checks.need(visible_plate, label + " visible background decision needs a shot with a visible plate")
 
 
@@ -179,9 +295,10 @@ def validate_cuts(checks, stage, parent, record, expected):
 
 def validate_composite_review(checks, stage, shot_ids, *, expanding=False):
     choice = hybrid_choice(checks.data)
+    plan = obj(obj(choice).get("composite_shots"))
+    validate_input_roles(checks, plan, stage, shot_ids)
     if choice is None:
         return
-    plan = obj(choice.get("composite_shots"))
     expected = {sid: obj(plan[sid]) for sid in shot_ids if isinstance(sid, str) and sid in plan
                 and obj(plan[sid]).get("mode") in HYBRID}
     if not expected:
@@ -241,6 +358,8 @@ def validate_background(checks, *, inspect_frames=False):
         checks.need(not obj(choice.get("composite_shots")), label + " disabled background conflicts with a composite shot plan")
     if hybrid_choice(checks.data) is not None:
         validate_composite_plan(checks, choice)
+    else:
+        validate_input_roles(checks, {})
     if inspect_frames:
         from cover_guard import image_size
         review = background_review(checks.data)

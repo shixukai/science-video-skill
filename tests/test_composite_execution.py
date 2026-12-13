@@ -6,7 +6,11 @@ import unittest
 import test_stage_checks as base
 from stage_fixture import gates, refresh
 import render_gate
+from label_permission_guard import scope
 from scene_context_guard import COMPOSITE_OBSERVATIONS, composite_plan_sha256
+
+
+ENTRY_POINTS = ("G1", "sample", "G3", "full", "G5")
 
 
 class CompositeExecutionTests(unittest.TestCase):
@@ -49,7 +53,6 @@ class CompositeExecutionTests(unittest.TestCase):
             view = parent["viewing"]
             parent["composite_review"] = dict(
                 status="pass", actually_inspected=True, reviewer=view["reviewer"], media_sha256=view["sha256"],
-                plan_sha256=composite_plan_sha256(d, self.ids),
                 shots=[dict(shot_id="SH2", model_objects=["A2"], plate_layers=["A1"], status="pass", issues=[],
                             observations={k: "Synthetic " + k for k in COMPOSITE_OBSERVATIONS})],
                 cuts=[dict(from_shot=a["shot_id"], to_shot=b["shot_id"], at=b["start"], status="pass", issues=[],
@@ -69,31 +72,194 @@ class CompositeExecutionTests(unittest.TestCase):
             name = f"synthetic-{stage}-overlay.json"
             (self.root / name).write_text(json.dumps(overlay))
             review["overlay_evidence"] = self.ref(name)
+        self.rebind()
+
+    def rebind(self):
+        # Recreate all bindings, so a failure cannot be blamed on stale fixture hashes.
+        d = self.d
+        final = d["qa"]["visual_frames"]
+        for parent in (final["animation"], final):
+            if "composite_review" in parent:
+                parent["composite_review"]["plan_sha256"] = composite_plan_sha256(d, self.ids)
         refresh(d)
         full = json.loads((self.root / d["execution"]["full_receipt"]["file"]).read_text())
-        full["input_files"] = {"v.mp4": self.ref("v.mp4")["sha256"]}
+        used = render_gate.input_asset_ids(d, self.ids)
+        full["input_files"] = {a["file"]: a["sha256"] for a in d["assets"] if a["id"] in used}
         self.sample = dict(full, phase="sample")
         self.receipt("sample", self.sample)
         full.update(sample_receipt=d["execution"]["sample_receipt"],
                     started_at="2026-01-01T00:00:00Z", completed_at="2026-01-01T00:00:00Z")
         self.receipt("full", full)
 
+    def stage_errors(self, stage):
+        if stage in ("sample", "full"):
+            return render_gate.preflight(self.d, self.root, stage, self.ids)
+        return self.errors(stage)
+
     def rejection(self, expected, stages=("G3", "G5", "full")):
         for stage in stages:
             with self.subTest(stage=stage):
-                errors = (render_gate.preflight(self.d, self.root, stage, self.ids)
-                          if stage == "full" else self.errors(stage))
-                self.assertIn(expected, str(errors))
+                self.assertIn(expected, str(self.stage_errors(stage)))
+
+    def accepted(self):
+        for stage in ENTRY_POINTS:
+            with self.subTest(stage=stage):
+                self.assertEqual(self.stage_errors(stage), [])
 
     def test_current_evidence_passes_each_entry_point(self):
-        for stage in ("G1", "G3", "G5"):
-            with self.subTest(stage=stage):
-                self.assertEqual(self.errors(stage), [])
-        self.assertEqual(render_gate.preflight(self.d, self.root, "full", self.ids), [])
+        self.accepted()
+
+    def fixture_asset(self, asset, kind, name, content):
+        (self.root / name).write_text(content, encoding="utf-8")
+        ref = self.ref(name)
+        asset.update(kind=kind, **ref)
+        asset["origin"].update(category="self_designed", output=ref)
+        asset["catalog"].update(id="fixture-" + asset["id"].lower(), source_file=name, rendered_file=name,
+                                sha256=ref["sha256"], rendered_sha256=ref["sha256"])
+        asset["catalog"]["approval"]["asset_sha256"] = ref["sha256"]
+        return ref
+
+    def two_hybrids(self):
+        first, second, _ = self.d["shots"]
+        first.update(modality="controlled_3d", asset_ids=["A2", "A1", "A3", "A4"])
+        first["shotbook"]["realism"] = copy.deepcopy(second["shotbook"]["realism"])
+        second["asset_ids"] = ["A2", "P2"]
+        model = next(a for a in self.d["assets"] if a["id"] == "A2")
+        self.fixture_asset(model, "model_3d", "pivot.obj", "v 0 0 0\nv 0 1 0\nv 1 0 0\nf 1 2 3\n")
+        self.plate = dict(copy.deepcopy(model), id="P2")
+        self.fixture_asset(self.plate, "graphic", "bench.svg",
+                           '<svg xmlns="http://www.w3.org/2000/svg"><rect width="48" height="64"/></svg>')
+        self.d["assets"].append(self.plate)
+        self.choice = self.d["design"]["cinematic_2d_background"]
+        self.choice["shot_scope"] = "SH1, SH2"
+        self.choice["composite_shots"]["SH1"] = copy.deepcopy(self.row)
+        self.row["plate_layers"] = ["P2"]
+        final = self.d["qa"]["visual_frames"]
+        self.views = (final["animation"], final)
+        for view in self.views:
+            shots = view["composite_review"]["shots"]
+            shots.insert(0, dict(shots[0], shot_id="SH1"))
+            shots[1]["plate_layers"] = ["P2"]
+
+    def mark_second_native(self, *, disable=False):
+        self.two_hybrids()
+        # Keep P2 as an actual SH2 render input but omit it from the plan and both reviews.
+        self.choice["shot_scope"] = "SH1"
+        self.row.update(mode="native", plate_layers=[])
+        for view in self.views:
+            view["composite_review"]["shots"].pop()
+            view["composite_review"]["cuts"].pop()  # SH2 -> SH3 is no longer claimed hybrid.
+        if disable:
+            self.d["shots"][0]["asset_ids"].remove("A1")
+            self.choice["use"] = False
+            del self.choice["composite_shots"]
+            for view in self.views:
+                del view["composite_review"]
+
+    def marker(self, *, skip=None):
+        # Replace the plate bytes with a separately scoped, visible one-letter graphic.
+        src = self.fixture_asset(self.plate, "graphic", "marker.svg",
+                                 '<svg xmlns="http://www.w3.org/2000/svg"><text x="2" y="25">A</text></svg>')
+        inv = self.d["presentation_text"]
+        book = self.d["shots"][1]["shotbook"]
+        item = dict(id="mark", text="A", surface="frame", kind="auxiliary_text", representation="spatial_3d",
+                    shot_ids=["SH2"], purposes=["mechanism"], necessity="Identify pivot", removal_loss="Lose center",
+                    position="above pivot", time_range=[book["start"], book["end"]],
+                    graphic_source=src, graphic_sha256=src["sha256"])
+        quote = "Synthetic fixture only: marker A above pivot in SH2. Not actual user authorization."
+        (self.root / "fixture-consent.txt").write_text(quote, encoding="utf-8")
+        item["user_approval"] = dict(scope=scope(item), user_message_ref="synthetic:1", user_quote=quote,
+                                     evidence=self.ref("fixture-consent.txt"))
+        inv["items"].append(item)
+        inv["channels"]["frame"]["status"] = "present"
+        for stage, review in self.d["qa"]["presentation_text"].items():
+            evidence = json.loads((self.root / review["overlay_evidence"]["file"]).read_text())
+            review["inventory_sha256"] = evidence["inventory_sha256"] = gates.digest(inv)
+            if stage != skip:
+                review["channel_reviews"]["frame"]["item_ids"] = ["mark"]
+                evidence["sources"].append(dict(id="glyph", kind="image", **src))
+                evidence["observed"].append(dict(
+                    item_id="mark", source_ids=["glyph"], kind=item["kind"], shot_ids=["SH2"],
+                    representation="spatial_3d", spatial_review=dict(status="pass", observation="Synthetic pivot"),
+                    **scope(item)))
+            name = f"fixture-{stage}-marker.json"
+            (self.root / name).write_text(json.dumps(evidence), encoding="utf-8")
+            review["overlay_evidence"] = self.ref(name)
+
+    def test_second_plate_cannot_disappear_behind_native_label(self):
+        self.mark_second_native()
+        self.rebind()
+        self.rejection("unlisted visual input", ENTRY_POINTS)
+
+    def test_two_hybrids_share_a_model_across_distinct_plates(self):
+        self.two_hybrids()
+        self.rebind()
+        self.accepted()
+
+    def test_no_plate_input_allows_native_second_shot(self):
+        self.mark_second_native()
+        self.d["shots"][1]["asset_ids"].remove("P2")
+        self.rebind()
+        self.accepted()
+
+    def test_global_render_input_still_needs_a_shot(self):
+        self.mark_second_native()
+        self.d["shots"][1]["asset_ids"].remove("P2")
+        self.d["design"]["render_asset_ids"] = ["P2"]
+        self.rebind()
+        self.rejection("unlisted visual input", ENTRY_POINTS)
+
+    def test_visual_input_cannot_be_parked_in_font_or_narration_slot(self):
+        self.mark_second_native()
+        self.d["shots"][1]["asset_ids"].remove("P2")
+        self.d["design"]["font_asset_id"] = "P2"
+        self.rebind()
+        self.rejection("font_asset_id must resolve to a font", ENTRY_POINTS)
+        del self.d["design"]["font_asset_id"]
+        self.d["narration"].update(asset_id="P2", audio_sha256=self.plate["sha256"])
+        self.rebind()
+        self.rejection("narration.asset_id must resolve to audio", ENTRY_POINTS)
+
+    def test_disabled_background_cannot_hide_render_input(self):
+        self.mark_second_native(disable=True)
+        self.rebind()
+        self.rejection("unlisted visual input", ENTRY_POINTS)
+
+    def test_missing_decision_does_not_hide_3d_shots_without_route(self):
+        self.mark_second_native(disable=True)
+        del self.d["design"]["cinematic_2d_background"]
+        self.rebind()
+        self.rejection("cinematic_2d_background.use", ENTRY_POINTS)
+
+    def test_reviewed_native_graphic_is_not_a_plate(self):
+        self.mark_second_native()
+        self.marker()
+        self.rebind()
+        self.accepted()
+
+    def test_reviewed_native_graphic_with_disabled_background(self):
+        self.mark_second_native(disable=True)
+        self.marker()
+        self.rebind()
+        self.accepted()
+
+    def test_native_graphic_still_needs_final_inspection(self):
+        self.mark_second_native()
+        self.marker(skip="G5")
+        self.rebind()
+        self.assertEqual(self.errors("G3"), [])
+        self.rejection("unreviewed graphic overlay", ("G5",))
+
+    def test_native_graphic_still_needs_sample_inspection_when_background_disabled(self):
+        self.mark_second_native(disable=True)
+        self.marker(skip="G3")
+        self.rebind()
+        self.assertEqual(self.errors("G1"), [])
+        self.rejection("unreviewed graphic overlay")
 
     def test_empty_inventory_does_not_turn_a_3d_main_into_an_insert(self):
         self.row.update(mode="plate_only", model_objects=[])
-        self.rejection("non-3D explanation", ("G1", "G3", "G5", "full"))
+        self.rejection("non-3D explanation", ENTRY_POINTS)
 
     def test_removed_sample_receipt(self):
         self.d["execution"].pop("sample_receipt")
