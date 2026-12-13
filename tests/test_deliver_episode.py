@@ -258,9 +258,13 @@ class DeliverEpisodeTests(unittest.TestCase):
     def _receipt(self, episode, **updates):
         # Synthetic check_episode.py --report shape, not human or audiovisual approval.
         from check_episode import validation_resources
-        narration = json.loads(episode.read_bytes()).get("narration", {})
+        packet = json.loads(episode.read_bytes())
+        narration = packet.get("narration", {})
         if narration.get("status") == "ready" and narration.get("generation_record"):
+            audio = next(a for a in packet["assets"] if a["id"] == narration["asset_id"])
             updates.setdefault("voice_sources", [
+                {"role": "output", "parent": "", "file": audio["file"], "sha256": audio["sha256"]},
+                {"role": "script", "parent": "", "file": narration["script_file"], "sha256": narration["script_sha256"]},
                 {"role": "generation_record", "parent": "", **narration["generation_record"]}])
         return dict({
             "schema_version": 1, "kind": "local_check_receipt", "stage": "G5",
@@ -1334,7 +1338,14 @@ class DeliverEpisodeTests(unittest.TestCase):
             }), encoding="utf-8")
 
             ep_data = json.loads(files["ep_json"].read_text(encoding="utf-8"))
+            audio, script = work / "voice.wav", work / "script.txt"
+            audio.write_bytes(b"SYNTHETIC-AUDIO-FIXTURE")
+            script.write_bytes(b"Synthetic script fixture")
+            track = {"asset_id": "VOICE", "audio_sha256": deliver.sha256_file(audio),
+                     "script_file": script.name, "script_sha256": deliver.sha256_file(script)}
+            ep_data["assets"] = [{"id": "VOICE", "kind": "audio", "file": audio.name, "sha256": track["audio_sha256"]}]
             ep_data["narration"] = {
+                **track,
                 "language": "zh-CN",
                 "status": "ready",
                 "voice_type": "synthetic",
@@ -1428,6 +1439,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "voice": {"speaker": "user_clone", "language": "Chinese"},
             }), encoding="utf-8")
             ep_data["narration"] = {
+                **track,
                 "language": "zh-CN",
                 "status": "ready",
                 "voice_type": "synthetic",

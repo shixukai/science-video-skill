@@ -302,7 +302,6 @@ def _validate_release_candidate_qa(
 ) -> list[dict[str, str]]:
     """Require distinct reviewed packets and masters. Return only exceptions actually needed."""
     from check_episode import validation_resources
-    from voice_provenance import _voice_ref_declared
 
     receipts: list[tuple[datetime, str, dict[str, Any]]] = []
     cover_receipts: dict[str, list[tuple[str, dict[str, Any]]]] = {}
@@ -387,9 +386,7 @@ def _validate_release_candidate_qa(
         if any(index != indexes[0] for index in indexes):
             raise ValueError(f"Conflicting G5 voice sources for {packet.name}; rerun check_episode.py")
         narration = episode.get("narration")
-        if (not indexes[0] and isinstance(narration, dict) and narration.get("status") == "ready"
-                and narration.get("voice_type") == "synthetic"
-                and any(_voice_ref_declared(narration.get(k)) for k in ("generation_record", "generation_manifest"))):
+        if not indexes[0] and isinstance(narration, dict) and narration.get("status") == "ready":
             raise ValueError(f"Missing G5 voice sources for {packet.name}; rerun check_episode.py")
         if indexes[0] is not None:
             if not isinstance(indexes[0], list):
@@ -455,18 +452,19 @@ def _voice_destination(root: Path, rel: Path, planned: dict[str, Path]) -> str |
     try:
         if not source.resolve().is_relative_to(root):
             raise ValueError(f"Voice record outside the episode: {rel}")
-        if not source.is_file():
+        candidates = [(dest, path) for dest, path in planned.items()
+                      if path.is_relative_to(root)
+                      and _target_key(path.relative_to(root).as_posix()) == _target_key(rel.as_posix())]
+        if not candidates:
             return None
-        matches = [dest for dest, path in planned.items()
-                   if path.is_relative_to(root)
-                   and _target_key(path.relative_to(root).as_posix()) == _target_key(rel.as_posix())
+        matches = [dest for dest, path in candidates if source.is_file()
                    and path.resolve().is_relative_to(root)
                    and path.parent.samefile(source.parent) and path.samefile(source)]
     except RuntimeError as exc:
         raise ValueError(f"Unsafe voice record path: {rel}") from exc
-    if len(matches) > 1:
+    if len(matches) != 1:
         raise ValueError(f"Ambiguous voice record: {rel}; include its directory only once")
-    return matches[0] if matches else None
+    return matches[0]
 
 
 def _validate_release_candidate_voice(
@@ -480,23 +478,17 @@ def _validate_release_candidate_voice(
     bind_inputs: bool = False,
 ) -> bool:
     """Verify voice evidence for this master; return whether a creator exception is needed."""
-    from check_episode import _has_explicit_mandarin_voice_override, _is_creator_clone_record
-    from stage_checks import voice_source
+    from check_episode import _has_explicit_mandarin_voice_override, _is_creator_clone_record, receipt_voice_source
     from voice_provenance import VOICE_RECORDS, read_voice_source, voice_sources
 
     ep = _read_optional_json(episode_json)
     nar = ep.get("narration")
-    if not isinstance(nar, dict) or nar.get("voice_type") != "synthetic":
+    if not isinstance(nar, dict) or (nar.get("status") != "ready" and nar.get("voice_type") != "synthetic"):
         return False
-    design = ep.get("design")
-    cloud = isinstance(design, dict) and design.get("production_route") == "google_flow"
-    source, issue = voice_source(nar, cloud=cloud)
-    if issue:
-        raise ValueError(issue)
-    if source == "reuse":
-        return False
+    source = receipt_voice_source(ep)
 
     used, omitted = set(), set()
+    destinations = {}
     record = None
 
     def read(ref):
@@ -550,6 +542,11 @@ def _validate_release_candidate_voice(
                              "include its exact QA, records, script or audio directory once")
         if parent in omitted and (label in VOICE_RECORDS or label == "cloud_evidence"):
             raise ValueError(f"Include {parent} with its {label}: {name}")
+        # At stage each spelling must independently pass samefile above. After
+        # relocation replay those exact keys, never merging by basename or hash.
+        identity = (_target_key(key), digest)
+        if destinations.setdefault(dest, identity) != identity:
+            raise ValueError(f"Unmatched or ambiguous voice record mapping: {name}")
         if bind_inputs:
             binding[key] = dest
         used.add(key)
@@ -574,7 +571,7 @@ def _validate_release_candidate_voice(
                 expected.append(row)
         if expected != actual:
             raise ValueError("G5 voice sources do not match the packaged records")
-    if binding and (used != binding.keys() or len(set(binding.values())) != len(used)):
+    if binding and used != binding.keys():
         raise ValueError("Unmatched or ambiguous voice record mapping; restage this episode")
     lang_raw = str(nar.get("language") or "zh-CN").strip().lower()
     return (source == "generation_record" and (lang_raw.startswith("zh") or lang_raw == "chinese")
@@ -946,26 +943,37 @@ def _stage_inputs(groups: dict[str, list[Path]]) -> dict[str, Path]:
     return inputs
 
 
+def _manifest_entries(manifest: dict[str, Any]) -> Iterator[tuple[str, Any]]:
+    """Pair each payload row with the directory assigned to its role by stage."""
+    videos = manifest.get("videos", {})
+    kit = manifest.get("publish_kit", {})
+    materials = manifest.get("materials", {})
+    if not all(isinstance(section, dict) for section in (videos, kit, materials)):
+        raise ValueError("Invalid delivery manifest inventory")
+    groups = [
+        *(("", videos.get(key, [])) for key in ("masters", "feed_packages", "textless_masters")),
+        *(("publish_kit", kit.get(key, [])) for key in ("covers", "files")),
+        ("qa", manifest.get("qa_files", [])),
+        *((f"materials/{key}", materials.get(key, [])) for key in ("script", "captions", "records", "audio")),
+    ]
+    for folder, rows in groups:
+        if not isinstance(rows, list):
+            raise ValueError(f"Invalid delivery inventory for {folder or 'videos'}")
+        for row in rows:
+            yield folder, row
+
+
 def _verify_manifest_files(ep_dir: Path, manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
     """Verify every file recorded in delivery-manifest.json against disk SHA-256."""
     checked: list[dict[str, Any]] = []
     errors: list[str] = []
-    records: list[dict[str, Any]] = []
-    vids = manifest.get("videos") or {}
-    for k in ("masters", "feed_packages", "textless_masters"):
-        records.extend(vids.get(k) or [])
-    pk = manifest.get("publish_kit") or {}
-    records.extend(pk.get("covers") or [])
-    records.extend(pk.get("files") or [])
-    records.extend(manifest.get("qa_files") or [])
-    mats = manifest.get("materials") or {}
-    for sub in ("script", "captions", "records", "audio"):
-        records.extend(mats.get(sub) or [])
 
     seen_rel: set[str] = set()
-    for item in records:
+    for folder, item in _manifest_entries(manifest):
         rel = item.get("rel_path") if isinstance(item, dict) else None
         if (not isinstance(rel, str) or not rel or _target_key(rel) in seen_rel
+                or rel.rpartition("/")[0] != folder or rel != rel.rstrip(" .") or "\x00" in rel
+                or PureWindowsPath(rel).anchor or PureWindowsPath(rel).as_posix() != rel
                 or Path(rel).is_absolute() or Path(rel).as_posix() != rel or ".." in Path(rel).parts
                 or not (ep_dir / rel).resolve().is_relative_to(ep_dir.resolve())):
             errors.append(f"invalid or duplicate tracked file: {rel}")
@@ -989,16 +997,6 @@ def _verify_manifest_files(ep_dir: Path, manifest: dict[str, Any]) -> tuple[list
             "status": "ok" if ok else "mismatch",
         })
 
-    # Detect untracked top-level mp4 files
-    tracked_top_mp4 = {
-        Path(item["rel_path"]).name
-        for k in ("masters", "feed_packages", "textless_masters")
-        for item in (vids.get(k) or [])
-        if isinstance(item, dict) and isinstance(item.get("rel_path"), str)
-    }
-    for p in _list_clean_files(ep_dir, MEDIA_EXTS):
-        if p.name not in tracked_top_mp4:
-            errors.append(f"untracked top-level video file: {p.name}")
     return checked, errors
 
 
@@ -1030,39 +1028,36 @@ def _write_publish_pair(directory: Path, publish: dict[str, Any]) -> list[dict[s
 
 
 def _bundle_files(root: Path) -> Iterator[Path]:
-    """Inspect and transfer the same recursive inventory, excluding OS metadata."""
-    def fail(error: OSError) -> None:
-        raise error
-
-    for folder, dirs, files in os.walk(root, onerror=fail):
-        dirs[:] = [name for name in dirs if not is_os_metadata(Path(name))]
-        for name in files:
-            path = Path(folder) / name
-            if not is_os_metadata(path) and path.is_file():
-                yield path
-
-
-def _checked_package_json(src: Path, manifest: dict[str, Any]) -> list[Path]:
-    """Optional evidence can be absent, but cannot travel outside the inventory."""
-    materials = manifest.get("materials") or {}
-    groups = {"qa": manifest.get("qa_files"),
-              **{f"materials/{k}": materials.get(k) for k in ("records", "audio", "script")}}
-    tracked = {folder: {row["rel_path"] for row in rows or []} for folder, rows in groups.items()}
-    qa_files = []
-    for path in _bundle_files(src):
-        rel = path.relative_to(src).as_posix()
-        # Fold only to recognize the scope. A second, case- or Unicode-distinct
-        # entry cannot borrow the manifest binding for its portable alias.
-        key = _target_key("/".join(part.rstrip(" .") for part in PureWindowsPath(rel).parts))
-        if not key.endswith(".json"):
+    """Enumerate actual directory entries without following links or OS metadata."""
+    for path in root.iterdir():
+        if is_os_metadata(path):
             continue
-        for folder, entries in tracked.items():
-            if key.startswith(folder + "/") and rel not in entries:
-                scope = "QA" if folder == "qa" else folder
-                raise ValueError(f"Untracked {scope} JSON: {rel}; restage this episode")
-        if path.parent == src / "qa":
-            qa_files.append(path)
-    return qa_files
+        if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
+            raise ValueError(f"Unsupported package link: {path.name}")
+        if path.is_dir():
+            yield from _bundle_files(path)
+        elif path.is_file():
+            yield path
+        else:
+            raise ValueError(f"Unsupported package entry: {path.name}")
+
+
+def _checked_package_inventory(src: Path, checked: list[dict[str, Any]], *, archived: bool = False) -> list[str]:
+    """Only the generated top-level manifest pairs sit outside the hashed payload."""
+    expected = {row["rel_path"] for row in checked}
+    expected.update(MANIFEST_FILENAMES["delivery_manifest"])
+    if archived:
+        expected.update(MANIFEST_FILENAMES["archive_manifest"])
+    # Never fold actual entries: a second spelling cannot borrow another file's binding.
+    actual = {path.relative_to(src).as_posix() for path in _bundle_files(src)}
+    if extra := actual - expected:
+        rel = min(extra)
+        if "/" not in rel and Path(rel).suffix.lower() in MEDIA_EXTS:
+            raise ValueError(f"untracked top-level video file: {rel}")
+        raise ValueError(f"Untracked package file: {rel}; restage this episode")
+    if missing := expected - actual:
+        raise ValueError(f"Missing package file: {min(missing)}; restage this episode")
+    return sorted(actual)
 
 
 def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool,
@@ -1086,8 +1081,8 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
             if not isinstance(row["generation_records"], dict):
                 raise ValueError(f"Invalid generation_record binding for {packet}")
             voice_bindings[Path(packet).name] = row["generation_records"]
-    qa_files = _checked_package_json(src, manifest)
     tracked = {r["rel_path"] for r in manifest.get("qa_files", [])}
+    qa_files = [src / rel for rel in tracked]
     summary = manifest.get("qa_summary")
     kit = manifest.get("publish_kit")
     if not isinstance(summary, dict) or not isinstance(kit, dict) or not isinstance(kit.get("covers"), list):
@@ -1132,22 +1127,38 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     return publish
 
 
+def _inspect_bundle(directory: Path, manifest: dict[str, Any], tier: str, *,
+                    temporary: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
+    """Check even quarantined bundles structurally. Reproduce every positive gate claim."""
+    checked, errors = [], []
+    try:
+        checked, errors = _verify_manifest_files(directory, manifest)
+        if not errors:
+            # The archive pair is generated only after successful transfer.
+            _checked_package_inventory(directory, checked, archived=tier == "archive" and not temporary)
+            summary = manifest.get("qa_summary")
+            passed = isinstance(summary, dict) and summary.get("gate_status") == "local_checks_pass"
+            if tier in ("release-candidate", "archive") or passed:
+                _validate_staged_release(directory, manifest, force=False,
+                                         expected_slug=manifest["slug"] if temporary else None)
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
+    return checked, errors
+
+
 def _check_temporary_bundle(directory: Path, manifest: dict[str, Any]) -> None:
     """Read back the serialized package with the inspection checks before replacing anything."""
     dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
     actual = _read_optional_json(directory / dj)
     if actual != manifest or (directory / dm).read_text(encoding="utf-8") != render_delivery_manifest_md(manifest):
         raise ValueError("Temporary delivery manifest read-back failed")
-    _, errors = _verify_manifest_files(directory, actual)
+    _, errors = _inspect_bundle(directory, actual, actual["tier"], temporary=True)
     if errors:
         raise ValueError("; ".join(errors))
-    if actual["tier"] in ("release-candidate", "archive"):
-        _validate_staged_release(directory, actual, force=False, expected_slug=manifest["slug"])
-    else:
-        _checked_package_json(directory, actual)
 
 
 def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, checked: list[dict[str, Any]],
+                                 inventory: list[str],
                                  manifest: dict[str, Any], publish: dict[str, Any], tier: str,
                                  replace: bool = False) -> list[dict[str, Any]]:
     """Copy a whole episode directory to dst_dir via atomic temp sibling with full SHA-256 read-back."""
@@ -1163,8 +1174,8 @@ def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, checked: list[
     tmp_dir.mkdir(parents=True, exist_ok=True)
     transferred: list[dict[str, Any]] = []
     try:
-        for src_file in sorted(_bundle_files(src_dir)):
-            rel = src_file.relative_to(src_dir).as_posix()
+        for rel in inventory:
+            src_file = src_dir / rel
             dst_file = tmp_dir / rel
             dst_file.parent.mkdir(parents=True, exist_ok=True)
             src_hash = sha256_file(src_file)
@@ -1201,6 +1212,8 @@ def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, checked: list[
             if info := refreshed.get(row["rel_path"]):
                 row.update(bytes=info["bytes"], destination_sha256=info["sha256"], regenerated=True)
         _check_temporary_bundle(tmp_dir, manifest)
+        # Never remove a source that acquired additional files during transfer.
+        _checked_package_inventory(src_dir, checked)
         if dst_dir.exists():
             dst_dir.rename(backup_dir)
         try:
@@ -1752,6 +1765,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
         if errors:
             print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
             return 1
+        inventory = _checked_package_inventory(src_dir, checked)
         publish = _validate_staged_release(src_dir, manifest, force=args.force, promoting=True)
 
         if args.dry_run:
@@ -1765,7 +1779,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
             return 0
 
         transferred = _transfer_directory_verified(
-            src_dir, dst_dir, checked=checked, replace=args.replace,
+            src_dir, dst_dir, checked=checked, inventory=inventory, replace=args.replace,
             manifest=manifest, publish=publish, tier="release-candidate",
         )
 
@@ -1831,6 +1845,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
         if errors:
             print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
             return 1
+        inventory = _checked_package_inventory(src_dir, checked)
         publish = _validate_staged_release(src_dir, manifest, force=args.force, promoting=src_tier == "review-pending")
 
         if args.dry_run:
@@ -1845,7 +1860,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
             return 0
 
         transferred = _transfer_directory_verified(
-            src_dir, dst_dir, checked=checked, replace=args.replace,
+            src_dir, dst_dir, checked=checked, inventory=inventory, replace=args.replace,
             manifest=manifest, publish=publish, tier="archive",
         )
 
@@ -1961,15 +1976,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         checked: list[dict[str, Any]] = []
         errors: list[str] = []
         if manifest:
-            checked, errors = _verify_manifest_files(ep_dir, manifest)
-            if not errors:
-                try:
-                    if found_tier in ("release-candidate", "archive"):
-                        _validate_staged_release(ep_dir, manifest, force=False)
-                    else:
-                        _checked_package_json(ep_dir, manifest)
-                except (ValueError, OSError) as exc:
-                    errors.append(str(exc))
+            checked, errors = _inspect_bundle(ep_dir, manifest, found_tier)
         else:
             errors.append(f"missing {dj_name} (legacy or unstandardized episode folder)")
 

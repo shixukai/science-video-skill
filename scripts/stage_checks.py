@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import unicodedata
 from voice_provenance import (_is_google_flow_tool, _is_google_flow_url, _voice_ref_declared, check_single_generation,
-                              check_voice_segments, substantive, voice_source_path)
+                              check_voice_segments, ready_voice_asset, substantive, voice_source_path)
 from task_scope import cover_keys, validate_scope
 from subject_motion import validate as validate_subject_motion
 from cover_guard import validate_cover_review
@@ -180,8 +180,8 @@ def _validate_single_voice_output(checks,narration,generated,cloud,audio_path):
    checks.errors.append('narration: Google Flow voice processing must run in Google Flow without local audio tools')
   # Synthesis paths may be record-relative or digest-only. The mastering tool
   # records episode-relative paths for the preserved take and the actual master.
-  checks.evidence(source,'narration postprocess source')
-  master_path=checks.evidence(master,'narration postprocess output')
+  checks.voice_evidence(source,'narration postprocess source')
+  master_path=checks.voice_evidence(master,'narration postprocess output')
   if master_path and audio_path:
    checks.need(master_path==audio_path,'narration: master must reference the narration asset file')
  except (OSError,ValueError,RuntimeError):
@@ -189,18 +189,15 @@ def _validate_single_voice_output(checks,narration,generated,cloud,audio_path):
 
 def _ready_voice_path(checks,narration):
  """Never take the first matching asset or trust two matching declarations alone."""
- ident=narration.get('asset_id')
- matches=[a for a in seq(checks.data.get('assets')) if obj(a).get('id')==ident]
- if not checks.need(concrete(ident) and len(matches)==1 and matches[0].get('kind')=='audio',
-                    'narration: asset_id must reference exactly one audio asset'):return
- audio=matches[0]
- digest=narration.get('audio_sha256')
- if not checks.need(text(digest) and digest==audio.get('sha256'),
-                    'narration: ready audio_sha256 must match the audio asset'):return
  try:
-  checks.evidence({'file':narration.get('script_file'),'sha256':narration.get('script_sha256')},'narration script')
+  audio=ready_voice_asset(checks.data)
+ except ValueError as exc:
+  checks.need(False,str(exc))
+  return
+ try:
+  checks.voice_evidence({'file':narration.get('script_file'),'sha256':narration.get('script_sha256')},'narration script')
   before=len(checks.errors)
-  path=checks.evidence(audio,'source narration')
+  path=checks.voice_evidence(audio,'source narration')
   if len(checks.errors)==before:return path
  except (OSError,ValueError,RuntimeError):
   checks.errors.append('narration: unsafe or unreadable source narration')
@@ -463,6 +460,11 @@ class Checks:
   if not self.need(p is not None and p.is_file(),label+' evidence path missing/unsafe'):return None
   self.need(r.get('sha256')==self.evidence_digest(p),label+' evidence hash stale')
   return p
+ def voice_evidence(self,ref,label):
+  """Apply the receipt's episode-relative path contract before resolution."""
+  name=obj(ref).get('file')
+  if text(name) and not self.need(voice_source_path(name),label+' path missing/unsafe'):return None
+  return self.evidence(ref,label)
  def duration(self,path,require_audio=True,require_video=True,label='viewing media',formal_output=False):
   cache_key=(path,require_audio,require_video,formal_output)
   if cache_key in self.cache:return self.cache[cache_key]

@@ -45,6 +45,20 @@ def read_voice_source(path, row):
         return data
 
 
+def ready_voice_asset(data):
+    """Identify the current narration track, independent of how it was produced."""
+    narration = obj(data.get("narration"))
+    ident = narration.get("asset_id")
+    assets = data.get("assets")
+    matches = [obj(asset) for asset in assets if obj(asset).get("id") == ident] if isinstance(assets, list) else []
+    if not concrete(ident) or len(matches) != 1 or matches[0].get("kind") != "audio":
+        raise ValueError("narration: asset_id must reference exactly one audio asset")
+    digest = narration.get("audio_sha256")
+    if not text(digest) or digest != matches[0].get("sha256"):
+        raise ValueError("narration: ready audio_sha256 must match the audio asset")
+    return matches[0]
+
+
 def voice_sources(data, source, read):
     """Walk only typed episode-relative voice links, never arbitrary provider paths."""
     narration = data["narration"]
@@ -77,18 +91,17 @@ def voice_sources(data, source, read):
                 if body.get(key):
                     visit(key, body[key], name)
 
-    visit(source, narration.get(source))
-    if _voice_ref_declared(narration.get("postprocess_record")):
-        visit("postprocess_record", narration["postprocess_record"])
-    elif narration.get("asset_id"):
-        assets = data.get("assets", [])
-        if not isinstance(assets, list):
-            raise ValueError("Invalid narration asset list")
-        for asset in assets:
-            if obj(asset).get("id") == narration["asset_id"]:
-                visit("output", asset)
-    if narration.get("script_file"):
-        visit("script", {"file": narration["script_file"], "sha256": narration.get("script_sha256")})
+    # These are packet roots even when a mastering record also names the final
+    # track. Omitting that optional parent must not hide an included master.
+    ready = narration.get("status") == "ready"
+    if ready or narration.get("asset_id"):
+        visit("output", ready_voice_asset(data))
+    if ready or narration.get("script_file"):
+        visit("script", {"file": narration.get("script_file"), "sha256": narration.get("script_sha256")})
+    if source in ("generation_record", "generation_manifest"):
+        visit(source, narration.get(source))
+        if _voice_ref_declared(narration.get("postprocess_record")):
+            visit("postprocess_record", narration["postprocess_record"])
     if source == "generation_manifest":
         boundaries = obj(narration.get("source_listen_review")).get("boundaries", [])
         if not isinstance(boundaries, list):
@@ -422,7 +435,7 @@ def check_single_generation(checks, narration, generated, *, cloud, language):
         if not ok:
             checks.errors.append(message)
 
-    _check_generation(narration, generated, need, checks.evidence, "narration:",
+    _check_generation(narration, generated, need, checks.voice_evidence, "narration:",
                       cloud=cloud, language=language, segmented=False)
     script = narration.get("script_sha256")
     need(text(script) and obj(generated.get("input")).get("sha256") == script,
@@ -454,9 +467,11 @@ def check_voice_segments(narration, root, *, cloud=False, cloud_language="Chines
         name = ref.get("file")
         if not need(text(name), label + " file required"):
             return None
+        if not need(voice_source_path(name), label + " path missing/unsafe"):
+            return None
         try:
             path = (root / name).resolve()
-            if not need(voice_source_path(name) and path.is_relative_to(root) and path.is_file(),
+            if not need(path.is_relative_to(root) and path.is_file(),
                         label + " path missing/unsafe"):
                 return None
             with path.open("rb") as handle:

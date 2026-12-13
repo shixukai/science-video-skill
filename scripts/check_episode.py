@@ -720,6 +720,21 @@ def validation_resources():
     return {name: file_sha256(root / name) for name in VALIDATION_RESOURCE_PATHS}
 
 
+def receipt_voice_source(data):
+    """Select the same voice provenance for final QA and the packaged copy."""
+    narration = data["narration"]
+    if narration.get("voice_type") == "human":
+        return "human"
+    if narration.get("voice_type") != "synthetic":
+        raise ValueError("narration: ready narration requires voice_type human or synthetic")
+    design = data.get("design")
+    cloud = isinstance(design, dict) and design.get("production_route") == "google_flow"
+    source, issue = voice_source(narration, cloud=cloud)
+    if issue:
+        raise ValueError(issue)
+    return source
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("episode", type=Path)
@@ -753,18 +768,11 @@ def main():
                 errors.append("stored video changed during validation")
         else:
             errors, notes = check(data, episode_dir, args.stage)
-        if args.report and not errors and args.stage in ("G5", "delivery", "publish_ready"):
-            narration = data.get("narration", {})
-            if narration.get("voice_type") == "synthetic":
-                cloud = data.get("design", {}).get("production_route") == "google_flow"
-                source, issue = voice_source(narration, cloud=cloud)
-                if issue:
-                    errors.append(issue)
-                elif source != "reuse":
-                    try:
-                        voice_index = verified_voice_sources(data, source, episode_dir)
-                    except (OSError, ValueError, RuntimeError) as exc:
-                        errors.append(f"Cannot verify current voice sources: {exc}")
+        if not errors and args.stage in ("G5", "delivery", "publish_ready"):
+            try:
+                voice_index = verified_voice_sources(data, receipt_voice_source(data), episode_dir)
+            except (OSError, ValueError, RuntimeError) as exc:
+                errors.append(f"Cannot verify current voice sources: {exc}")
         if file_sha256(args.episode) != packet_hash:
             errors.append("episode changed during validation; rerun against a stable packet")
         if args.report and validation_resources() != resources:
