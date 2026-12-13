@@ -51,7 +51,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
-from typing import Any, Iterator
+from typing import Any, Iterator, NamedTuple
 from uuid import uuid4
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -1110,7 +1110,10 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
         tracked={rel: src / rel for rel in tracked | records | audio | scripts}, voice_bindings=voice_bindings,
     )
     expected = _creator_override(manifest, scopes)
-    if promoting:
+    # Only a quarantined bundle needs a new decision. Never rewrite a false positive
+    # or a mismatched publish pair that inspection would already have rejected.
+    grant = promoting and summary.get("gate_status") != "local_checks_pass"
+    if grant:
         summary.update(gate_status=gate, creator_override=expected)
     elif saved != expected or summary.get("gate_status") != gate:
         raise ValueError("Gate status or creator override does not match the current evidence; restage and review")
@@ -1127,14 +1130,14 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
             or publish.get("vertical_feed_video") != (manifest["videos"].get("feed_packages") or [{}])[0]):
         raise ValueError("Publish manifest does not match the staged video or cover bindings")
     status = _xiaohongshu_status(kit["covers"], gate)
-    if promoting:
+    if grant:
         xhs["status"] = status
     elif xhs.get("status") != status or (src / pm).read_text(encoding="utf-8") != render_publish_manifest_md(publish):
         raise ValueError("Publish manifest status or Markdown does not match the verified package")
     return publish
 
 
-def _read_bundle_manifest(directory: Path, kind: str, slug: str) -> dict[str, Any]:
+def _read_bundle_manifest(directory: Path, kind: str, slug: str) -> tuple[dict[str, Any], bytes]:
     """A required manifest must identify this episode unambiguously, even in quarantine."""
     path = directory / MANIFEST_FILENAMES[kind][0]
 
@@ -1150,21 +1153,21 @@ def _read_bundle_manifest(directory: Path, kind: str, slug: str) -> dict[str, An
     if not path.is_file() or path.is_symlink():
         raise ValueError(f"Missing or invalid {path.name}; restage legacy packages")
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys,
-                          parse_constant=reject_constant)
+        raw = path.read_bytes()
+        data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_keys, parse_constant=reject_constant)
     except (ValueError, RecursionError) as exc:
         raise ValueError(f"Invalid {path.name}: {exc}") from exc
     if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
             or data["schema_version"] != SCHEMA_VERSION or data.get("manifest_type") != kind
             or data.get("slug") != slug):
         raise ValueError(f"{path.name}: wrong schema_version, manifest_type or slug")
-    return data
+    return data, raw
 
 
 def _check_archive_receipt(directory: Path, manifest: dict[str, Any], checked: list[dict[str, Any]]) -> None:
     """Bind each transfer row to the final bytes, not just the printed digest prefix."""
     aj, am = MANIFEST_FILENAMES["archive_manifest"]
-    receipt = _read_bundle_manifest(directory, "archive_manifest", manifest["slug"])
+    receipt, _ = _read_bundle_manifest(directory, "archive_manifest", manifest["slug"])
     rows = receipt.get("transferred_files")
     platforms = receipt.get("published_platforms")
     work_ids = receipt.get("work_ids", {})
@@ -1209,31 +1212,56 @@ def _check_archive_receipt(directory: Path, manifest: dict[str, Any], checked: l
         raise ValueError(f"{am} does not match {aj}")
 
 
+class _DeliveryCheck(NamedTuple):
+    manifest: dict[str, Any]
+    checked: list[dict[str, Any]]
+    errors: list[str]
+    raw: bytes
+    inventory: list[str]
+
+    def verify_pair(self, directory: Path, tier: str) -> dict[str, str]:
+        """Bind the physical source tier and the exact bytes parsed and compared."""
+        dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
+        if (self.manifest.get("tier") != tier
+                or self.manifest.get("stage") != TIER_STAGE_KEYS.get(tier, "local_preview")):
+            raise ValueError(f"{dj}: wrong tier or stage")
+        markdown = (directory / dm).read_bytes()
+        try:
+            if markdown != render_delivery_manifest_md(self.manifest).encode("utf-8"):
+                raise ValueError(f"{dm} does not match {dj}")
+        except (KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
+            raise ValueError(f"Malformed {dj}: {exc}") from exc
+        return {dj: hashlib.sha256(self.raw).hexdigest(), dm: hashlib.sha256(markdown).hexdigest()}
+
+
+def _read_delivery_bundle(directory: Path, tier: str, *,
+                          expected_manifest: dict[str, Any] | None = None) -> _DeliveryCheck:
+    slug = expected_manifest["slug"] if expected_manifest is not None else directory.name
+    manifest, raw = _read_bundle_manifest(directory, "delivery_manifest", slug)
+    if expected_manifest is not None and manifest != expected_manifest:
+        raise ValueError("Temporary delivery-manifest.json read-back failed")
+    checked, errors = _verify_manifest_files(directory, manifest)
+    inventory = [] if errors else _checked_package_inventory(directory, checked, archived=tier == "archive")
+    return _DeliveryCheck(manifest, checked, errors, raw, inventory)
+
+
 def _inspect_bundle(directory: Path, tier: str, *,
                     expected_manifest: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], list[str]]:
     """Check even quarantined bundles structurally. Reproduce every positive gate claim."""
     checked, errors = [], []
-    dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
     try:
-        slug = expected_manifest["slug"] if expected_manifest is not None else directory.name
-        manifest = _read_bundle_manifest(directory, "delivery_manifest", slug)
-        if expected_manifest is not None and manifest != expected_manifest:
-            raise ValueError(f"Temporary {dj} read-back failed")
-        checked, errors = _verify_manifest_files(directory, manifest)
+        check = _read_delivery_bundle(directory, tier, expected_manifest=expected_manifest)
+        manifest, checked, errors = check.manifest, check.checked, check.errors
         if not errors:
-            _checked_package_inventory(directory, checked, archived=tier == "archive")
             summary = manifest.get("qa_summary")
             passed = isinstance(summary, dict) and summary.get("gate_status") == "local_checks_pass"
             if tier in ("release-candidate", "archive") or passed:
-                _validate_staged_release(directory, manifest, force=False, expected_slug=slug)
-            if manifest.get("tier") != tier or manifest.get("stage") != TIER_STAGE_KEYS.get(tier, "local_preview"):
-                raise ValueError(f"{dj}: wrong tier or stage")
-            if (directory / dm).read_bytes() != render_delivery_manifest_md(manifest).encode("utf-8"):
-                raise ValueError(f"{dm} does not match {dj}")
+                _validate_staged_release(directory, manifest, force=False, expected_slug=manifest["slug"])
+            check.verify_pair(directory, tier)
             if tier == "archive":
                 _check_archive_receipt(directory, manifest, checked)
     except (KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
-        errors.append(f"Malformed {dj}: {exc}")
+        errors.append(f"Malformed delivery-manifest.json: {exc}")
     except (OSError, ValueError) as exc:
         errors.append(str(exc))
     return checked, errors
@@ -1277,16 +1305,20 @@ def _same_directory(path: Path, identity: tuple[int, int] | None) -> bool:
 class _SourceSnapshot:
     """Bind the verified payload AND both untracked delivery files before promotion mutates the plan."""
 
-    def __init__(self, src: Path, checked: list[dict[str, Any]], manifest: dict[str, Any]):
+    def __init__(self, src: Path, tier: str, check: _DeliveryCheck):
+        if check.errors:
+            raise ValueError("; ".join(check.errors))
+        pair_hashes = check.verify_pair(src, tier)
         self.identity = _entry_id(src)
-        self.checked = checked
-        self.inventory = _checked_package_inventory(src, checked)
+        self.checked = check.checked
+        self.inventory = check.inventory
         self.versions = {rel: self._version(src / rel) for rel in self.inventory}
-        self.hashes = {row["rel_path"]: row["actual_sha256"] for row in checked}
-        dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
-        self.hashes.update({rel: sha256_file(src / rel) for rel in (dj, dm)})
-        if _read_optional_json(src / dj) != manifest:
-            raise ValueError(f"Source changed during verification: {dj}")
+        self.hashes = {row["rel_path"]: row["actual_sha256"] for row in self.checked}
+        # Pin the bytes actually parsed/compared, not a later, possibly different disk read.
+        for rel, digest in pair_hashes.items():
+            if sha256_file(src / rel) != digest:
+                raise ValueError(f"Source changed during verification: {rel}")
+            self.hashes[rel] = digest
 
     @staticmethod
     def _version(path: Path) -> tuple[int, ...]:
@@ -2061,15 +2093,13 @@ def cmd_approve(args: argparse.Namespace) -> int:
             return 2
 
         dj_name, dm_name = MANIFEST_FILENAMES["delivery_manifest"]
-        manifest_path = src_dir / dj_name
-        manifest = _read_optional_json(manifest_path)
-        if not manifest:
-            raise ValueError(f"Missing {dj_name} in {src_dir}; restage via deliver_episode.py")
-        checked, errors = _verify_manifest_files(src_dir, manifest)
-        if errors:
-            print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
+        check = _read_delivery_bundle(src_dir, "review-pending")
+        if check.errors:
+            print(json.dumps({"status": "verification_failed", "slug": slug, "errors": check.errors},
+                             ensure_ascii=False, indent=2))
             return 1
-        snapshot = _SourceSnapshot(src_dir, checked, manifest)
+        snapshot = _SourceSnapshot(src_dir, "review-pending", check)
+        manifest = check.manifest
         publish = _validate_staged_release(src_dir, manifest, force=args.force, promoting=True)
 
         if args.dry_run:
@@ -2131,15 +2161,13 @@ def cmd_archive(args: argparse.Namespace) -> int:
             ))
             return 2
 
-        dj_name, dm_name = MANIFEST_FILENAMES["delivery_manifest"]
-        manifest = _read_optional_json(src_dir / dj_name)
-        if not manifest:
-            raise ValueError(f"Missing {dj_name} in {src_dir}; restage via deliver_episode.py")
-        checked, errors = _verify_manifest_files(src_dir, manifest)
-        if errors:
-            print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
+        check = _read_delivery_bundle(src_dir, src_tier)
+        if check.errors:
+            print(json.dumps({"status": "verification_failed", "slug": slug, "errors": check.errors},
+                             ensure_ascii=False, indent=2))
             return 1
-        snapshot = _SourceSnapshot(src_dir, checked, manifest)
+        snapshot = _SourceSnapshot(src_dir, src_tier, check)
+        manifest = check.manifest
         publish = _validate_staged_release(src_dir, manifest, force=args.force, promoting=src_tier == "review-pending")
 
         if args.dry_run:
