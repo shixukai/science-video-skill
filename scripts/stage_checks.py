@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import unicodedata
+from urllib.parse import urlparse
 from task_scope import cover_keys, validate_scope
 from subject_motion import validate as validate_subject_motion
 from cover_guard import validate_cover_review
@@ -147,6 +148,102 @@ def voice_source(narration, *, cloud):
  if single:return 'generation_record',None
  return None,'narration generation record: file path is missing'
 
+def _is_google_flow_url(location):
+    if not substantive(location):
+        return False
+    try:
+        service = urlparse(str(location).strip())
+        if service.scheme != "https" or service.username:
+            return False
+        if service.hostname in (
+            "speech.platform.bing.com",
+            "flow.google.com",
+            "aistudio.google.com",
+            "generativelanguage.googleapis.com",
+        ):
+            return True
+        return bool(service.hostname == "labs.google" and service.path.startswith(("/fx/tools/flow", "/flow")))
+    except ValueError:
+        return False
+
+
+def _is_google_flow_tool(tool_val):
+    if not substantive(tool_val):
+        return False
+    raw = str(tool_val).strip()
+    low = raw.lower()
+    stem = Path(raw.replace("\\", "/")).stem.lower()
+    if low in (
+        "qwen3_tts_clone",
+        "synthesize_qwen3_clone",
+        "synthesize_qwen3_clone.py",
+        "scripts/synthesize_qwen3_clone.py",
+    ) or stem == "synthesize_qwen3_clone":
+        return True
+    if any(bad in low for bad in ("synthesize_voice", "qwen", "os_tts")):
+        return False
+    if low in (
+        "indextts2",
+        "synthesize_indextts2",
+        "synthesize_indextts2.py",
+        "scripts/synthesize_indextts2.py",
+        "edge-tts",
+        "synthesize_edge_tts",
+        "synthesize_edge_tts.py",
+        "scripts/synthesize_edge_tts.py",
+        "google_flow",
+        "google flow",
+        "google_ai_studio",
+        "google ai studio",
+        "gemini_tts",
+        "gemini-api",
+        "gemini_api",
+        "gemini-api-cli",
+        "gemini_api_cli",
+        "gemini_api_cli.py",
+        "scripts/gemini_api_cli.py",
+        "ffmpeg",
+        "prepare_voice_master",
+        "prepare_voice_master.py",
+        "scripts/prepare_voice_master.py",
+    ) or stem in ("indextts2", "synthesize_indextts2", "edge-tts", "synthesize_edge_tts", "gemini-api", "gemini_api_cli", "ffmpeg", "prepare_voice_master"):
+        return True
+    return _is_google_flow_url(raw)
+
+
+def _validate_single_voice_output(checks,narration,generated,cloud):
+ """Bind one generated take directly or through a current whole-track master."""
+ raw=obj(generated.get('output')).get('sha256')
+ audio=narration.get('audio_sha256')
+ if not text(raw):
+  checks.errors.append('narration: generation output hash required')
+ ref=narration.get('postprocess_record')
+ if not ref:
+  if not text(raw) or raw!=audio:
+   checks.errors.append('narration: generated output differs from actual audio')
+  return
+ try:
+  before=len(checks.errors)
+  path=checks.evidence(ref,'narration postprocess record')
+  if path is None or len(checks.errors)!=before:return
+  post=obj(json.loads(path.read_text(encoding='utf-8')))
+  source,master=obj(post.get('source')),obj(post.get('output'))
+  steps=seq(post.get('steps'))
+  if not (type(post.get('schema_version')) is int and post['schema_version']==1
+          and post.get('status')=='processed' and text(raw) and source.get('sha256')==raw
+          and text(audio) and master.get('sha256')==audio and steps
+          and all(substantive(obj(step).get('tool')) for step in steps)):
+   checks.errors.append('narration: postprocess source/output/steps must bind actual audio')
+   return
+  if cloud and not all(_is_google_flow_tool(step['tool']) for step in steps):
+   checks.errors.append('narration: Google Flow voice processing must run in Google Flow without local audio tools')
+  # Synthesis paths may be record-relative or digest-only. The mastering tool
+  # records episode-relative paths for the preserved take and the actual master.
+  checks.evidence(source,'narration postprocess source')
+  checks.evidence(master,'narration postprocess output')
+ except (OSError,ValueError,RuntimeError):
+  checks.errors.append('narration: unsafe or unreadable postprocess record or audio')
+
 def validate_ready_voice_source(checks, *, complete=False):
  """Check the source declaration only; never confer listening or production approval."""
  narration=obj(checks.data.get('narration'))
@@ -163,15 +260,12 @@ def validate_ready_voice_source(checks, *, complete=False):
   checks.errors.append('narration: confirmed Qwen execution location/reference required')
  try:
   path=checks.evidence(narration.get(source),'narration '+source)
-  if path and source=='generation_record' and not complete:
+  if path and source=='generation_record':
    record=obj(json.loads(path.read_text(encoding='utf-8')))
    if record.get('status')!='generated':
     checks.errors.append('narration: actual generated voice record required')
-   elif not narration.get('postprocess_record'):
-    # A raw take can differ from the master only on the separate postprocessing path.
-    output=obj(record.get('output')).get('sha256')
-    if not text(output) or output!=narration.get('audio_sha256'):
-     checks.errors.append('narration: generated output differs from actual audio')
+   else:
+    _validate_single_voice_output(checks,narration,record,cloud)
  except (OSError,ValueError,RuntimeError):
   checks.errors.append('narration: unsafe or unreadable voice source')
   return

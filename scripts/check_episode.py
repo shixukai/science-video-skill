@@ -18,6 +18,7 @@ from video_storage import bind_stored_video
 from opening_alignment_guard import check_opening_plan
 from cover_guard import validate_cover_review, LIMITS as COVER_LIMITS
 from stage_checks import Checks, narration_language, validate_output_dimensions, validate_ready_voice_source
+from stage_checks import _is_google_flow_url, _is_google_flow_tool
 from stage_checks import voice_reuse_flags as voice_reuse_flags  # Compatibility with earlier callers.
 from stage_checks import GATES, check_stage, context_sha256 as stage_context_sha256, semantic_warnings, content_scope, used_asset_ids, substantive, local_repair_scope
 
@@ -101,69 +102,6 @@ def shotbook_sha256(data):
 def canonical_sha256(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
                                     separators=(",", ":")).encode("utf-8")).hexdigest()
-
-
-def _is_google_flow_url(location):
-    if not substantive(location):
-        return False
-    try:
-        service = urlparse(str(location).strip())
-        if service.scheme != "https" or service.username:
-            return False
-        if service.hostname in (
-            "speech.platform.bing.com",
-            "flow.google.com",
-            "aistudio.google.com",
-            "generativelanguage.googleapis.com",
-        ):
-            return True
-        return bool(service.hostname == "labs.google" and service.path.startswith(("/fx/tools/flow", "/flow")))
-    except ValueError:
-        return False
-
-
-def _is_google_flow_tool(tool_val):
-    if not substantive(tool_val):
-        return False
-    raw = str(tool_val).strip()
-    low = raw.lower()
-    stem = Path(raw.replace("\\", "/")).stem.lower()
-    if low in (
-        "qwen3_tts_clone",
-        "synthesize_qwen3_clone",
-        "synthesize_qwen3_clone.py",
-        "scripts/synthesize_qwen3_clone.py",
-    ) or stem == "synthesize_qwen3_clone":
-        return True
-    if any(bad in low for bad in ("synthesize_voice", "qwen", "os_tts")):
-        return False
-    if low in (
-        "indextts2",
-        "synthesize_indextts2",
-        "synthesize_indextts2.py",
-        "scripts/synthesize_indextts2.py",
-        "edge-tts",
-        "synthesize_edge_tts",
-        "synthesize_edge_tts.py",
-        "scripts/synthesize_edge_tts.py",
-        "google_flow",
-        "google flow",
-        "google_ai_studio",
-        "google ai studio",
-        "gemini_tts",
-        "gemini-api",
-        "gemini_api",
-        "gemini-api-cli",
-        "gemini_api_cli",
-        "gemini_api_cli.py",
-        "scripts/gemini_api_cli.py",
-        "ffmpeg",
-        "prepare_voice_master",
-        "prepare_voice_master.py",
-        "scripts/prepare_voice_master.py",
-    ) or stem in ("indextts2", "synthesize_indextts2", "edge-tts", "synthesize_edge_tts", "gemini-api", "gemini_api_cli", "ffmpeg", "prepare_voice_master"):
-        return True
-    return _is_google_flow_url(raw)
 
 
 def _is_indextts2_record(generated):
@@ -1109,26 +1047,7 @@ def check(data, root, stage, *, stored_video=None):
                         source = generated.get("input", {})
                         require(isinstance(source, dict) and source.get("sha256") == narration.get("script_sha256")
                                 and nonempty(narration.get("script_sha256")), "narration: generation input differs from current script")
-                        output = generated.get("output", {})
-                        output = output if isinstance(output, dict) else {}
-                        require(nonempty(output.get("sha256")), "narration: generation output hash required")
-                        if narration.get("postprocess_record"):
-                            post_ref = narration["postprocess_record"]
-                            post_ref = post_ref if isinstance(post_ref, dict) else {}
-                            post_file = local_file(post_ref.get("file"), "narration postprocess record")
-                            if post_file:
-                                require(file_sha256(post_file) == post_ref.get("sha256"), "narration: stale postprocess record hash")
-                                post = json.loads(post_file.read_text(encoding="utf-8"))
-                                valid_post = (isinstance(post, dict) and post.get("status") == "processed"
-                                              and isinstance(post.get("source"), dict) and post["source"].get("sha256") == output.get("sha256")
-                                              and isinstance(post.get("output"), dict) and post["output"].get("sha256") == narration.get("audio_sha256")
-                                              and isinstance(post.get("steps"), list) and bool(post["steps"]))
-                                require(valid_post, "narration: postprocess source/output/steps must bind actual audio")
-                                if cloud_narration and valid_post:
-                                    require(all(_is_google_flow_tool(s.get("tool")) for s in post["steps"] if isinstance(s, dict)),
-                                            "narration: Google Flow voice processing must run in Google Flow without local audio tools")
-                        else:
-                            require(output.get("sha256") == narration.get("audio_sha256"), "narration: generated output differs from actual audio")
+                        # validate_ready_voice_source already binds the raw take or its master.
                     except (OSError, ValueError, TypeError) as exc:
                         require(False, "narration: unreadable generation/postprocess record: " + str(exc))
     elif not ready:
