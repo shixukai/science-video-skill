@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 DELIVER_SCRIPT = ROOT / "scripts" / "deliver_episode.py"
@@ -693,6 +694,152 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(_run_cli(["inspect", *base[:-1]])[0], 0)
             (root / "release-candidate" / "dual" / second.name).write_bytes(b"changed")
             self.assertEqual(_run_cli(["archive", *base, "--force"])[0], 1)
+
+    def test_release_rejects_duplicate_packets_and_renamed_master_copies(self):
+        for variant in ("same_path", "copied_packet", "copied_master"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files = self._seed_workspace(root / "work", "dual")
+                self._write_receipt(files)
+                second = root / "other-language.mp4"
+                second.write_bytes(files["master"].read_bytes())
+                packet = files["ep_json"]
+                if variant != "same_path":
+                    packet = root / "other-language.json"
+                    packet.write_bytes(files["ep_json"].read_bytes())
+                if variant == "copied_master":
+                    data = json.loads(packet.read_bytes())
+                    data["deliverables"]["video"] = second.name
+                    packet.write_text(json.dumps(data), encoding="utf-8")
+                    (files["qa_dir"] / "other.json").write_text(json.dumps(self._receipt(packet)))
+                base = ["--archive-root", str(root), "--slug", "dual"]
+                args = ["stage", *base, "--master", str(files["master"]), "--master", str(second),
+                        "--episode-json", str(files["ep_json"]), "--episode-json", str(packet),
+                        "--qa-dir", str(files["qa_dir"]), "--yes", "--force"]
+                self.assertEqual(_run_cli(args + ["--target", "release-candidate"])[0], 2)
+                self.assertEqual(_run_cli(args)[0], 0)
+                pending = root / "review-pending" / "dual"
+                manifest = json.loads((pending / "delivery-manifest.json").read_bytes())
+                self.assertEqual(manifest["qa_summary"]["gate_status"], "blocked")
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                # Simulate an already staged legacy package; labels cannot cure a duplicate.
+                (root / "release-candidate").mkdir(exist_ok=True)
+                pending.rename(root / "release-candidate" / "dual")
+                self.assertEqual(_run_cli(["inspect", *base])[0], 1)
+                self.assertEqual(_run_cli(["archive", *base, "--yes", "--force"])[0], 2)
+
+    def test_stage_assertion_matches_dry_run_and_rechecks_copied_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = self._seed_workspace(root / "work", "dry-run")
+            args = ["stage", "--archive-root", str(root / "nas"), "--slug", "dry-run",
+                    "--master", str(files["master"]), "--episode-json", str(files["ep_json"]),
+                    "--qa-dir", str(files["qa_dir"]), "--yes"]
+            for expected in ("unverified", "blocked", "local_checks_pass"):
+                if expected != "unverified":
+                    report = self._write_receipt(files)
+                    if expected == "blocked":
+                        report.write_text(json.dumps(self._receipt(files["ep_json"], result="blocked")))
+                assertion = ["--gate-status", "blocked" if expected != "blocked" else "unverified"]
+                actual = _run_cli(args + assertion)
+                self.assertEqual(actual[0], 2)
+                self.assertEqual(_run_cli(args + assertion + ["--dry-run"]), actual)
+                rc, dry = _run_cli(args + ["--dry-run", "--gate-status", expected])
+                self.assertEqual(rc, 0, dry)
+                self.assertEqual(dry["gate_status"], expected)
+                self.assertFalse((root / "nas").exists())
+            direct = [*args, "--target", "release-candidate", "--gate-status", "blocked"]
+            self.assertEqual(_run_cli(direct + ["--dry-run"])[0], 2)
+            self.assertEqual(_run_cli(direct)[0], 2)
+            copy = deliver.copy_file_verified
+
+            def change_before_copy(source, destination):
+                if source == report:
+                    source.write_text(json.dumps(self._receipt(files["ep_json"], result="blocked")))
+                return copy(source, destination)
+
+            with mock.patch.object(deliver, "copy_file_verified", change_before_copy):
+                rc, error = _run_cli(args + ["--gate-status", "local_checks_pass"])
+                self.assertEqual(rc, 2, error)
+                self.assertIn("blocked", error["message"])
+            self.assertFalse((root / "nas" / "review-pending" / "dry-run").exists())
+
+    def test_light_cover_authorization_is_bound_and_publish_state_follows_promotion(self):
+        for route in ("approve", "direct", "skip_review"):
+            with self.subTest(route=route), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files = self._seed_workspace(root / "work", "light")
+                self._write_receipt(files)
+                receipt = files["qa_dir"] / "cover_4x3.json"
+                receipt.write_text(json.dumps({
+                    "tool": "scripts/compose_cover.py", "ratio_key": "cover_4_3",
+                    "typography": {"palette": "daylight_navy"},
+                    "files": {"export": {"sha256": deliver.sha256_file(files["cover43"])}},
+                }))
+                base = ["--archive-root", str(root), "--slug", "light"]
+                stage = ["stage", *base, "--master", str(files["master"]),
+                         "--episode-json", str(files["ep_json"]), "--qa-dir", str(files["qa_dir"]),
+                         "--cover", str(files["cover43"]), "--yes"]
+                if route == "direct":
+                    self.assertEqual(_run_cli(stage + ["--target", "release-candidate", "--force"])[0], 0)
+                else:
+                    self.assertEqual(_run_cli(stage + ["--force"])[0], 0)
+                    pending = root / "review-pending" / "light"
+                    manifest = json.loads((pending / "delivery-manifest.json").read_bytes())
+                    self.assertIsNone(manifest["qa_summary"].get("creator_override"))
+                    self.assertEqual(manifest["qa_summary"]["gate_status"], "blocked")
+                    self.assertIn("needs_qa", (pending / "publish_kit" / "publish-manifest.md").read_text(encoding="utf-8"))
+                    move = ["approve", *base] if route == "approve" else [
+                        "archive", *base, "--source", "review-pending", "--allow-skip-review"]
+                    self.assertEqual(_run_cli(move + ["--yes"])[0], 2)
+                    self.assertEqual(_run_cli(move + ["--dry-run", "--force"])[0], 0)
+                    self.assertEqual(_run_cli(move + ["--yes"])[0], 2)
+                    self.assertEqual(_run_cli(move + ["--yes", "--force"])[0], 0)
+                tier = "archive" if route == "skip_review" else "release-candidate"
+                dest = root / tier / "light"
+                inspect = ["inspect", *base, "--tier", tier]
+                rc, result = _run_cli(inspect)
+                self.assertEqual(rc, 0, result.get("errors"))
+                dm = dest / "delivery-manifest.json"
+                original = dm.read_bytes()
+                manifest = json.loads(original)
+                summary = manifest["qa_summary"]
+                self.assertEqual(summary["gate_status"], "local_checks_pass")
+                self.assertIn("daylight_navy", json.dumps(summary["creator_override"]))
+                self.assertIn("daylight_navy", (dest / "delivery-manifest.md").read_text(encoding="utf-8"))
+                for entry in manifest["publish_kit"]["files"]:
+                    pub = dest / entry["rel_path"]
+                    self.assertEqual(deliver.sha256_file(pub), entry["sha256"])
+                    self.assertEqual(pub.stat().st_size, entry["bytes"])
+                    self.assertIn("ready_for_agent_submission", pub.read_text(encoding="utf-8"))
+                summary.pop("creator_override")
+                dm.write_text(json.dumps(manifest))
+                self.assertEqual(_run_cli(inspect)[0], 1)
+                if tier == "release-candidate":
+                    self.assertNotEqual(_run_cli(["archive", *base, "--yes"])[0], 0)
+                dm.write_bytes(original)
+                # Updating the ordinary file hash must not silently re-authorize new evidence.
+                for rel in ["qa/cover_4x3.json", "qa/check-g5-v2.json", "publish_kit/cover_4x3.png"]:
+                    changed = dest / rel
+                    raw = changed.read_bytes()
+                    changed.write_bytes(raw + b" ")
+                    manifest = json.loads(original)
+                    rows = manifest["qa_files"] + manifest["publish_kit"]["covers"]
+                    row = next(item for item in rows if item["rel_path"] == rel)
+                    row.update(sha256=deliver.sha256_file(changed), bytes=changed.stat().st_size)
+                    dm.write_text(json.dumps(manifest))
+                    self.assertEqual(_run_cli(inspect)[0], 1, rel)
+                    dm.write_bytes(original)
+                    changed.write_bytes(raw)
+                with mock.patch("check_episode.validation_resources", return_value={"stale": "yes"}):
+                    self.assertEqual(_run_cli(inspect)[0], 1)
+                if tier == "release-candidate":
+                    self.assertEqual(_run_cli(["archive", *base, "--yes"])[0], 0)
+                    self.assertEqual(_run_cli(["inspect", *base, "--tier", "archive"])[0], 0)
+                archived = root / "archive" / "light"
+                transfer = json.loads((archived / "archive-manifest.json").read_bytes())
+                for row in transfer["transferred_files"]:
+                    self.assertEqual(row["destination_sha256"], deliver.sha256_file(archived / row["rel_path"]))
 
     def test_release_candidate_blocks_failed_g5_receipt_and_light_cover_palette(self):
         slug = "20261210-rc-gate-check"

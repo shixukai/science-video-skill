@@ -87,9 +87,14 @@
   },
   "duplicate_check": {
     "status": "unchecked",
+    "duplicate": null,
+    "editorial_exclusion": null,
+    "index_path": null,
     "index_exists": false,
     "index_count": 0,
     "candidate": null,
+    "matches": null,
+    "warnings": null,
     "note": ""
   },
   "primary_sources": [

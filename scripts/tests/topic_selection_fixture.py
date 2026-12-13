@@ -54,8 +54,9 @@ def synthetic_editorial_screen(question="Synthetic topic question"):
 
 
 def synthetic_series_check(topic, question, mechanisms):
-    """Mirror topic_index.check-duplicate's candidate, not a bare status."""
-    return {"status":"clear", "index_exists":True, "index_count":1,
+    """Mirror a complete check-duplicate result without a real archive path."""
+    return {"status":"clear", "duplicate":False, "editorial_exclusion":None,
+            "index_path":"synthetic-index.md", "index_exists":True, "index_count":1,
             "candidate":{"topic":topic, "title":question, "mechanisms":"、".join(mechanisms),
                          "query":"", "slug":""}, "matches":[], "warnings":[]}
 

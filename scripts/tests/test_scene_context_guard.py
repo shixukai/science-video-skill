@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from stage_checks import Checks
+from stage_checks import Checks, dependencies
 from scene_context_guard import (COMPOSITE_OBSERVATIONS, composite_plan_sha256,
                                  validate_composite_review, validate_scene_context)
 from cover_fixture import png, ref
@@ -85,7 +85,8 @@ class AssemblyTests(unittest.TestCase):
 
     def test_visible_panorama_requires_source_and_occlusion(self):
         self.data["assets"] = [dict(id=i, kind="model_3d" if i.startswith("M") else "graphic",
-                                    file=i, sha256="a"*64) for i in ("M1", "M2", "P1", "P2")]
+                                    file=i + (".obj" if i.startswith("M") else ".svg"), sha256=digest*64)
+                               for i, digest in zip(("M1", "M2", "P1", "P2"), "abcd")]
         self.data["shots"] = [dict(id=sid, modality="controlled_3d", asset_ids=assets,
                                    shotbook=dict(realism=dict(medium="three_d", role="main")))
                               for sid, assets in (("SH1", ["M1", "M2", "P1"]),
@@ -223,9 +224,14 @@ class AssemblyTests(unittest.TestCase):
         simulation = dict(id="SIM", kind="simulation", file="motion.mp4")
         self.data["assets"].append(simulation)
         shot["asset_ids"].append("SIM")
-        self.assertIn("SH2 unlisted visual input SIM", str(self.errors(False)))
+        self.assertIn("traceable native 3D source", str(self.errors(False)))
         simulation["origin"] = dict(category="self_rendered")
+        self.assertIn("traceable native 3D source", str(self.errors(False)))
+        simulation["origin"]["inputs"] = [dict(asset_id="M2")]
         self.assertEqual(self.errors(False), [])
+        simulation["file"] = "fake.png"
+        self.assertIn("image cannot be a 3D model", str(self.errors(False)))
+        simulation["file"] = "motion.mp4"
         self.data["design"] = {}
         self.hook["host_relation"] = "standalone"
         self.assertIn("separate true/false", str(self.errors(False)))
@@ -246,6 +252,56 @@ class AssemblyTests(unittest.TestCase):
             self.choice, use=False, composite_shots={}))
         self.hook["host_relation"] = "standalone"
         self.assertIn("unlisted visual input M2", str(self.errors(False)))
+
+    def test_simulation_role_and_trace_do_not_confuse_plates_with_models(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        model, _, plate, _ = self.data["assets"]
+        plate.update(kind="simulation", origin=dict(category="self_rendered", inputs=[]))
+        self.assertEqual(self.errors(False), [])
+        model.update(kind="simulation", origin=dict(category="self_rendered", inputs=[dict(asset_id="M2")]))
+        model["file"] = "pretend.svg"
+        self.assertIn("image cannot be a 3D model", str(self.errors(False)))
+        model["file"] = "render.mp4"
+        self.assertEqual(self.errors(False), [])
+        model["origin"]["inputs"] = [dict(asset_id="P1")]
+        self.assertIn("traceable native 3D source", str(self.errors(False)))
+        model["origin"]["inputs"] = [dict(asset_id="PASS1")]
+        source = dict(id="PASS1", kind="simulation", file="pass.mov",
+                      origin=dict(category="self_rendered", inputs=[dict(asset_id="M1")]))
+        self.data["assets"].append(source)
+        self.assertIn("traceable native 3D source", str(self.errors(False)))
+        source["origin"]["inputs"] = [dict(asset_id="M2")]
+        self.assertEqual(self.errors(False), [])
+
+    def test_placeholders_fail_before_dependency_filtering_even_without_a_plan(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        self.choice.update(use=False, composite_shots={})
+        self.data["shots"] = [dict(id="<Shot>", modality="controlled_3d", asset_ids=["M1", "TBD"])]
+        self.data["design"]["render_asset_ids"] = ["<Wall>"]
+        for errors in (self.errors(False), dependencies(self.data)[2], dependencies(self.data, True)[2]):
+            self.assertIn("invalid shot ID", str(errors))
+            self.assertIn("invalid asset ID", str(errors))
+            self.assertIn("<Wall>", str(errors))
+
+    def test_packed_aliases_require_distinct_normalized_paths_for_each_source(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        first, second = self.data["assets"][:2]
+        first.update(file="scene.blend")
+        second.update(file="assets/../scene.blend")
+        second.pop("sha256")  # Planning may precede hash evidence.
+        self.assertIn("duplicate object/layer source", str(self.errors(False)))
+        row = self.choice["composite_shots"]["SH1"]
+        row.update(model_objects=["arm", "M2"], asset_bindings={"arm": dict(asset_id="M1", path="/Set/Arm")})
+        self.assertIn("each require a distinct scene path", str(self.errors(False)))
+        row["model_objects"][1] = "head"
+        binding = row["asset_bindings"]["head"] = dict(asset_id="M2", path="Set/Head")
+        self.assertEqual(self.errors(False), [])
+        for alias in ("Set/Arm", "//Set/Arm/", r"\Set\Arm", "/Set/./Other/../Arm"):
+            binding["path"] = alias
+            self.assertIn("duplicate object/layer source", str(self.errors(False)))
+        for path in (".", "/", "/Set/..", "/Set/<Head>"):
+            binding["path"] = path
+            self.assertIn("concrete scene path", str(self.errors(False)))
 
     def test_shared_inputs_need_scope_but_not_lighting_or_sound_as_visible_plates(self):
         self.test_visible_panorama_requires_source_and_occlusion()

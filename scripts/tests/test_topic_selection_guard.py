@@ -1,7 +1,9 @@
 """Synthetic editorial-input regressions; never proof of interest or actual selection."""
+import contextlib
 import copy
 from datetime import date, timedelta
 import hashlib
+import io
 import json
 from pathlib import Path
 import sys
@@ -16,6 +18,7 @@ from topic_selection_guard import DISQUALIFIERS, selection_context_sha256, valid
 from stage_checks import Checks, check_stage
 import check_episode
 import render_gate
+import topic_index
 
 
 class TopicSelectionTests(unittest.TestCase):
@@ -34,6 +37,23 @@ class TopicSelectionTests(unittest.TestCase):
 
     def rejected(self, phrase, refresh=True):
         errors = self.errors(refresh); self.assertTrue(any(phrase in e for e in errors), errors)
+
+    def overlap_check(self):
+        """Exercise real index and unindexed-folder warnings, not invented match labels."""
+        topic_index.upsert_topic_index(self.root, topic="Prior subject", mechanisms=self.card["mechanisms"][0])
+        folder = self.root / "review-pending" / "other-subject"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "topic-anchor.json").write_text(json.dumps({"mechanisms": self.card["mechanisms"]}), encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = topic_index.main(["check-duplicate", "--archive-root", str(self.root),
+                                   "--topic", self.card["topic"], "--title", self.data["topic"]["current"]["question"],
+                                   "--mechanisms", ",".join(self.card["mechanisms"])])
+        self.assertEqual(rc, 0)
+        check = json.loads(buf.getvalue())
+        self.assertEqual(check["status"], "possible_overlap")
+        self.assertEqual([w["source"] for w in check["warnings"]], ["topic_index", "review-pending"])
+        return check
 
     def test_work_identity_and_independent_inspection_evidence(self):
         rows = self.card["editorial_screen"]["comparisons"]
@@ -66,7 +86,7 @@ class TopicSelectionTests(unittest.TestCase):
             ("youtube.com/watch?v=123456ABCDE", "music.youtube.com/watch?v=123456ABCDE&list=other"),
             ("douyin.com/video/123", "m.douyin.com/video/123/?share=2"),
             ("douyin.com/video/123", "m.iesdouyin.com/share/video/123"),
-            ("bilibili.com/video/BV123Abc", "m.bilibili.com/video/BV123Abc/?p=2"),
+            ("bilibili.com/video/BV1abcdeFG23", "m.bilibili.com/video/BV1abcdeFG23/?p=2"),
         ):
             with self.subTest(alias=alias):
                 first["source"], other["source"] = "https://" + original, "https://" + alias
@@ -77,6 +97,23 @@ class TopicSelectionTests(unittest.TestCase):
             self.rejected("distinct original work")
         other["source"] = "https://music.youtube.com/watch?v=123456ABCDF"
         self.assertEqual(self.errors(), [])
+
+    def test_bilibili_encoded_aliases_and_unreadable_video_routes(self):
+        first, other = self.card["editorial_screen"]["comparisons"]
+        first["source"] = "https://www.bilibili.com/video/BV1abcdeFG23"
+        for path in ("video/%42V1abcdeFG23", "%76ideo/BV1ab%63de%46G23/?p=2", "video",
+                     "video/%2542V1abcdeFG23", "video/not-a-work", "video/BV1abcdeFG24/extra",
+                     "video/BV1abcdeFG24%2F", "video%2FBV1abcdeFG24", "video/BV%ZZ", "video/BV123"):
+            with self.subTest(path=path):
+                other["source"] = "https://m.bilibili.com/" + path
+                self.rejected("distinct original work")
+        # Do not fold the identifier's case or reject non-video articles.
+        for path in ("video/BV1abcdefG23", "video/%42V1abcdeFG24", "read/cv123"):
+            other["source"] = "https://m.bilibili.com/" + path
+            self.assertEqual(self.errors(), [])
+        first["source"] = "https://www.bilibili.com/video/av123"
+        other["source"] = "https://m.bilibili.com/video/%61v1%323"
+        self.rejected("distinct original work")
 
     def test_scientific_comparisons_preserve_units_signs_and_precision(self):
         first, other = self.card["editorial_screen"]["comparisons"]
@@ -94,11 +131,13 @@ class TopicSelectionTests(unittest.TestCase):
         original = row.pop("candidate")
         self.rejected("series lookup candidate")
         for status in ("clear", "possible_overlap"):
+            if status == "possible_overlap":
+                row.update(self.overlap_check())
             row.update(status=status, distinct_angle_verified=True, note="Synthetic reviewed distinction")
             for replacement in (None, {}, dict(original, topic="Different object"),
                                 dict(original, title="Different question"),
                                 dict(original, mechanisms="Other mechanism"),
-                                dict(original, mechanisms=None)):
+                                dict(original, mechanisms=None), dict(original, slug=None), dict(original, query=[])):
                 with self.subTest(status=status, candidate=replacement):
                     row["candidate"] = replacement
                     self.rejected("series lookup candidate")
@@ -122,11 +161,59 @@ class TopicSelectionTests(unittest.TestCase):
             check[field] = []
         self.assertEqual(self.errors(), [])
 
-    def test_reviewed_overlap_cannot_override_an_exact_match(self):
-        check = self.card["duplicate_check"]
-        check.update(status="possible_overlap", distinct_angle_verified=True,
-                     note="Synthetic editorial distinction", warnings=[{"match_type":"possible_overlap"}])
+    def test_receipt_requires_explicit_typed_results_for_both_statuses(self):
+        for check in (self.card["duplicate_check"], self.overlap_check()):
+            check.update(distinct_angle_verified=True, note="Synthetic independent demonstration")
+            self.card["duplicate_check"] = check
+            self.assertEqual(self.errors(), [])
+            for field in ("duplicate", "matches", "warnings", "index_path", "editorial_exclusion"):
+                with self.subTest(status=check["status"], missing=field):
+                    self.card["duplicate_check"] = {k: v for k, v in check.items() if k != field}
+                    self.rejected("series lookup")
+            for field, bad in (("duplicate", 0), ("duplicate", None), ("duplicate", "false"),
+                               ("matches", None), ("matches", {}), ("warnings", None),
+                               ("warnings", False), ("index_path", ""), ("editorial_exclusion", [])):
+                with self.subTest(status=check["status"], field=field, bad=bad):
+                    self.card["duplicate_check"] = dict(check, **{field: bad})
+                    self.rejected("series lookup")
+
+    def test_both_pitch_commands_require_an_intact_lookup(self):
+        import deliver_episode
+
+        valid = self.overlap_check()
+        valid.update(distinct_angle_verified=True, note="Different subject and demonstration")
+        partial = {k: v for k, v in self.card["duplicate_check"].items() if k not in ("duplicate", "matches", "warnings")}
+        item = {k: self.card[k] for k in ("topic", "mechanisms", "editorial_screen")}
+        item["title"] = self.data["topic"]["current"]["question"]
+        src = self.root / "input.json"
+        for check, expected in ((partial, 2), (dict(valid, warnings=[]), 2), (valid, 0)):
+            item["duplicate_check"] = check
+            for command, data, extra in (("topic-outline", {"items": [item]}, []),
+                                         ("topic-manifest", item, ["--out-dir", str(self.root), "--slug", "pitch"])):
+                src.write_text(json.dumps(data), encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    code = deliver_episode.main([command, "--input-json", str(src), *extra])
+                self.assertEqual(code, expected, output.getvalue())
+                if expected:
+                    self.assertIn("series lookup", output.getvalue())
+                    self.assertFalse((self.root / "topic-decision.json").exists())
+
+    def test_reviewed_overlap_must_match_all_recorded_warnings(self):
+        check = self.card["duplicate_check"] = self.overlap_check()
+        check.update(distinct_angle_verified=True, note="Synthetic editorial distinction")
         self.assertEqual(self.errors(), [])
+        original, second = check["warnings"]
+        for bad in ([], [None], [{}], [{"match_type": "possible_overlap"}], [original, dict(second, source=[])],
+                    [dict(original, match_type="exact")], [dict(original, mechanisms=[])],
+                    [dict(original, topic=self.card["topic"])], [dict(original, topic=self.card["topic"] + " edition")],
+                    [dict(original, mechanisms="Unrelated")], [original, original]):
+            with self.subTest(warnings=bad):
+                check["warnings"] = bad
+                self.rejected("series lookup")
+        check["warnings"] = [original, second]
+        check["candidate"]["query"] = original["topic"]
+        self.rejected("series lookup")
+        check["candidate"]["query"] = ""
         check["matches"] = [{"match_type":"exact"}]
         self.rejected("duplicate matches")
 
@@ -337,7 +424,9 @@ class TopicSelectionTests(unittest.TestCase):
         row = self.card['duplicate_check']
         row.update(index_exists=False)
         self.rejected('unchecked')
-        row.update(index_exists=True, status='possible_overlap')
+        row.update(self.overlap_check())
+        self.rejected('unresolved')
+        row.update(note='<review differences>', distinct_angle_verified=True)
         self.rejected('unresolved')
         row.update(note='Synthetic independent mechanism and observable result', distinct_angle_verified=True)
         self.assertEqual(self.errors(),[])

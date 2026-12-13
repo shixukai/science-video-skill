@@ -110,6 +110,7 @@
   },
   "qa_summary": {
     "gate_status": "unverified",
+    "creator_override": null,
     "opening_hook_status": "see_qa_dir",
     "dual_listening_status": "see_qa_dir"
   },

@@ -7,6 +7,8 @@ import re
 HYBRID = ("flat", "layered", "panorama")
 MODEL_KINDS = ("model_3d", "simulation")
 PLATE_KINDS = ("graphic", "ai_generated", "simulation", "real_capture", "real_observation", "screen_recording")
+IMAGE_SUFFIXES = {".svg", ".svgz", ".png", ".apng", ".jpg", ".jpeg", ".webp", ".bmp", ".tif",
+                  ".tiff", ".gif", ".avif", ".heic", ".heif", ".exr", ".hdr", ".tga", ".psd"}
 
 COMPOSITE_OBSERVATIONS = ("camera_and_scale", "light_and_material", "contact_and_occlusion",
                           "focus_and_edges", "motion_and_cut", "editorial_function")
@@ -55,6 +57,23 @@ def ids(value):
     return isinstance(value, list) and all(concrete(v) for v in value) and len(set(value)) == len(value)
 
 
+def dependency_id_errors(data):
+    """Reject placeholders before filtering or resolving IDs, even without a hybrid plan."""
+    for key, label in (("assets", "asset"), ("shots", "shot")):
+        for i, raw in enumerate(seq(data.get(key))):
+            ident = obj(raw).get("id")
+            if not concrete(ident):
+                yield f"{key}[{i}] invalid {label} ID: {ident!r}"
+    for raw in seq(data.get("shots")):
+        shot = obj(raw)
+        for aid in seq(shot.get("asset_ids")):
+            if not concrete(aid):
+                yield f"shot {shot.get('id')} invalid asset ID: {aid!r}"
+    for aid in seq(obj(data.get("design")).get("render_asset_ids")):
+        if not concrete(aid):
+            yield f"design.render_asset_ids invalid asset ID: {aid!r}"
+
+
 def three_d(shot):
     realism = obj(obj(shot.get("shotbook")).get("realism"))
     return (shot.get("modality") == "controlled_3d" or realism.get("medium") == "three_d"
@@ -88,6 +107,47 @@ def sources(row):
             if isinstance(ident, str):
                 link = obj(aliases.get(ident))
                 yield ident, link.get("asset_id", ident), link.get("path", "")
+
+
+def source_keys(checks, asset):
+    """Any one identity is sufficient; plans may not yet have a file or digest."""
+    yield "id", asset["id"]
+    name, digest = asset.get("file"), asset.get("sha256")
+    if concrete(name):
+        name = name.replace("\\", "/")
+        try:
+            resolved = checks.file_path(name)
+        except (OSError, RuntimeError, ValueError):
+            resolved = None
+        yield "file", resolved or posixpath.normpath(name)
+    if isinstance(digest, str) and re.fullmatch("[0-9a-fA-F]{64}", digest):
+        yield "sha256", digest.lower()
+
+
+def flat_image(asset):
+    return posixpath.splitext(str(asset.get("file", "")).strip())[1].lower() in IMAGE_SUFFIXES
+
+
+def has_model_origin(asset, assets):
+    """Follow rendered passes to a native scene. The origin guard checks the edges and bytes."""
+    from origin_guard import model_file
+    pending, seen = [asset], set()
+    while pending:
+        node = pending.pop()
+        ident, kind, origin = node.get("id"), node.get("kind"), obj(node.get("origin"))
+        if ident in seen or kind not in MODEL_KINDS or flat_image(node):
+            continue
+        seen.add(ident)
+        if kind == "simulation" and origin.get("category") != "self_rendered":
+            continue
+        if model_file(node):
+            return True
+        if kind == "simulation":
+            for ref in seq(origin.get("inputs")):
+                aid = obj(ref).get("asset_id")
+                if concrete(aid) and aid in assets:
+                    pending.append(assets[aid])
+    return False
 
 
 def composite_plan_sha256(data, shot_ids):
@@ -134,7 +194,6 @@ def graphic_overlays(data, shot, asset):
 def validate_input_roles(checks, plan, stage=None, shot_ids=None):
     """Check direct shot inputs in both directions, including a negative background decision."""
     from label_permission_guard import validate_label_plan
-    from origin_guard import model_file
     data = checks.data
     design = obj(data.get("design"))
     shots = [obj(s) for s in seq(data.get("shots"))]
@@ -174,23 +233,27 @@ def validate_input_roles(checks, plan, stage=None, shot_ids=None):
         plate_ids = {aid for ident, aid, _ in sources(row) if ident in seq(row.get("plate_layers")) and concrete(aid)}
         for aid in seq(shot.get("asset_ids")):
             if not concrete(aid):
-                continue  # The general dependency guard owns malformed IDs.
+                continue  # Already reported by dependency_id_errors.
             asset = obj(assets.get(aid))
             kind = asset.get("kind")
             prefix = f"cinematic 2D composite {sid}"
             if kind == "model_3d":
                 checks.need(three_d(shot), prefix + " model input needs a declared 3D shot")
-                suffix = posixpath.splitext(str(asset.get("file", "")).strip())[1].lower()
-                checks.need(suffix not in (".svg", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"),
-                            f"{prefix} {aid} image cannot be a 3D model")
+            model = kind == "model_3d" or (kind == "simulation" and
+                    (aid in model_ids or not plan and three_d(shot)))
+            if model:
+                if not checks.need(not flat_image(asset), f"{prefix} {aid} image cannot be a 3D model"):
+                    continue
+                if kind == "simulation":
+                    checks.need(has_model_origin(asset, assets),
+                                f"{prefix} {aid} model simulation needs a traceable native 3D source")
             if kind in ("audio", "font") or not three_d(shot) and mode != "plate_only":
                 continue
             if plan:
                 if ((aid in model_ids and kind in MODEL_KINDS)
                         or (mode in (*HYBRID, "plate_only") and aid in plate_ids and kind in PLATE_KINDS)):
                     continue
-            elif kind == "model_3d" or kind == "simulation" and (
-                    model_file(asset) or obj(asset.get("origin")).get("category") == "self_rendered"):
+            elif model:
                 continue
             markers = graphic_overlays(data, shot, asset)
             if not checks.need(bool(markers), f"{prefix} unlisted visual input {aid}: bind its model, plate or graphic overlay"):
@@ -238,7 +301,7 @@ def validate_composite_plan(checks, choice):
         checks.need(isinstance(aliases, dict) and set(aliases) <= set(models + plates),
                     prefix + " asset_bindings must refer to listed objects or layers")
         shot_assets = seq(shot.get("asset_ids"))
-        mapped = set()
+        mapped = {}
         packed_models = set()
         for ident, aid, path in sources(row):
             matches = [a for a in assets if a.get("id") == aid]
@@ -256,11 +319,17 @@ def validate_composite_plan(checks, choice):
                     continue
                 if ident in models:
                     packed_models.add(aid)
-            key = (aid, posixpath.normpath(path.strip().replace("\\", "/")) if path else "")
-            checks.need(key not in mapped, prefix + " duplicate object/layer source")
-            checks.need(all(other != aid or (location and path) for other, location in mapped),
+            location = posixpath.normpath("/" + path.strip().replace("\\", "/").lstrip("/")) if path else ""
+            if location and not checks.need(all(concrete(p) for p in location[1:].split("/")),
+                                            f"{prefix} {ident} requires a concrete scene path"):
+                continue
+            keys = list(source_keys(checks, matches[0]))
+            prior = set().union(*(mapped.get(k, ()) for k in keys))
+            checks.need(location not in prior, prefix + " duplicate object/layer source")
+            checks.need(not prior or (location and "" not in prior),
                         prefix + " packed objects and layers each require a distinct scene path")
-            mapped.add(key)
+            for key in keys:
+                mapped.setdefault(key, set()).add(location)
     validate_input_roles(checks, plan)
     checks.need(visible_plate, label + " visible background decision needs a shot with a visible plate")
 
@@ -370,6 +439,8 @@ def validate_background(checks, *, inspect_frames=False):
 
 def validate_scene_context(checks, *, inspect_frames=False):
     data = checks.data
+    for error in dependency_id_errors(data):
+        checks.need(False, error)
     validate_background(checks, inspect_frames=inspect_frames)
     design = obj(data.get("design"))
     hook = obj(obj(obj(data.get("topic_alignment")).get("opening")).get("hook"))

@@ -234,9 +234,9 @@ class _NotReviewed(ValueError):
 
 def _validate_release_candidate_qa(
     qa_files: list[Path], *, episodes: list[Path] | None = None,
-    masters: list[Path] | None = None, force: bool = False,
-) -> None:
-    """Require current checker evidence for each actual master, never infer approval."""
+    masters: list[Path] | None = None, force: bool = False, covers: list[Path] | None = None,
+) -> list[dict[str, str]]:
+    """Require distinct reviewed packets and masters. Return only exceptions actually needed."""
     from check_episode import validation_resources
 
     receipts: list[tuple[datetime, str, dict[str, Any]]] = []
@@ -269,9 +269,17 @@ def _validate_release_candidate_qa(
     if not episodes or not masters or len(episodes) != len(masters):
         raise ValueError("Each --master needs its own --episode-json and matching G5 receipt")
     rules = validation_resources()
+    packet_paths: set[Path] = set()
+    packet_hashes: set[str] = set()
+    master_hashes: set[str] = set()
     for packet, master in zip(episodes, masters):
         raw = packet.read_bytes()
         episode_hash = hashlib.sha256(raw).hexdigest()
+        canonical = packet.resolve()
+        if canonical in packet_paths or episode_hash in packet_hashes:
+            raise ValueError(f"Duplicate --episode-json: {packet.name}; each master needs a distinct packet")
+        packet_paths.add(canonical)
+        packet_hashes.add(episode_hash)
         episode = json.loads(raw.decode("utf-8"))
         if (not isinstance(episode, dict) or not isinstance(episode.get("episode_id"), str)
                 or not episode["episode_id"].strip()):
@@ -283,6 +291,9 @@ def _validate_release_candidate_qa(
             raise ValueError(f"Missing reviewed video binding in {packet.name}") from exc
         if not isinstance(video, str) or not video.strip() or not master.stat().st_size or reviewed != sha256_file(master):
             raise ValueError(f"Reviewed video does not match master {master.name}")
+        if reviewed in master_hashes:
+            raise ValueError(f"Duplicate master content: {master.name}; aliases are not distinct versions")
+        master_hashes.add(reviewed)
 
         current = [(t, name, r) for t, name, r in receipts
                    if r["episode"]["sha256"] == episode_hash]
@@ -304,8 +315,9 @@ def _validate_release_candidate_qa(
                 if not isinstance(stored, dict) or stored.get("episode_file") != video or stored.get("sha256") != reviewed:
                     raise ValueError(f"Wrong stored video binding in {name}")
 
-    if force or not cover_receipts:
-        return  # An explicit appearance override never replaces final evidence.
+    overrides: list[dict[str, str]] = []
+    if not cover_receipts:
+        return overrides
     policy = json.loads((SCRIPT_DIR.parent / "config/production-policy.json").read_text(encoding="utf-8"))
     cover_spec = policy["cover_typography"]
     allowed_palettes = cover_spec.get("series_allowed_palettes") or []
@@ -314,22 +326,44 @@ def _validate_release_candidate_qa(
             typo = cdata.get("typography") if isinstance(cdata.get("typography"), dict) else {}
             pal = typo.get("palette")
             if isinstance(pal, str) and pal and pal not in allowed_palettes:
+                if force and pal in cover_spec.get("light_override_palettes", []):
+                    if "files" in cdata:
+                        files = cdata["files"]
+                        export = files.get("export") if isinstance(files, dict) else None
+                        if not isinstance(export, dict) or not any(
+                                export.get("sha256") == sha256_file(cover) for cover in covers or []):
+                            raise ValueError(f"Cover export in {cname} does not match a staged cover")
+                    overrides.append({"scope": "light_cover_palette", "receipt": f"qa/{cname}",
+                                      "ratio": rk, "palette": pal})
+                    continue
                 raise ValueError(
                     f"Refusing promotion to release-candidate: cover receipt ({cname}, {rk}) uses light palette "
                     f"{pal!r}, violating unified dark series cover baseline ({allowed_palettes}). "
                     f"Re-compose dark covers ('dark_terracotta' / 'dark_ocean_gold') or pass --force on explicit creator override."
                 )
+    return overrides
 
 
 def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path], *,
-                 release: bool, force: bool = False) -> str:
+                 release: bool, force: bool, covers: list[Path], extra_roots: list[Path],
+                 asserted: str | None = None) -> tuple[str, list[dict[str, str]]]:
+    """Apply the same evidence and status assertion to the inputs and the packaged bytes."""
     try:
-        _validate_release_candidate_qa(qa_files, episodes=episodes, masters=masters, force=release and force)
+        overrides = _validate_release_candidate_qa(
+            qa_files, episodes=episodes, masters=masters, covers=covers, force=release and force)
+        if release:
+            for packet in episodes:
+                if _validate_release_candidate_voice(packet, force=force, extra_roots=extra_roots):
+                    overrides.append({"scope": "non_clone_mandarin", "packet": f"materials/records/{packet.name}"})
+        status = "local_checks_pass"
     except (ValueError, OSError) as exc:
         if release:
             raise
-        return "unverified" if isinstance(exc, _NotReviewed) else "blocked"
-    return "local_checks_pass"
+        status = "unverified" if isinstance(exc, _NotReviewed) else "blocked"
+        overrides = []
+    if asserted is not None and asserted != status:
+        raise ValueError(f"--gate-status cannot override verified state: {status}")
+    return status, overrides
 
 
 def _has_explicit_voice_override(nar: dict[str, Any], gen: dict[str, Any] | None) -> bool:
@@ -352,24 +386,24 @@ def _validate_release_candidate_voice(
     *,
     force: bool = False,
     extra_roots: list[Path] | None = None,
-) -> None:
-    """Block release-candidate promotion when a Mandarin episode uses non-clone TTS without explicit voice_override."""
-    if force or episode_json is None or not episode_json.is_file():
-        return
+) -> bool:
+    """Return True only when promotion actually relies on a CLI voice override."""
+    if episode_json is None or not episode_json.is_file():
+        return False
     ep = _read_optional_json(episode_json)
     if not isinstance(ep, dict):
-        return
+        return False
     nar = ep.get("narration")
     if not isinstance(nar, dict):
-        return
+        return False
     lang_raw = str(nar.get("language") or "zh-CN").strip().lower()
     if not (lang_raw.startswith("zh") or lang_raw == "chinese"):
-        return
+        return False
     if nar.get("voice_type") != "synthetic":
-        return
+        return False
     reuse = nar.get("reuse_record")
     if isinstance(reuse, dict) and str(reuse.get("reference") or "").strip():
-        return
+        return False
 
     gen_data: dict[str, Any] | None = None
     gen_ref = nar.get("generation_record")
@@ -387,7 +421,7 @@ def _validate_release_candidate_voice(
                 break
 
     if _has_explicit_voice_override(nar, gen_data):
-        return
+        return False
 
     if isinstance(gen_data, dict):
         is_clone = (
@@ -410,11 +444,14 @@ def _validate_release_candidate_voice(
         )
 
     if not is_clone:
+        if force:
+            return True
         raise ValueError(
             "Refusing promotion to release-candidate: Mandarin episode uses non-clone voice without explicit "
             "creator voice_override authorization. Synthesize with local IndexTTS-2.5 cloned voice "
             "(scripts/synthesize_indextts2.py) or pass --force on explicit creator override."
         )
+    return False
 
 
 def _list_clean_files(directory: Path | None, exts: set[str] | None = None) -> list[Path]:
@@ -575,8 +612,10 @@ def render_delivery_manifest_md(manifest: dict[str, Any]) -> str:
         "## 4. 审核门禁状态（实测指标与人工观听分开记录）",
     ]
     qa_sum = manifest.get("qa_summary") or {}
+    override = qa_sum.get("creator_override")
     lines += [
         f"- **G1–G5 本地检查**: `{qa_sum.get('gate_status', 'unverified')}`",
+        f"- **创作者授权例外**: `{json.dumps(override, ensure_ascii=False) if override else '无'}`",
         f"- **0–5 s 冷测 (`opening_hook`)**: `{qa_sum.get('opening_hook_status', 'see_qa_dir')}`",
         f"- **双环境听音（耳机 + 手机外放）**: `{qa_sum.get('dual_listening_status', 'see_qa_dir')}`",
         f"- **待确认 / 备注**: {manifest.get('notes', '无') or '无'}",
@@ -810,7 +849,35 @@ def _verify_manifest_files(ep_dir: Path, manifest: dict[str, Any]) -> tuple[list
     return checked, errors
 
 
-def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool) -> None:
+def _creator_override(manifest: dict[str, Any], scopes: list[dict[str, str]]) -> dict[str, Any] | None:
+    """Bind explicit exceptions to verified input hashes, not to mutable tier or generated manifests."""
+    if not scopes:
+        return None
+    inputs = {
+        "slug": manifest["slug"], "videos": manifest["videos"],
+        "covers": manifest["publish_kit"]["covers"], "qa_files": manifest["qa_files"],
+        "materials": manifest["materials"],
+    }
+    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return {"authorization": "explicit_creator_approval_via_--force", "scopes": scopes, "inputs_sha256": digest}
+
+
+def _xiaohongshu_status(covers: list[dict[str, Any]], gate_status: str) -> str:
+    if not any(c.get("ratio") == "4:3" for c in covers):
+        return "needs_4_3_cover"
+    return "ready_for_agent_submission" if gate_status == "local_checks_pass" else "needs_qa"
+
+
+def _write_publish_pair(directory: Path, publish: dict[str, Any]) -> list[dict[str, Any]]:
+    pj, pm = (f"publish_kit/{name}" for name in MANIFEST_FILENAMES["publish_manifest"])
+    return [
+        {"rel_path": pj, **write_json_atomic(directory / pj, publish)},
+        {"rel_path": pm, **write_md_atomic(directory / pm, render_publish_manifest_md(publish))},
+    ]
+
+
+def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool,
+                             promoting: bool = False) -> dict[str, Any]:
     """Recheck packaged evidence, not a caller's old gate label or original absolute paths."""
     if manifest.get("slug") != src.name or manifest.get("manifest_type") != "delivery_manifest":
         raise ValueError("Current episode delivery manifest required")
@@ -828,15 +895,44 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     tracked = {r["rel_path"] for r in manifest.get("qa_files", [])}
     if any(p.relative_to(src).as_posix() not in tracked for p in qa_files):
         raise ValueError("Untracked QA JSON; restage the current episode and receipts")
-    _validate_release_candidate_qa(qa_files, episodes=episodes, masters=masters, force=force)
-    for packet in episodes:
-        _validate_release_candidate_voice(packet, force=force, extra_roots=[src, src / "qa", packet.parent])
-    if not isinstance(manifest.get("qa_summary"), dict):
-        manifest["qa_summary"] = {}
-    manifest["qa_summary"]["gate_status"] = "local_checks_pass"
+    summary = manifest.get("qa_summary")
+    kit = manifest.get("publish_kit")
+    if not isinstance(summary, dict) or not isinstance(kit, dict) or not isinstance(kit.get("covers"), list):
+        raise ValueError("Missing QA summary or publish kit; restage this episode")
+    # Only promotion can grant an exception. Subsequent checks must reproduce it exactly.
+    saved = summary.get("creator_override")
+    gate, scopes = _gate_status(
+        qa_files, episodes, masters, release=True, force=force if promoting else saved is not None,
+        covers=[src / c["rel_path"] for c in kit["covers"]],
+        extra_roots=[src, src / "qa", src / "materials/records"],
+    )
+    expected = _creator_override(manifest, scopes)
+    if promoting:
+        summary.update(gate_status=gate, creator_override=expected)
+    elif saved != expected or summary.get("gate_status") != gate:
+        raise ValueError("Gate status or creator override does not match the current evidence; restage and review")
+
+    pj, pm = (f"publish_kit/{name}" for name in MANIFEST_FILENAMES["publish_manifest"])
+    if not {pj, pm}.issubset({r["rel_path"] for r in kit.get("files", [])}):
+        raise ValueError("Both publish manifests must be tracked")
+    publish = _read_optional_json(src / pj)
+    platforms = publish.get("platforms")
+    xhs = platforms.get("xiaohongshu") if isinstance(platforms, dict) else None
+    if (publish.get("slug") != src.name or publish.get("manifest_type") != "publish_manifest"
+            or publish.get("covers") != kit["covers"] or not isinstance(xhs, dict)
+            or publish.get("landscape_master") != manifest["videos"]["masters"][0]
+            or publish.get("vertical_feed_video") != (manifest["videos"].get("feed_packages") or [{}])[0]):
+        raise ValueError("Publish manifest does not match the staged video or cover bindings")
+    status = _xiaohongshu_status(kit["covers"], gate)
+    if promoting:
+        xhs["status"] = status
+    elif xhs.get("status") != status or (src / pm).read_text(encoding="utf-8") != render_publish_manifest_md(publish):
+        raise ValueError("Publish manifest status or Markdown does not match the verified package")
+    return publish
 
 
 def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, checked: list[dict[str, Any]],
+                                 manifest: dict[str, Any], publish: dict[str, Any], tier: str,
                                  replace: bool = False) -> list[dict[str, Any]]:
     """Copy a whole episode directory to dst_dir via atomic temp sibling with full SHA-256 read-back."""
     if not src_dir.is_dir():
@@ -875,6 +971,21 @@ def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, checked: list[
         copied = {row["rel_path"]: row["destination_sha256"] for row in transferred}
         if any(copied.get(row["rel_path"]) != row["actual_sha256"] for row in checked):
             raise ValueError("Tracked files changed during transfer; recheck before promotion")
+
+        # Finalize both pairs inside the temp sibling. Never expose stale publish hashes.
+        manifest.update(tier=tier, stage=TIER_STAGE_KEYS[tier], destination_dir=str(dst_dir))
+        if tier == "release-candidate":
+            manifest["approved_at_utc"] = utc_now_iso()
+        refreshed = {row["rel_path"]: row for row in _write_publish_pair(tmp_dir, publish)}
+        for row in manifest["publish_kit"]["files"]:
+            if row["rel_path"] in refreshed:
+                row.update(refreshed[row["rel_path"]])
+        dj, dm = MANIFEST_FILENAMES["delivery_manifest"]
+        refreshed[dj] = write_json_atomic(tmp_dir / dj, manifest)
+        refreshed[dm] = write_md_atomic(tmp_dir / dm, render_delivery_manifest_md(manifest))
+        for row in transferred:
+            if info := refreshed.get(row["rel_path"]):
+                row.update(bytes=info["bytes"], destination_sha256=info["sha256"], regenerated=True)
         if dst_dir.exists():
             dst_dir.rename(backup_dir)
         try:
@@ -1156,13 +1267,11 @@ def cmd_stage(args: argparse.Namespace) -> int:
         copy_file = Path(args.publish_copy).resolve() if args.publish_copy else None
         qa_inputs = _list_clean_files(Path(args.qa_dir).resolve(), QA_EXTS) if args.qa_dir else []
         release = target_tier == "release-candidate" and not args.local_only
-        if release:
-            _validate_release_candidate_qa(qa_inputs, episodes=episodes, masters=masters, force=args.force)
-            for packet in episodes:
-                _validate_release_candidate_voice(
-                    packet, force=args.force,
-                    extra_roots=[Path(d).resolve() for d in (args.qa_dir, args.records_dir) if d],
-                )
+        initial_gate, initial_scopes = _gate_status(
+            qa_inputs, episodes, masters, release=release, force=args.force, covers=covers,
+            extra_roots=[Path(d).resolve() for d in (args.qa_dir, args.records_dir) if d],
+            asserted=args.gate_status,
+        )
         script_inputs = _list_clean_files(Path(args.script_dir).resolve(), SCRIPT_EXTS) if args.script_dir else []
         caption_inputs = _list_clean_files(Path(args.captions_dir).resolve(), CAPTION_EXTS) if args.captions_dir else []
         audio_inputs = _list_clean_files(Path(args.audio_dir).resolve(), AUDIO_EXTS) if args.audio_dir else []
@@ -1186,6 +1295,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 "action": "stage",
                 "slug": slug,
                 "tier": target_tier,
+                "gate_status": initial_gate,
                 "destination_dir": str(dest_dir),
                 "counts": {
                     "masters": len(masters),
@@ -1247,14 +1357,16 @@ def cmd_stage(args: argparse.Namespace) -> int:
             packet_paths = [f"materials/records/{p.name}" for p in episodes]
             for row, packet_path in zip(master_rows, packet_paths):
                 row["episode_record"] = packet_path
-            gate_status = _gate_status(
+            gate_status, scopes = _gate_status(
                 [tmp_dir / row["rel_path"] for row in qa_rows],
                 [tmp_dir / rel for rel in packet_paths],
                 [tmp_dir / row["rel_path"] for row in master_rows],
-                release=release, force=args.force,
+                release=release, force=args.force, covers=[tmp_dir / row["rel_path"] for row in cover_rows],
+                extra_roots=[tmp_dir, tmp_dir / "qa", tmp_dir / "materials/records"],
+                asserted=args.gate_status,
             )
-            if args.gate_status and args.gate_status != gate_status:
-                raise ValueError(f"--gate-status cannot override verified state: {gate_status}")
+            if (gate_status, scopes) != (initial_gate, initial_scopes):
+                raise ValueError("Evidence or required exceptions changed during staging; review the inputs again")
 
             now_iso = utc_now_iso()
             # Standard Manifest #3: publish_kit/publish-manifest.json + .md
@@ -1287,8 +1399,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                     "xiaohongshu": {
                         "video_role": "landscape_16_9",
                         "cover_ratio": "4:3",
-                        "status": ("needs_4_3_cover" if not any(c.get("ratio") == "4:3" for c in cover_rows)
-                                   else "ready_for_agent_submission" if gate_status == "local_checks_pass" else "needs_qa"),
+                        "status": _xiaohongshu_status(cover_rows, gate_status),
                     },
                     "youtube": {
                         "video_role": "landscape_16_9",
@@ -1298,10 +1409,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 },
             }
             pj_name, pm_name = MANIFEST_FILENAMES["publish_manifest"]
-            pj_info = write_json_atomic(tmp_dir / "publish_kit" / pj_name, pub_manifest)
-            pm_info = write_md_atomic(tmp_dir / "publish_kit" / pm_name, render_publish_manifest_md(pub_manifest))
-            pk_files.append({"rel_path": f"publish_kit/{pj_name}", **pj_info})
-            pk_files.append({"rel_path": f"publish_kit/{pm_name}", **pm_info})
+            pk_files.extend(_write_publish_pair(tmp_dir, pub_manifest))
 
             # Standard Manifest #2: delivery-manifest.json + .md
             delivery_manifest = {
@@ -1341,6 +1449,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 },
                 "notes": args.notes or "",
             }
+            delivery_manifest["qa_summary"]["creator_override"] = _creator_override(delivery_manifest, scopes)
             dj_name, dm_name = MANIFEST_FILENAMES["delivery_manifest"]
             dj_info = write_json_atomic(tmp_dir / dj_name, delivery_manifest)
             dm_info = write_md_atomic(tmp_dir / dm_name, render_delivery_manifest_md(delivery_manifest))
@@ -1421,7 +1530,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
         if errors:
             print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
             return 1
-        _validate_staged_release(src_dir, manifest, force=args.force)
+        publish = _validate_staged_release(src_dir, manifest, force=args.force, promoting=True)
 
         if args.dry_run:
             print(json.dumps({
@@ -1433,15 +1542,10 @@ def cmd_approve(args: argparse.Namespace) -> int:
             }, ensure_ascii=False, indent=2))
             return 0
 
-        transferred = _transfer_directory_verified(src_dir, dst_dir, checked=checked, replace=args.replace)
-        now_iso = utc_now_iso()
-        if manifest:
-            manifest["tier"] = "release-candidate"
-            manifest["stage"] = "release_candidate"
-            manifest["approved_at_utc"] = now_iso
-            manifest["destination_dir"] = str(dst_dir)
-            write_json_atomic(dst_dir / dj_name, manifest)
-            write_md_atomic(dst_dir / dm_name, render_delivery_manifest_md(manifest))
+        transferred = _transfer_directory_verified(
+            src_dir, dst_dir, checked=checked, replace=args.replace,
+            manifest=manifest, publish=publish, tier="release-candidate",
+        )
 
         # Remove review-pending source ONLY after verified destination integrity
         shutil.rmtree(src_dir)
@@ -1505,7 +1609,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
         if errors:
             print(json.dumps({"status": "verification_failed", "slug": slug, "errors": errors}, ensure_ascii=False, indent=2))
             return 1
-        _validate_staged_release(src_dir, manifest, force=args.force)
+        publish = _validate_staged_release(src_dir, manifest, force=args.force, promoting=src_tier == "review-pending")
 
         if args.dry_run:
             print(json.dumps({
@@ -1518,13 +1622,10 @@ def cmd_archive(args: argparse.Namespace) -> int:
             }, ensure_ascii=False, indent=2))
             return 0
 
-        transferred = _transfer_directory_verified(src_dir, dst_dir, checked=checked, replace=args.replace)
-        if manifest:
-            manifest["tier"] = "archive"
-            manifest["stage"] = "archived"
-            manifest["destination_dir"] = str(dst_dir)
-            write_json_atomic(dst_dir / dj_name, manifest)
-            write_md_atomic(dst_dir / dm_name, render_delivery_manifest_md(manifest))
+        transferred = _transfer_directory_verified(
+            src_dir, dst_dir, checked=checked, replace=args.replace,
+            manifest=manifest, publish=publish, tier="archive",
+        )
 
         work_ids: dict[str, str] = {}
         for pair in args.work_id or []:
@@ -1639,7 +1740,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         errors: list[str] = []
         if manifest:
             checked, errors = _verify_manifest_files(ep_dir, manifest)
-            if not errors and found_tier == "release-candidate":
+            if not errors and found_tier in ("release-candidate", "archive"):
                 try:
                     _validate_staged_release(ep_dir, manifest, force=False)
                 except (ValueError, OSError) as exc:

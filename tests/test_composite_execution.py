@@ -29,6 +29,9 @@ class CompositeExecutionTests(unittest.TestCase):
     def setUp(self):
         self.d = d = copy.deepcopy(self.base)
         self.ids = [s["id"] for s in d["shots"]]
+        # Do not let the generic fixture's single dummy video stand for both model and plate.
+        self.model = next(a for a in d["assets"] if a["id"] == "A2")
+        self.fixture_asset(self.model, "model_3d", "pivot.obj", "v 0 0 0\nv 0 1 0\nv 1 0 0\nf 1 2 3\n")
         plan = {sid: dict(mode="native", model_objects=[], plate_layers=[]) for sid in self.ids}
         shot = d["shots"][1]
         shot.update(modality="controlled_3d", asset_ids=["A2", "A1"])
@@ -124,9 +127,7 @@ class CompositeExecutionTests(unittest.TestCase):
         first.update(modality="controlled_3d", asset_ids=["A2", "A1", "A3", "A4"])
         first["shotbook"]["realism"] = copy.deepcopy(second["shotbook"]["realism"])
         second["asset_ids"] = ["A2", "P2"]
-        model = next(a for a in self.d["assets"] if a["id"] == "A2")
-        self.fixture_asset(model, "model_3d", "pivot.obj", "v 0 0 0\nv 0 1 0\nv 1 0 0\nf 1 2 3\n")
-        self.plate = dict(copy.deepcopy(model), id="P2")
+        self.plate = dict(copy.deepcopy(self.model), id="P2")
         self.fixture_asset(self.plate, "graphic", "bench.svg",
                            '<svg xmlns="http://www.w3.org/2000/svg"><rect width="48" height="64"/></svg>')
         self.d["assets"].append(self.plate)
@@ -190,6 +191,50 @@ class CompositeExecutionTests(unittest.TestCase):
         self.mark_second_native()
         self.rebind()
         self.rejection("unlisted visual input", ENTRY_POINTS)
+
+    def test_flat_simulation_cannot_be_the_model_even_with_a_model_parent(self):
+        self.fixture_asset(self.model, "simulation", "not-a-model.SVG",
+                           '<svg xmlns="http://www.w3.org/2000/svg"><rect width="48" height="64"/></svg>')
+        self.model["origin"]["category"] = "self_rendered"
+        self.rebind()
+        self.rejection("image cannot be a 3D model", ENTRY_POINTS)
+
+    def test_prerendered_model_needs_a_traceable_native_input(self):
+        self.two_hybrids()
+        sim = dict(copy.deepcopy(next(a for a in self.base["assets"] if a["id"] == "A2")), id="SIM")
+        self.d["assets"].append(sim)
+        self.d["shots"][1]["asset_ids"] = ["SIM", "P2"]
+        self.row["model_objects"] = ["SIM"]
+        for view in self.views:
+            view["composite_review"]["shots"][1]["model_objects"] = ["SIM"]
+        self.rebind()
+        self.rejection("traceable native 3D source", ENTRY_POINTS)
+        sim["origin"]["inputs"] = [dict(asset_id="A2", origin_category="self_designed", **self.ref("pivot.obj"))]
+        self.rebind()
+        self.accepted()
+
+    def test_placeholder_cannot_hide_a_shot_input(self):
+        self.mark_second_native()
+        self.plate["id"] = "<Background>"
+        self.d["shots"][1]["asset_ids"] = ["A2", "<Background>"]
+        self.rebind()
+        self.rejection("invalid asset ID", ENTRY_POINTS)
+        self.assertIn("invalid asset ID", str(gates.dependencies(self.d)[2]))
+
+    def test_same_file_under_two_ids_is_not_two_layers(self):
+        self.two_hybrids()
+        alias = dict(copy.deepcopy(self.plate), id="P3")
+        alias["catalog"]["id"] = "fixture-p3"
+        self.d["assets"].append(alias)
+        self.d["shots"][1]["asset_ids"].append("P3")
+        self.row["plate_layers"].append("P3")
+        for view in self.views:
+            view["composite_review"]["shots"][1]["plate_layers"].append("P3")
+        self.rebind()
+        self.rejection("duplicate object/layer source", ENTRY_POINTS)
+        self.fixture_asset(alias, "graphic", "copy.svg", (self.root / "bench.svg").read_text())
+        self.rebind()
+        self.rejection("duplicate object/layer source", ENTRY_POINTS)
 
     def test_two_hybrids_share_a_model_across_distinct_plates(self):
         self.two_hybrids()

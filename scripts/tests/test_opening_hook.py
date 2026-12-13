@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from opening_hook import check_hook_plan, hook_plan_sha256, load_policy, measure, sha256_file, spoken_units, validate_opening_hook
 from opening_alignment_guard import check_opening_plan
@@ -369,7 +370,8 @@ class HookEvidenceTests(unittest.TestCase):
     def test_bound_cold_tested_report_passes(self):
         self.assertEqual(self.run_validate(self.qa(self.write_report())), [])
 
-    def test_current_reports_require_observation_and_plan_binding(self):
+    @patch("opening_hook._probe", return_value=(5, {}, {"index": 1}, 5))
+    def test_current_reports_require_observation_and_plan_binding(self, probe):
         data = current_episode()
         def errors(qa, stage):
             checks = FakeChecks(self.root, qa)
@@ -399,7 +401,8 @@ class HookEvidenceTests(unittest.TestCase):
         cold["matches_selected_visual"] = False
         self.assertTrue(any("selected shot" in e for e in errors(self.qa(evidence()), "G5")))
 
-    def test_paraphrase_is_not_an_independent_board_review(self):
+    @patch("opening_hook._probe", return_value=(5, {}, {"index": 1}, 5))
+    def test_paraphrase_is_not_an_independent_board_review(self, probe):
         data = current_episode()
         rows = data["topic_alignment"]["opening"]["hook"]["candidates"]
         rows[1]["visual_event"] = "同一块冰掉进杯里浮起"
@@ -413,6 +416,134 @@ class HookEvidenceTests(unittest.TestCase):
             checks.duration = lambda *a, **kw: 5.0
             validate_opening_hook(checks, FULL_POLICY, "G3")
             self.assertTrue(any(message in e for e in checks.errors), checks.errors)
+
+    @patch("opening_hook._probe", return_value=(5, {}, {"index": 1}, 5))
+    def test_hook_binds_opening_sources_and_layers_not_tail_only_assets(self, probe):
+        data = current_episode()
+        data["shots"][0]["asset_ids"] = ["model", "plate"]
+        data["shots"].extend([
+            dict(id="SH2", shotbook=dict(start=4, end=5), asset_ids=["cut"]),
+            dict(id="SH3", shotbook=dict(start=5, end=8), asset_ids=["tail"])])
+        data["assets"] = [dict(id=i, file=i + ".blend", sha256="a"*64)
+                          for i in ("model", "plate", "cut", "tail", "texture")]
+        model, plate, cut, tail, texture = data["assets"]
+        model["origin"] = dict(inputs=[dict(asset_id="texture")])
+        layers = dict(SH1=dict(mode="flat", model_objects=["ice"], plate_layers=["plate"],
+                                asset_bindings=dict(ice=dict(asset_id="model", path="/Glass/Ice"))),
+                      SH3=dict(mode="native", model_objects=["tail"], plate_layers=[]))
+        data["design"] = dict(cinematic_2d_background=dict(use=True, composite_shots=layers))
+        cold = dict(self.cold, matches_selected_visual=True, distinct_candidate_events=True,
+                    candidate_comparison="Synthetic three-board comparison only")
+        evidence = self.write_report(cold_test=cold, opening_plan_sha256=hook_plan_sha256(data))
+        qa = self.qa(evidence)
+        qa["opening_hook"]["sample"] = qa["opening_hook"]["final"]
+
+        def errors(stage):
+            checks = FakeChecks(self.root, qa)
+            checks.data, checks.duration = data, lambda *args, **kw: 5.0
+            validate_opening_hook(checks, FULL_POLICY, stage)
+            return checks.errors
+
+        data["assets"].reverse()
+        data["shots"][0]["asset_ids"].reverse()
+        tail["sha256"] = "b"*64
+        layers["SH3"]["model_objects"] = ["new tail"]
+        for stage in ("G3", "G5"):
+            self.assertEqual(errors(stage), [])
+            for obj, key, changed in ((model, "sha256", "c"*64), (plate, "file", "new.png"),
+                                      (cut, "sha256", "d"*64), (texture, "sha256", "e"*64),
+                                      (layers["SH1"]["asset_bindings"]["ice"], "path", "/Glass/Water")):
+                previous, obj[key] = obj[key], changed
+                self.assertIn("stale opening plan", str(errors(stage)), (stage, key))
+                obj[key] = previous
+
+    def make_streams(self, video_s, audio_s, video_offset=0, audio_offset=0):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-itsoffset", str(video_offset),
+                        "-i", f"testsrc2=size=1920x1080:rate=30:duration={video_s}",
+                        "-f", "lavfi", "-itsoffset", str(audio_offset), "-i", f"sine=duration={audio_s}",
+                        "-vsync", "passthrough", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
+                        "-crf", "35", "-c:a", "pcm_s16le" if self.video.suffix == ".mkv" else "aac",
+                        str(self.video)], check=True, capture_output=True, timeout=120)
+
+    def measure_cli(self, data, report):
+        episode = self.root / "episode.json"
+        episode.write_text(json.dumps(data), encoding="utf-8")
+        return subprocess.run([sys.executable, "-X", "utf8", str(Path(__file__).resolve().parents[1] / "opening_hook.py"),
+                               "measure", str(self.video), "--episode", str(episode), "--report", str(report)],
+                              capture_output=True, encoding="utf-8", timeout=120)
+
+    @unittest.skipUnless(HAS_FFMPEG, "ffmpeg/ffprobe unavailable")
+    def test_measure_and_g3_reject_short_or_delayed_tracks_even_with_five_second_container(self):
+        from stage_checks import check_stage
+        data = current_episode()
+        cold = dict(self.cold, matches_selected_visual=True, distinct_candidate_events=True,
+                    candidate_comparison="Synthetic comparison; no human review")
+        for streams in ((1, 5), (5, 1), (5, 5, 1, 0), (5, 5, 0, 1)):
+            with self.subTest(streams=streams):
+                self.make_streams(*streams)
+                report = self.root / "measurement.json"
+                cli = self.measure_cli(data, report)
+                self.assertEqual(cli.returncode, 2, cli.stderr)
+                self.assertIn("both cover", cli.stderr)
+                self.assertFalse(report.exists())
+                if min(streams[:2]) == 1:
+                    diagnostic = measure(self.video, POLICY)
+                    self.assertLessEqual(diagnostic["window_s"][1], 1.001)
+                    self.assertIn("incomplete_opening_av", diagnostic["flags"])
+                # Even a re-hashed report claiming a longer window cannot pass G3.
+                evidence = self.write_report(cold_test=cold, opening_plan_sha256=hook_plan_sha256(data))
+                data["qa"] = dict(opening_hook=dict(sample=dict(evidence=evidence, status="pass")),
+                                  visual_frames=dict(animation=dict(next_action="expand")))
+                errors = check_stage(data, self.root, "G3")
+                self.assertIn("both cover", str(errors))
+                self.assertIn("window exceeds decoded", str(errors))
+
+    @unittest.skipUnless(HAS_FFMPEG, "ffmpeg/ffprobe unavailable")
+    def test_g5_follows_only_verified_master_not_sample_alias_or_outside_path(self):
+        from stage_checks import Checks
+        from video_storage import bind_stored_video
+        # Matroska often omits per-track duration; use actual decoded timestamps.
+        self.video = self.video.with_suffix(".mkv")
+        self.make_streams(5, 5)
+        data = current_episode()
+        data["deliverables"] = dict(video="exports/final.mkv")
+        path = self.root / "reports" / "hook.json"
+        path.parent.mkdir()
+        result = self.measure_cli(data, path)
+        self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
+        report = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(report["video"]["file"], "../exports/final.mkv")
+        report["cold_test"].update(self.cold, matches_selected_visual=True,
+                                   distinct_candidate_events=True, candidate_comparison="Synthetic only")
+        evidence = dict(file="reports/hook.json")
+        data["qa"] = self.qa(evidence)
+        data["qa"]["opening_hook"]["sample"] = data["qa"]["opening_hook"]["final"]
+
+        def errors(stored=None, stage="G5", name="../exports/final.mkv"):
+            report["video"]["file"] = name
+            path.write_text(json.dumps(report), encoding="utf-8")
+            evidence["sha256"] = sha256_file(path)
+            checks = Checks(data, self.root, stored_video=stored)
+            validate_opening_hook(checks, FULL_POLICY, stage)
+            return checks.errors
+
+        self.assertEqual(errors(), [])
+        with tempfile.TemporaryDirectory() as directory:
+            storage = Path(directory).resolve()
+            config = storage / "storage.json"
+            config.write_text(json.dumps(dict(archive_root=str(storage))), encoding="utf-8")
+            destination = storage / "release-candidate" / "synthetic" / "master.mkv"
+            destination.parent.mkdir(parents=True)
+            self.video.rename(destination)
+            stored = bind_stored_video(data, self.root, destination, config=config)
+            self.assertTrue(errors())
+            self.assertEqual(errors(stored), [])
+            self.assertTrue(errors(stored, "G3"))
+            for name in ("../missing/final.mkv", "../alias/../exports/final.mkv", str(self.video), str(destination),
+                         f"../../{storage.name}/release-candidate/synthetic/master.mkv"):
+                self.assertTrue(errors(stored, name=name), name)
+            destination.write_bytes(b"changed after binding")
+            self.assertIn("hash stale", str(errors(stored)))
 
     def test_two_second_observation_does_not_require_finished_sentence(self):
         # Observation evidence and measurement coverage have different jobs.

@@ -11,7 +11,7 @@ from task_scope import cover_keys, validate_scope
 from subject_motion import validate as validate_subject_motion
 from cover_guard import validate_cover_review
 from render_gate import check_baseline, validate_final_execution, validate_roughcut_execution, validate_sample_execution
-from scene_context_guard import hybrid_choice, validate_composite_review
+from scene_context_guard import concrete, dependency_id_errors, hybrid_choice, validate_composite_review
 from topic_selection_guard import validate_topic_selection
 from connection_guard import validate_connection_review
 from feedback_guard import validate_feedback
@@ -132,10 +132,10 @@ def content_scope(data):
 
 def dependencies(data, representative=False):
  """One typed dependency resolver for evidence checks and immutable context binding."""
- errors=[];known={obj(a).get('id') for a in seq(data.get('assets')) if text(obj(a).get('id'))}
+ errors=list(dependency_id_errors(data));known={obj(a).get('id') for a in seq(data.get('assets')) if concrete(obj(a).get('id'))}
  def refs(value,label,present=True):
   if not present:return set()
-  if not isinstance(value,list) or not all(text(i) for i in value):
+  if not isinstance(value,list) or not all(concrete(i) for i in value):
    errors.append(label+' must be an asset-ID list');return set()
   if len(set(value))!=len(value):errors.append(label+' contains duplicate asset IDs')
   if not set(value)<=known:errors.append(label+' dependency cannot be resolved')
@@ -148,7 +148,7 @@ def dependencies(data, representative=False):
  used=set()
  for shot in seq(data.get('shots')):
   shot=obj(shot);ids=refs(shot.get('asset_ids'),'shot '+str(shot.get('id')))
-  if not representative or shot.get('id') in selected_shots:used.update(ids)
+  if concrete(shot.get('id')) and (not representative or shot.get('id') in selected_shots):used.update(ids)
  voice=obj(data.get('narration')).get('asset_id')
  if text(voice):
   if voice not in known:errors.append('narration dependency cannot be resolved')

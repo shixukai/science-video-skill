@@ -1362,15 +1362,42 @@ def check(data, root, stage, *, stored_video=None):
     return errors, notes
 
 
+# Keep this list in step with the checker's direct and transitive local imports.
+# The receipt tests verify that import coverage (including lazy imports) cannot drift.
+VALIDATION_RESOURCE_PATHS = (
+    "scripts/check_episode.py",
+    "scripts/connection_guard.py",
+    "scripts/cover_guard.py",
+    "scripts/episode_reference_guard.py",
+    "scripts/feedback_guard.py",
+    "scripts/global_skill.py",
+    "scripts/label_permission_guard.py",
+    "scripts/narration_wording.py",
+    "scripts/opening_alignment_guard.py",
+    "scripts/opening_hook.py",
+    "scripts/origin_guard.py",
+    "scripts/presentation_checks.py",
+    "scripts/realism_guard.py",
+    "scripts/render_gate.py",
+    "scripts/scene_context_guard.py",
+    "scripts/stage_checks.py",
+    "scripts/subject_motion.py",
+    "scripts/task_scope.py",
+    "scripts/title_wording.py",
+    "scripts/topic_index.py",
+    "scripts/topic_selection_guard.py",
+    "scripts/video_storage.py",
+    "config/production-policy.json",
+    "config/series-profile.json",
+    "assets/production-asset.schema.json",
+    "indexes/rule-owners.json",
+)
+
+
 def validation_resources():
-    """Fingerprint the local rules used by this checker, not external evidence."""
+    """Fingerprint shipped validation rules, not machine-local settings or external evidence."""
     root = Path(__file__).resolve().parents[1]
-    names = (
-        "scripts/task_scope.py", "scripts/check_episode.py", "scripts/stage_checks.py", "scripts/video_storage.py", "scripts/render_gate.py", "scripts/realism_guard.py", "scripts/origin_guard.py", "scripts/topic_selection_guard.py", "scripts/connection_guard.py", "scripts/scene_context_guard.py", "scripts/cover_guard.py", "scripts/feedback_guard.py", "scripts/opening_alignment_guard.py", "scripts/opening_hook.py", "scripts/subject_motion.py", "scripts/presentation_checks.py", "scripts/label_permission_guard.py",
-        "scripts/narration_wording.py", "config/production-policy.json", "config/series-profile.json",
-        "assets/production-asset.schema.json", "indexes/rule-owners.json",
-    )
-    return {name: file_sha256(root / name) for name in names}
+    return {name: file_sha256(root / name) for name in VALIDATION_RESOURCE_PATHS}
 
 
 def main():
