@@ -47,7 +47,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             for title, expected in ((bad, 2), (missing, 2), (good, 0)):
                 row = {"topic": "自行车变速", "title": title,
                        "editorial_screen": fixtures.synthetic_editorial_screen(title),
-                       "duplicate_check": {"index_exists": True, "index_count": 9, "status": "clear"}}
+                       "mechanisms": ["Synthetic shift"],
+                       "duplicate_check": fixtures.synthetic_series_check("自行车变速", title, ["Synthetic shift"])}
                 for command, data in ((["topic-outline"], {"items": [row]}),
                                       (["topic-manifest", "--slug", "test-gear", "--out-dir", tmp], row)):
                     src.write_text(json.dumps(data), encoding="utf-8")
@@ -77,7 +78,8 @@ class DeliverEpisodeTests(unittest.TestCase):
                                    ("进站后，缆车为什么会慢下来？", 0)):
                 row = {"topic": "脱挂式客运索道进站减速", "title_subject": "缆车", "title": text,
                        "editorial_screen": fixtures.synthetic_editorial_screen(text),
-                       "duplicate_check": {"index_exists": True, "index_count": 9, "status": "clear"}}
+                       "mechanisms": ["Synthetic guide"],
+                       "duplicate_check": fixtures.synthetic_series_check("脱挂式客运索道进站减速", text, ["Synthetic guide"])}
                 src.write_text(json.dumps(row), encoding="utf-8")
                 code, result = _run_cli(cmd)
                 self.assertEqual(code, expected, result)
@@ -133,7 +135,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             def row(question):
                 return {"topic":"一般物件","title":question,
                         "editorial_screen":fixtures.synthetic_editorial_screen(question),
-                        "duplicate_check":{"index_exists":True,"index_count":9,"status":"clear"}}
+                        "mechanisms":["Synthetic coupling"],
+                        "duplicate_check":fixtures.synthetic_series_check("一般物件",question,["Synthetic coupling"])}
             good = row("Synthetic reviewed question")
             src.write_text(json.dumps({"items":[good]}), encoding="utf-8")
             self.assertEqual(_run_cli(batch)[0], 0)
@@ -177,7 +180,9 @@ class DeliverEpisodeTests(unittest.TestCase):
             screen.pop("daily_reach")
             reach = screen["engineering_reach"] = fixtures.synthetic_engineering_reach()
             row = {"topic": "Synthetic transport device", "title": screen["depth_review"]["question"],
-                   "duplicate_check": {"status": "clear", "index_count": 2, "index_exists": True},
+                   "mechanisms": ["Synthetic guide"],
+                   "duplicate_check": fixtures.synthetic_series_check(
+                       "Synthetic transport device", screen["depth_review"]["question"], ["Synthetic guide"]),
                    "hook_lab": {"first_visible_change": "10 s, guide separates from carrier"},
                    "editorial_screen": screen}
             for key in ("decisive_frame", "source", None):
@@ -199,6 +204,38 @@ class DeliverEpisodeTests(unittest.TestCase):
                              row["hook_lab"]["first_visible_change"]):
                 self.assertIn(expected, notes)
 
+    def test_series_lookup_round_trip_binds_outline_manifest_and_cli_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            topic_index.upsert_topic_index(root, topic="Unrelated indexed entry", slug="unrelated")
+            buf = io.StringIO()
+            question = "Synthetic reviewed question"
+            with contextlib.redirect_stdout(buf):
+                code = topic_index.main(["check-duplicate", "--archive-root", tmp, "--topic", "Test subject",
+                                         "--title", question, "--mechanisms", "First,Second"])
+            self.assertEqual(code, 0)
+            row = {"topic": "Test subject", "title": question, "mechanisms": ["First", "Second"],
+                   "editorial_screen": fixtures.synthetic_editorial_screen(question),
+                   "duplicate_check": json.loads(buf.getvalue())}
+            src = root / "input.json"
+            for cmd in (["topic-outline"], ["topic-manifest", "--out-dir", tmp, "--slug", "test-subject"]):
+                def run(item, override=()):
+                    src.write_text(json.dumps({"items": [item]} if cmd[0] == "topic-outline" else item),
+                                   encoding="utf-8")
+                    return _run_cli(cmd + ["--input-json", str(src), *override])
+                for patch in ({"topic": "Other object"}, {"mechanisms": ["Other mechanism"]},
+                              {"title": "Other question",
+                               "editorial_screen": fixtures.synthetic_editorial_screen("Other question")}):
+                    code, result = run(dict(row, **patch))
+                    self.assertEqual(code, 2)
+                    self.assertIn("series lookup candidate", str(result))
+                if cmd[0] == "topic-manifest":
+                    self.assertEqual(run(row, ["--mechanisms", "Other"])[0], 2)
+                    self.assertFalse((root / "topic-decision.json").exists())
+                self.assertEqual(run(row)[0], 0)
+            decision = json.loads((root / "topic-decision.json").read_text(encoding="utf-8"))
+            self.assertEqual(decision["duplicate_check"], row["duplicate_check"])
+
     def test_commission_label_alone_is_no_escape(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)/"pitch.json"
@@ -216,6 +253,22 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(_run_cli(cmd)[0],0)
             proof.write_bytes(b'changed')
             self.assertEqual(_run_cli(cmd)[0],2)
+
+    def _receipt(self, episode, **updates):
+        # Synthetic check_episode.py --report shape, not human or audiovisual approval.
+        from check_episode import validation_resources
+        return dict({
+            "schema_version": 1, "kind": "local_check_receipt", "stage": "G5",
+            "result": "local_checks_pass", "exit_code": 0, "errors": [],
+            "episode": {"file": str(episode), "sha256": deliver.sha256_file(episode)},
+            "validation_resources": validation_resources(),
+            "completed_at": "2026-12-10T02:00:00+00:00",
+        }, **updates)
+
+    def _write_receipt(self, files, episode=None):
+        report = files["qa_dir"] / "check-g5-v2.json"
+        report.write_text(json.dumps(self._receipt(episode or files["ep_json"])), encoding="utf-8")
+        return report
 
     def _seed_workspace(self, work: Path, slug: str) -> dict[str, Path]:
         work.mkdir(parents=True, exist_ok=True)
@@ -244,6 +297,8 @@ class DeliverEpisodeTests(unittest.TestCase):
 
         ep_json = work / "episode.json"
         ep_json.write_text(json.dumps({
+            "episode_id": slug, "deliverables": {"video": master.name},
+            "qa": {"reviewed_sha256": {"video": deliver.sha256_file(master)}},
             "title": "电水壶为什么水开就自动断电？",
             "cover_topic": "电水壶双金属片",
             "douyin_collection": {"title": "透视日常造物"},
@@ -279,11 +334,13 @@ class DeliverEpisodeTests(unittest.TestCase):
             work = base / "work"
             files = self._seed_workspace(work, slug)
 
+            self._write_receipt(files)
             # 1. Emit Manifest #1: Topic Decision (.json + .md)
             td_input = work / "topic-input.json"
             td_input.write_text(json.dumps({
                 "editorial_screen": fixtures.synthetic_editorial_screen("电水壶为什么水开就自动断电？"),
-                "duplicate_check": {"status":"clear", "index_exists":True, "index_count":1},
+                "duplicate_check": fixtures.synthetic_series_check(
+                    "电水壶双金属片", "电水壶为什么水开就自动断电？", ["双金属片受热弯曲", "蒸汽导管", "弹片跳闸开关"]),
                 "topic": "电水壶双金属片",
                 "title_subject": "电水壶",
                 "title": "电水壶为什么水开就自动断电？",
@@ -370,6 +427,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(res_loc["status"], "staged_local")
             self.assertTrue((local_out / slug / "delivery-manifest.json").is_file())
             self.assertTrue((local_out / slug / "delivery-manifest.md").is_file())
+            dm = json.loads((local_out / slug / "delivery-manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(dm["qa_summary"]["gate_status"], "unverified")
             local_manifest = local_out / slug / "publish_kit" / "publish-manifest.json"
             local_note = json.loads(local_manifest.read_text(encoding="utf-8"))["platforms"]["xiaohongshu"]
             self.assertEqual(local_note["status"], "needs_4_3_cover")
@@ -429,6 +488,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             dm_rc = json.loads((rc_dir / "delivery-manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(dm_rc["tier"], "release-candidate")
             self.assertEqual(dm_rc["stage"], "release_candidate")
+            self.assertEqual(dm_rc["qa_summary"]["gate_status"], "local_checks_pass")
             self.assertIsNotNone(dm_rc["approved_at_utc"])
             self.assertEqual(res_ap["topic_index_sync"]["counts"]["release_candidate"], 1)
             self.assertEqual(res_ap["topic_index_sync"]["counts"]["review_pending"], 0)
@@ -544,6 +604,96 @@ class DeliverEpisodeTests(unittest.TestCase):
             text = code_path.read_text(encoding="utf-8")
             self.assertIsNone(private_re.search(text), f"Private path in {code_path}")
 
+    def test_release_requires_current_success_for_exact_packet_rules_and_master(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = self._seed_workspace(root / "work", "proof")
+            args = ["stage", "--target", "release-candidate", "--archive-root", str(root),
+                    "--slug", "proof", "--master", str(files["master"]), "--yes"]
+            self.assertEqual(_run_cli(args + ["--force"])[0], 2)
+            args += ["--episode-json", str(files["ep_json"]), "--qa-dir", str(files["qa_dir"])]
+            valid = self._receipt(files["ep_json"])
+            dest = root / "release-candidate" / "proof"
+            report = files["qa_dir"] / "g5.json"
+            for patch in ({"result": None}, {"exit_code": False}, {"exit_code": 1}, {"result": "passed"},
+                          {"errors": ["still blocked"]}, {"stage": "plan"}, {"completed_at": "invalid"},
+                          {"episode": {"sha256": "e" * 64}}, {"validation_resources": {}},
+                          {"stored_video": {"episode_file": files["master"].name, "sha256": "a" * 64}}):
+                with self.subTest(patch=patch):
+                    receipt = dict(valid, **patch)
+                    if "result" in patch and patch["result"] is None:
+                        del receipt["result"]
+                    report.write_text(json.dumps(receipt), encoding="utf-8")
+                    self.assertEqual(_run_cli(args + ["--force"])[0], 2)
+                    self.assertFalse(dest.exists())
+            report.write_text(json.dumps(valid), encoding="utf-8")
+            # A newer or tied failure wins even when sorted filenames or offsets suggest otherwise.
+            failed = files["qa_dir"] / "a-failed.json"
+            for stamp in ("2026-12-10T02:00:00Z", "2026-12-09T23:00:00-04:00"):
+                failed.write_text(json.dumps(dict(valid, completed_at=stamp, result="blocked")), encoding="utf-8")
+                self.assertEqual(_run_cli(args)[0], 2)
+            failed.write_text(json.dumps(dict(valid, episode={}, result="blocked")), encoding="utf-8")
+            self.assertEqual(_run_cli(args)[0], 2)
+            failed.unlink()
+            self.assertEqual(_run_cli(args + ["--dry-run"])[0], 0)
+            files["master"].write_bytes(b"unreviewed replacement")
+            self.assertIn("master", _run_cli(args)[1]["message"])
+            self.assertFalse(dest.exists())
+
+    def test_pending_qa_is_not_a_release_even_with_force_or_a_status_label(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = self._seed_workspace(root / "work", "pending")
+            base = ["--archive-root", str(root), "--slug", "pending", "--yes"]
+            args = ["stage", *base, "--episode-json", str(files["ep_json"]),
+                    "--master", str(files["master"]), "--qa-dir", str(files["qa_dir"]),
+                    "--cover", str(files["cover43"])]
+            self.assertEqual(_run_cli(args + ["--gate-status", "G5_passed"])[0], 2)
+            self.assertEqual(_run_cli(args)[0], 0)
+            staged = root / "review-pending" / "pending"
+            dm = staged / "delivery-manifest.json"
+            pm = staged / "publish_kit" / "publish-manifest.json"
+            self.assertEqual(json.loads(dm.read_text())["qa_summary"]["gate_status"], "unverified")
+            self.assertEqual(json.loads(pm.read_text())["platforms"]["xiaohongshu"]["status"], "needs_qa")
+            self.assertEqual(_run_cli(["approve", *base, "--force"])[0], 2)
+            receipt = self._receipt(files["ep_json"], result="blocked", exit_code=1)
+            (files["qa_dir"] / "failed.json").write_text(json.dumps(receipt), encoding="utf-8")
+            self.assertEqual(_run_cli(args + ["--replace"])[0], 0)
+            manifest = json.loads(dm.read_text())
+            self.assertEqual(manifest["qa_summary"]["gate_status"], "blocked")
+            manifest["qa_summary"]["gate_status"] = "G5_passed"
+            dm.write_text(json.dumps(manifest), encoding="utf-8")
+            self.assertEqual(_run_cli(["approve", *base])[0], 2)
+            self.assertEqual(_run_cli(["archive", *base, "--source", "review-pending",
+                                       "--allow-skip-review", "--force"])[0], 2)
+            self.assertTrue(staged.is_dir())
+            self.assertFalse((root / "archive" / "pending").exists())
+            self.assertFalse((root / "release-candidate" / "pending").exists())
+
+    def test_each_language_needs_its_own_packet_and_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = self._seed_workspace(root / "work", "dual")
+            self._write_receipt(files)
+            second = root / "other-language.mp4"
+            second.write_bytes(b"independent-language-master")
+            packet = root / "episode-en.json"
+            packet.write_text(json.dumps({"episode_id": "dual-en", "deliverables": {"video": second.name},
+                                         "qa": {"reviewed_sha256": {"video": deliver.sha256_file(second)}}}))
+            base = ["--archive-root", str(root), "--slug", "dual", "--yes"]
+            args = ["stage", *base, "--master", str(files["master"]), "--master", str(second),
+                    "--episode-json", str(files["ep_json"]), "--qa-dir", str(files["qa_dir"])]
+            target = ["--target", "release-candidate"]
+            self.assertEqual(_run_cli(args + target)[0], 2)
+            args += ["--episode-json", str(packet)]
+            self.assertEqual(_run_cli(args + target)[0], 2)
+            (files["qa_dir"] / "check-en.json").write_text(json.dumps(self._receipt(packet)))
+            self.assertEqual(_run_cli(args)[0], 0)
+            self.assertEqual(_run_cli(["approve", *base])[0], 0)
+            self.assertEqual(_run_cli(["inspect", *base[:-1]])[0], 0)
+            (root / "release-candidate" / "dual" / second.name).write_bytes(b"changed")
+            self.assertEqual(_run_cli(["archive", *base, "--force"])[0], 1)
+
     def test_release_candidate_blocks_failed_g5_receipt_and_light_cover_palette(self):
         slug = "20261210-rc-gate-check"
         with tempfile.TemporaryDirectory() as tmp:
@@ -554,14 +704,9 @@ class DeliverEpisodeTests(unittest.TestCase):
 
             # 1. Blocked G5 check receipt prevents direct stage into release-candidate
             g5_blocked = files["qa_dir"] / "check-g5-v1.json"
-            g5_blocked.write_text(json.dumps({
-                "schema_version": 1,
-                "kind": "local_check_receipt",
-                "stage": "G5",
-                "result": "blocked",
-                "exit_code": 1,
-                "completed_at": "2026-12-10T01:00:00+00:00",
-            }), encoding="utf-8")
+            blocked = self._receipt(files["ep_json"], result="blocked", exit_code=1,
+                                    completed_at="2026-12-10T01:00:00+00:00")
+            g5_blocked.write_text(json.dumps(blocked), encoding="utf-8")
             rc_blk, res_blk = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -569,6 +714,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "--target", "release-candidate",
                 "--master", str(files["master"]),
                 "--qa-dir", str(files["qa_dir"]),
+                "--episode-json", str(files["ep_json"]),
                 "--yes",
             ])
             self.assertEqual(rc_blk, 2)
@@ -577,14 +723,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertFalse((archive_root / "release-candidate" / slug).exists())
 
             # Newer passing G5 receipt clears the G5 block, but a light-palette cover receipt is still blocked
-            (files["qa_dir"] / "check-g5-v2.json").write_text(json.dumps({
-                "schema_version": 1,
-                "kind": "local_check_receipt",
-                "stage": "G5",
-                "result": "passed",
-                "exit_code": 0,
-                "completed_at": "2026-12-10T02:00:00+00:00",
-            }), encoding="utf-8")
+            self._write_receipt(files)
             light_cov = files["qa_dir"] / "cover_3x4_v1_receipt.json"
             light_cov.write_text(json.dumps({
                 "schema_version": 1,
@@ -599,6 +738,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "--target", "release-candidate",
                 "--master", str(files["master"]),
                 "--qa-dir", str(files["qa_dir"]),
+                "--episode-json", str(files["ep_json"]),
                 "--yes",
             ])
             self.assertEqual(rc_lgt, 2)
@@ -619,6 +759,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "--target", "release-candidate",
                 "--master", str(files["master"]),
                 "--qa-dir", str(files["qa_dir"]),
+                "--episode-json", str(files["ep_json"]),
                 "--yes",
             ])
             self.assertEqual(rc_ok, 0, res_ok)
@@ -658,6 +799,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             }
             files["ep_json"].write_text(json.dumps(ep_data, ensure_ascii=False, indent=2), encoding="utf-8")
 
+            self._write_receipt(files)
             # Direct release-candidate staging MUST block silent non-clone Chinese voice
             rc_blk, res_blk = _run_cli([
                 "stage",
@@ -713,6 +855,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             }
             ov_ep_path = work / "episode_override.json"
             ov_ep_path.write_text(json.dumps(ep_ov, ensure_ascii=False, indent=2), encoding="utf-8")
+            self._write_receipt(files, ov_ep_path)
             rc_ov, res_ov = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -749,6 +892,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "generation_record": {"file": "qa/tts-record-idx.json"},
             }
             files["ep_json"].write_text(json.dumps(ep_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            self._write_receipt(files)
             rc_ok, res_ok = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),
@@ -785,6 +929,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             })
             q3_ep_path = work / "episode_q3.json"
             q3_ep_path.write_text(json.dumps(ep_q3, ensure_ascii=False, indent=2), encoding="utf-8")
+            self._write_receipt(files, q3_ep_path)
             rc_q3, res_q3 = _run_cli([
                 "stage",
                 "--archive-root", str(archive_root),

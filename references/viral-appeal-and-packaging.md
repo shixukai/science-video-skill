@@ -94,15 +94,16 @@ List the film's 3–5 strongest visual moments (climax reveal, cutaway, breakage
 
 ### Run the hook lab at G1
 
-1. Record >= `min_candidates` genuinely distinct candidates across >= 2 patterns in `topic_alignment.opening.hook.candidates` (comparing different visual events, not reworded lines on one image) with concrete `lost_because`. If two candidates share a first frame, name the distinct visible event that unfolds next in `visual_event`. The selected candidate must carry the actual opening pattern and spoken line.
+1. Record >= `min_candidates` genuinely distinct candidates across >= 2 patterns in `topic_alignment.opening.hook.candidates` (comparing different visual events, not reworded lines on one image) with concrete `lost_because`. For workflow 3, give **every** candidate a `visual_event` (what visibly changes or results). A shared first frame can lead to genuinely different actions; paraphrases of one action do not count. Use the winning row’s exact `pattern`, `first_line`, `first_frame`, `source_shot_id` and `visual_event` in the hook. Its ID must lead both `opening.shot_ids` and the storyboard; use the first shot’s `shotbook.action` verbatim for that event. Losing ideas need no production shot IDs.
 2. Fill the winning hook's `pattern`, `host_relation` (+ `host_system`/`whole_to_part_bridge`), `first_frame`, `frame0_motion`, `first_sound`, `first_line`, `payload_clause`, `tension`, `muted_read`, `phone_read`, `source_shot_id`, `return_in_body`, `format` (`id`, `familiar_shell`, `unpredictable_variable`), and `trust_cue`.
 3. Time `first_line` aloud at warm conversational pace (`<= 20` spoken units / `~3.5 s`, no harsh/blunt phrasing or telegraphese); revise text rather than warping TTS rate.
 
 ### Produce and test the hook first
 
 - Build the 0–5 s hook sample at final HD quality/fps first with whole-track leading silence trimmed so narration starts `<= 0.35 s` (zero fades, frame-0 event sound).
-- Measure with `python -X utf8 scripts/opening_hook.py measure <export> --captions <srt> --preview-dir <dir> --report <new.json>` (keep local previews local; fix flags or justify real exceptions).
+- Measure with `python -X utf8 scripts/opening_hook.py measure <export> --episode <episode.json> --captions <srt> --preview-dir <dir> --report <new.json>` (keep local previews local; fix flags or justify real exceptions).
 - **Cold two-second test:** An independent reviewer with zero script/package exposure plays 0–2 s muted first (recording `muted_at_1s`, `muted_at_2s`, `would_stop`, `tension_or_question`, `host_system_seen`/`part_in_whole_clear`), then replays with sound/captions through 5 s and the first body payoff (`object_named`, `sound_at_2s`). Bind the passed report in `qa.opening_hook.sample` before G3 expansion and `qa.opening_hook.final` before G5. Failed cold tests return to the hook lab.
+- Workflow 3 checks the plan from G1 and binds both reports to that episode and opening (`opening_plan_sha256` from `--episode`). **After** recording the blind observations, check the observed action against the selected shot (`cold_test.matches_selected_visual`). On the sample, also compare the candidate boards without narration or captions; record `cold_test.candidate_comparison` (which subject, action or outcome changes) and `distinct_candidate_events`. Reject relabeled copies. Text checks cannot prove visual difference. The opening sample need not be the high-risk G3 segment. Record the independent `cold_test.review_task_id`. No free-text exemption for a current complete episode; local/chapter work and legacy plans retain their scope.
 
 ### Keep the hook honest
 

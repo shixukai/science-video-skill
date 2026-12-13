@@ -37,7 +37,7 @@ def selection_context_sha256(data):
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
-def series_check_issue(check):
+def series_check_issue(check, *, topic, question, mechanisms):
     """Keep archive coverage distinct from the public saturation assessment."""
     row = obj(check)
     status = row.get("status")
@@ -50,12 +50,33 @@ def series_check_issue(check):
         return "series index unchecked or empty"
     if status == "possible_overlap" and "matches" in row and row["matches"] != []:
         return "series lookup found duplicate matches, not just a possible overlap"
-    if status == "possible_overlap" and row.get("distinct_angle_verified") is True and meaningful(row.get("note")):
-        return None
-    if status != "clear":
+    if status == "possible_overlap":
+        if row.get("distinct_angle_verified") is not True or not meaningful(row.get("note")):
+            return "series lookup unresolved or missing the reviewed distinction"
+    elif status != "clear":
         return "series lookup unresolved or missing the reviewed distinction"
-    if any(field in row and row[field] != [] for field in ("matches", "warnings")):
+    elif any(field in row and row[field] != [] for field in ("matches", "warnings")):
         return "series lookup clear contradicts recorded matches or warnings"
+
+    # Bind actual check-duplicate output to the pitch, not a packaging title or optional slug.
+    candidate = obj(row.get("candidate"))
+    for name, expected in (("topic", topic), ("title", question)):
+        if (not meaningful(expected) or expected.strip().startswith("<")
+                or not isinstance(candidate.get(name), str)
+                or candidate[name].strip() != expected.strip()):
+            return f"series lookup candidate {name} missing or different; rerun check-duplicate"
+
+    # CLI reports one string; the decision stores a list. Preserve case and signs.
+    def keywords(value):
+        return {k.strip() for k in re.split(r"[、,，;；]", value) if k.strip()}
+
+    recorded = candidate.get("mechanisms")
+    if (not seq(mechanisms) or not isinstance(recorded, str)
+            or not all(meaningful(k) and not k.strip().startswith("<") for k in mechanisms)):
+        return "series lookup candidate mechanisms required; rerun check-duplicate"
+    expected_keys = keywords("、".join(mechanisms))
+    if not expected_keys or keywords(recorded) != expected_keys:
+        return "series lookup candidate mechanisms differ; rerun check-duplicate"
     return None
 
 
@@ -97,26 +118,28 @@ def editorial_screen_errors(screen, question=None, *, title_subject=None):
             parsed = urlparse(value)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 return ""
-            host = parsed.hostname.removeprefix("www.")
+            host = parsed.hostname.rstrip(".").removeprefix("www.")
             path = parsed.path.strip("/")
             parts = path.split("/")
-            if host in ("youtube.com", "m.youtube.com", "youtu.be", "youtube-nocookie.com"):
+            if host in ("youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "youtube-nocookie.com"):
                 video = ""
                 if host == "youtu.be" and len(parts) == 1:
                     video = parts[0]
                 elif path == "watch":
-                    video = parse_qs(parsed.query).get("v", [""])[0]
+                    ids = set(parse_qs(parsed.query, keep_blank_values=True).get("v", []))
+                    if len(ids) == 1:
+                        video = ids.pop()
                 elif len(parts) == 2 and parts[0] in ("shorts", "embed", "live"):
                     video = parts[1]
                 return "youtube:" + video if re.fullmatch(r"[A-Za-z0-9_-]{11}", video) else ""
-            if host in ("douyin.com", "iesdouyin.com"):
+            if host in ("douyin.com", "m.douyin.com", "iesdouyin.com", "m.iesdouyin.com"):
                 match = re.fullmatch(r"(?:share/)?video/([0-9]+)", path)
                 modal_ids = parse_qs(parsed.query).get("modal_id", [])
                 video_ids = set(modal_ids + ([match[1]] if match else []))
                 if len(video_ids) == 1 and re.fullmatch(r"[0-9]+", next(iter(video_ids))):
                     return "douyin:" + next(iter(video_ids))
                 return ""
-            if host == "v.douyin.com":
+            if host in ("v.douyin.com", "b23.tv", "bili2233.cn"):
                 return ""  # Resolve the short link before claiming a distinct work.
             if host in ("bilibili.com", "m.bilibili.com"):
                 if match := re.fullmatch(r"video/(BV[A-Za-z0-9]+|av[0-9]+)", path):
@@ -214,8 +237,8 @@ def editorial_screen_errors(screen, question=None, *, title_subject=None):
                 errors.append(f"comparison {i} needs {field}")
         compared = [item.get(field) for field in ("answer", "visible_proof", "remaining_gap")]
         if all(filled(value) for value in compared):
-            # Keep signs, decimal points, units and other meaningful punctuation.
-            signature = tuple(" ".join(value.casefold().split()).rstrip(".,!?;。，！？；") for value in compared)
+            # Unit and chemical-symbol case matters (mW/MW, Co/CO), as do signs and decimals.
+            signature = tuple(" ".join(value.split()).rstrip(".,!?;。，！？；") for value in compared)
             if signature in evidence_descriptions:
                 errors.append(f"comparison {i} repeats the same evidence description; document each inspected work")
             evidence_descriptions.add(signature)
@@ -261,10 +284,17 @@ def validate_topic_selection(checks):
         else:
             from topic_index import editorial_exclusion
         exclusion = editorial_exclusion(current.get("title"), current.get("question"), current.get("subject"),
+                                        card.get("topic"), *seq(card.get("mechanisms")),
                                         card.get("conflict_or_question"), card.get("causal_visualization"),
                                         *editorial_subject_fields(card.get("editorial_screen")))
         need(not exclusion, f"creator excluded this automatic topic ({exclusion})")
-        lookup_issue = series_check_issue(card.get("duplicate_check"))
+        # Preserve signed anchors: new editorial metadata belongs on the card.
+        # If the current anchor already specifies the subject, it must agree.
+        chosen_topic = card.get("topic", current.get("subject"))
+        if current.get("subject") is not None:
+            need(chosen_topic == current["subject"], "series lookup subject differs from current topic")
+        lookup_issue = series_check_issue(card.get("duplicate_check"), topic=chosen_topic,
+                                          question=current.get("question"), mechanisms=card.get("mechanisms"))
         if lookup_issue:
             need(False, lookup_issue)
         for issue in editorial_screen_errors(card.get("editorial_screen"), current.get("question"), title_subject=subject):

@@ -89,6 +89,7 @@
     "status": "unchecked",
     "index_exists": false,
     "index_count": 0,
+    "candidate": null,
     "note": ""
   },
   "primary_sources": [

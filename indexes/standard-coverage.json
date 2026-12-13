@@ -7,7 +7,7 @@
     {
       "owner_id": "topic",
       "file": "references/topic-contract.md",
-      "sha256": "85fb14a2194418def48cb6ac7cccb04deaeffb96e57ef73857cc79b0f9e26b9d",
+      "sha256": "52aee4643af0c1d54a6847e00f91d6df024b25b7f7c49ca1784bd34cae419ae5",
       "anchors": [
         "preserve-the-original-topic-question-type-and-delivery-scope-during-local-revisions",
         "preserve-the-original-anchor",
@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "8c6eee62ef99d3aad46bbbafb40ff845bce07aa52fa8e8bec2796fa799fdd279",
+      "sha256": "b769107f04ad85cd9110ed0d228e7b0bc9330d3b32865078251f60d57a6a2ca3",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -93,7 +93,7 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "ad4f05ac1760f0fda7b35471a321f4054bf0d6f32459aa8ad851776eb811311e",
+      "sha256": "e3364d364fc86a88bfe5db12b2be1149be08fa9c29a8dce5924205e604d543fe",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "2dcb56b83609d70a3a496864053ded3bfe53d129719d520852dfd24d7b95ceb1",
+      "sha256": "126b0e97972ca7cf747e7aa90441391f3d39570c7ddc6cd1cdb579140abe128d",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
@@ -197,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "85860a8dbb8579cb300f38de2060c0e71315620a21ae582e4ce9c5904e9afc4a",
+      "sha256": "bdc391310e05fffaec6eed0b8c84456e64363b13b44cd3890d35badce6e277db",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",

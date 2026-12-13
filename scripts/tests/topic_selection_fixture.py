@@ -53,6 +53,13 @@ def synthetic_editorial_screen(question="Synthetic topic question"):
     }
 
 
+def synthetic_series_check(topic, question, mechanisms):
+    """Mirror topic_index.check-duplicate's candidate, not a bare status."""
+    return {"status":"clear", "index_exists":True, "index_count":1,
+            "candidate":{"topic":topic, "title":question, "mechanisms":"、".join(mechanisms),
+                         "query":"", "slug":""}, "matches":[], "warnings":[]}
+
+
 def attach_topic_selection_fixture(data):
     brief=data.setdefault('brief',{});brief.setdefault('audience','Synthetic ordinary adult fixture')
     prior=brief.setdefault('audience_start',{})
@@ -61,6 +68,8 @@ def attach_topic_selection_fixture(data):
     targets=brief.setdefault('understanding_targets',{})
     if not targets.get('transfer'): targets['transfer']='Synthetic comparison payoff'
     data.setdefault('topic',{}).setdefault('current',{}).setdefault('question','Synthetic topic question')
+    topic = data['topic']['current'].get('subject', 'Synthetic object')
+    mechanisms = ['Synthetic feed synchronization', 'Synthetic load compensation']
     ident='TOPIC_SELECTION_SYNTHETIC'
     sources=data.setdefault('sources',[])
     if not any(s.get('id')==ident for s in sources):
@@ -74,7 +83,8 @@ def attach_topic_selection_fixture(data):
                        'constraints':'Synthetic scope limits; no real production','blocking_gaps':[]},
         'alternatives':[{'question':'A different synthetic question','not_selected_reason':'Synthetic comparison of audience entry and visible payoff, not actual interest evidence'}],
         'editorial_screen':synthetic_editorial_screen(data['topic']['current']['question']),
-        'duplicate_check':{'status':'clear', 'index_exists':True, 'index_count':1},
+        'topic':topic, 'mechanisms':mechanisms,
+        'duplicate_check':synthetic_series_check(topic, data['topic']['current']['question'], mechanisms),
         'interest_basis':'editorial_hypothesis','audience_evidence':[],'disqualifiers':[],
         'review':{'status':'selected','reviewer':'synthetic editor, not a real review','reason':'Synthetic test of selection structure only'}}
     refresh_topic_selection_fixture(data)

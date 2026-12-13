@@ -117,9 +117,58 @@ def spoken_units(text):
     return cjk + words
 
 
-def check_hook_plan(opening, policy):
+def _current(data):
+    # Only the untouched historical contract may omit the feed records.
+    version = data.get("workflow_version", 2)
+    return not (type(version) is int and version == 2)
+
+
+def _exemption_error(data, record):
+    # Two free-text fields do not establish a commissioned exception.
+    if _current(data):
+        return "opening hook: not_applicable cannot waive a workflow 3 episode"
+    if not all(concrete(record.get(k)) for k in ("commission_reference", "not_applicable_reason")):
+        return "opening hook: not_applicable needs the commission reference and concrete non-feed reason"
+    return None
+
+
+def episode_hook_errors(data):
+    """One feed-plan entry point for episode stages and the standalone CLI."""
+    version = data.get("workflow_version", 2)
+    if type(version) is not int or version not in (2, 3):
+        return ["opening hook: workflow_version must be 2 or 3"]
+    if obj(data.get("scope")).get("kind") in ("local_sample", "chapter"):
+        return []
+    opening = obj(obj(data.get("topic_alignment")).get("opening"))
+    record = obj(obj(data.get("qa")).get("opening_hook"))
+    if record.get("status") == "not_applicable":
+        error = _exemption_error(data, record)
+        return [error] if error else []
+    if "hook" not in opening:
+        return ["opening hook: complete episode requires opening.hook"] if _current(data) else []
+    return check_hook_plan(opening, load_policy(), episode=data)
+
+
+def hook_plan_sha256(data):
+    """Bind the opening, not later QA verdicts or an unrelated high-risk sample."""
+    opening = obj(obj(data.get("topic_alignment")).get("opening"))
+    ids = opening.get("shot_ids")
+    shots = data.get("shots")
+    rows = []
+    for shot in shots if isinstance(shots, list) else []:
+        if isinstance(ids, list) and concrete(obj(shot).get("id")) and shot["id"] in ids:
+            book = obj(shot.get("shotbook"))
+            rows.append([shot["id"], shot.get("asset_ids"),
+                         {k: book.get(k) for k in ("subject", "action", "framing", "start", "end", "beats")}])
+    context = [data.get("episode_id"), data.get("workflow_version"), opening, rows]
+    return hashlib.sha256(json.dumps(context, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
+def check_hook_plan(opening, policy, *, episode=None):
     """Plan-level structure for a newly designed hook; never a judgment of appeal."""
     hook = obj(opening.get("hook"))
+    current = episode is None or _current(episode)
     errors = []
     def need(ok, message):
         if not ok:
@@ -128,6 +177,20 @@ def check_hook_plan(opening, policy):
                 "tension", "muted_read", "phone_read"):
         need(concrete(hook.get(key)), "hook." + key + " concrete plan required")
     need(hook.get("pattern") in PATTERNS, "hook.pattern must be one of " + "/".join(PATTERNS))
+    if current:
+        source = hook.get("source_shot_id")
+        need(concrete(source), "hook.source_shot_id required")
+        need(concrete(hook.get("visual_event")), "hook.visual_event required")
+        if episode is not None:
+            shots = episode.get("shots")
+            first = obj(shots[0]) if isinstance(shots, list) and shots else {}
+            ids = opening.get("shot_ids")
+            need(concrete(source) and source == first.get("id") and isinstance(ids, list) and ids[:1] == [source]
+                 and sum(obj(s).get("id") == source for s in shots) == 1,
+                 "source_shot_id must identify the unique first shot of the opening and storyboard")
+            action = obj(first.get("shotbook")).get("action")
+            need(concrete(action) and hook.get("visual_event") == action,
+                 "hook.visual_event must match the first shotbook.action")
     if any(k in hook for k in ("host_relation", "host_system", "whole_to_part_bridge")):
         relation = hook.get("host_relation")
         need(relation in HOST_RELATIONS, "hook.host_relation must be one of " + "/".join(HOST_RELATIONS))
@@ -202,13 +265,16 @@ def check_hook_plan(opening, policy):
             return re.sub(r"(?<=[㐀-鿿])[ ,，]+(?=[㐀-鿿])", "", key)
         by_frame = {}
         distinct_events = set()
-        for raw in candidates:
+        for index, raw in enumerate(candidates):
             candidate = obj(raw)
             frame = scene_key(candidate.get("first_frame"))
             event = scene_key(candidate.get("visual_event"))
             if frame:
                 by_frame.setdefault(frame, []).append(event)
-                distinct_events.add(event or frame)
+                if current:
+                    need(bool(event), f"candidate {index + 1} visual_event required; first-frame prose is not event evidence")
+                if event or not current:
+                    distinct_events.add(event or frame)
         need(len(distinct_events) >= minimum, "hook candidates need distinct visual events, not relabeled copies")
         for events in by_frame.values():
             if len(events) > 1:
@@ -216,6 +282,10 @@ def check_hook_plan(opening, policy):
                      "same first_frame candidates need explicit distinct visual events for each")
         if len(selected) == 1:
             chosen = selected[0]
+            if current:
+                for key in ("source_shot_id", "first_frame", "visual_event"):
+                    need(concrete(chosen.get(key)) and chosen[key] == hook.get(key),
+                         "selected candidate " + key + " must match the opening plan")
             need(chosen.get("pattern") == hook.get("pattern"),
                  "selected candidate pattern must match the opening plan")
             need(concrete(line) and concrete(chosen.get("first_line"))
@@ -322,7 +392,7 @@ def _previews(path, out_dir, stem, rel):
     }
 
 
-def measure(video, policy, captions=None, preview_dir=None, report_path=None, host_relation=None):
+def measure(video, policy, captions=None, preview_dir=None, report_path=None, host_relation=None, *, episode=None):
     if host_relation is not None and host_relation not in HOST_RELATIONS:
         raise ValueError("host_relation must be one of " + "/".join(HOST_RELATIONS))
     video = Path(video)
@@ -394,6 +464,10 @@ def measure(video, policy, captions=None, preview_dir=None, report_path=None, ho
     }
     if host_relation is not None:
         report["host_relation"] = host_relation
+    if episode is not None and _current(episode):
+        report["opening_plan_sha256"] = hook_plan_sha256(episode)
+        report["cold_test"].update(matches_selected_visual=None, distinct_candidate_events=None,
+                                   candidate_comparison="")
     return report
 
 
@@ -416,10 +490,18 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
          "hook report schema_version must be integer 1")
     video = obj(report.get("video"))
     media = (path.parent / video["file"]).resolve() if concrete(video.get("file")) else None
-    need(media is not None and media.is_file() and media.is_relative_to(checks.root),
-         "measured video (path relative to the report) must exist inside the episode")
-    if media is not None and media.is_file():
+    data = obj(getattr(checks, "data", {}))
+    current = _current(data)
+    if need(media is not None and media.is_relative_to(checks.root) and media.is_file(),
+            "measured video (path relative to the report) must exist inside the episode"):
         need(video.get("sha256") == sha256_file(media), "measured video hash stale")
+        if current:
+            duration = checks.duration(media, label="opening hook " + label, formal_output=True)
+            need(finite(duration) and duration >= 5 - 0.05,
+                 "review media must cover the 0–5 s hook")
+    if current:
+        need(report.get("opening_plan_sha256") == hook_plan_sha256(data),
+             "missing or stale opening plan; measure with --episode")
     if expected_sha is not None:
         need(video.get("sha256") == expected_sha, "hook report must measure the current reviewed final video")
     window = report.get("window_s")
@@ -434,6 +516,13 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
         need(concrete(exceptions.get(flag)), "unresolved technical flag " + str(flag) +
              "; repair the opening or record a concrete scientific/commission exception")
     cold = obj(report.get("cold_test"))
+    if current:
+        need(concrete(cold.get("review_task_id")), "independent cold review_task_id required")
+        need(cold.get("matches_selected_visual") is True,
+             "after blind playback, compare the observed action with the selected shot")
+        if label == "sample":
+            need(cold.get("distinct_candidate_events") is True and concrete(cold.get("candidate_comparison")),
+                 "after blind playback, compare the actual candidate boards; different text is not proof")
     need(cold.get("status") == "pass", "cold two-second test failed/unreviewed")
     need(cold.get("context") == "cold_view", "cold two-second test must be a first view without script/package context")
     need(cold.get("method") in COLD_METHODS, "normal-speed continuous audiovisual cold view required")
@@ -456,22 +545,20 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
 
 
 def validate_opening_hook(checks, policy, stage):
-    """Required for complete episodes whose record carries qa.opening_hook (new template).
-
-    Chapter and local-sample scopes keep their own scope; they do not need a
-    new feed hook unless the commission makes them a complete feed film.
-    """
+    """G3 expansion and G5 use separate, plan-bound evidence for current episodes."""
     qa = checks.qa
-    if "opening_hook" not in qa:
-        return
     data = obj(getattr(checks, "data", {}))
     if obj(data.get("scope")).get("kind", "episode") != "episode":
+        return
+    if "opening_hook" not in qa:
+        checks.need(not _current(data), "opening hook: qa.opening_hook required for complete episode")
         return
     record = obj(qa.get("opening_hook"))
     hook_policy = policy["opening_hook"]
     if record.get("status") == "not_applicable":
-        checks.need(concrete(record.get("not_applicable_reason")) and concrete(record.get("commission_reference")),
-                    "opening hook: not_applicable needs the commission reference and concrete non-feed reason")
+        error = _exemption_error(data, record)
+        if error:
+            checks.need(False, error)
         return
     plan_hook = obj(obj(obj(data.get("topic_alignment")).get("opening")).get("hook"))
     host_relation = plan_hook.get("host_relation") if "host_relation" in plan_hook else None
@@ -479,6 +566,8 @@ def validate_opening_hook(checks, policy, stage):
         _validate_report(checks, record.get("sample"), "sample", hook_policy, host_relation=host_relation)
     else:
         expected = obj(qa.get("reviewed_sha256")).get("video")
+        if _current(data):
+            checks.need(concrete(expected), "opening hook: reviewed final video hash required")
         _validate_report(checks, record.get("final"), "final", hook_policy,
                          expected_sha=expected, host_relation=host_relation)
         checks.need(record.get("status") == "pass", "opening hook: final opening hook status must be pass")
@@ -490,6 +579,7 @@ def main(argv=None):
     m = sub.add_parser("measure", help="measure the first seconds of an actual export")
     m.add_argument("video", type=Path)
     m.add_argument("--captions", type=Path, help="SRT/VTT/ASS caption file used by this export")
+    m.add_argument("--episode", type=Path, help="bind sample/final report to the current episode opening (workflow 3)")
     m.add_argument("--preview-dir", type=Path, help="write local phone-feed strip and 0-3 s feed clip here")
     m.add_argument("--host-relation", choices=HOST_RELATIONS,
                    help="standalone subject or part_of_host subsystem requiring macro host-to-part orientation")
@@ -501,7 +591,10 @@ def main(argv=None):
         policy = load_policy()
         if args.command == "plan":
             data = json.loads(args.episode.read_text(encoding="utf-8"))
-            errors = check_hook_plan(obj(obj(data.get("topic_alignment")).get("opening")), policy)
+            errors = episode_hook_errors(data)
+            if not errors and "hook" not in obj(obj(data.get("topic_alignment")).get("opening")):
+                print("No feed hook in this legacy or explicitly exempt episode.")
+                return 0
             for error in errors:
                 print("ERROR:", error)
             if not errors:
@@ -509,7 +602,14 @@ def main(argv=None):
             return 1 if errors else 0
         if args.report.exists():
             raise ValueError("report exists; use a new receipt filename")
-        report = measure(args.video, policy, args.captions, args.preview_dir, args.report, args.host_relation)
+        data = None
+        if args.episode:
+            data = json.loads(args.episode.read_text(encoding="utf-8"))
+            errors = episode_hook_errors(data)
+            if errors:
+                raise ValueError("; ".join(errors))
+        report = measure(args.video, policy, args.captions, args.preview_dir, args.report, args.host_relation,
+                         episode=data)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"report": str(args.report), "flags": report["flags"],
                           "measurements": report["measurements"]}, ensure_ascii=False, indent=2))

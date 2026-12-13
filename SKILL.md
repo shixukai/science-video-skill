@@ -117,7 +117,7 @@ Use [brief-template.md](assets/brief-template.md), [episode-template.json](asset
     python -X utf8 scripts/check_reference_system.py .
     python -X utf8 scripts/synthesize_indextts2.py --check-only
     python -X utf8 scripts/synthesize_qwen3_clone.py --check-only
-    python -X utf8 scripts/topic_index.py check-duplicate --topic <topic> --query <keyword>
+    python -X utf8 scripts/topic_index.py check-duplicate --topic <topic> --title <question> --mechanisms <keywords>
     python -X utf8 scripts/topic_index.py status
     python -X utf8 scripts/topic_index.py index-add --topic <topic> --title <title> --slug <slug> --status <status>
     python -X utf8 scripts/colab_cli.py audit-blend --blend <packed.blend> --shards 2 --strict --report <new-audit.json>
@@ -127,7 +127,7 @@ Use [brief-template.md](assets/brief-template.md), [episode-template.json](asset
     python -X utf8 scripts/render_gate.py run <episode.json> --phase roughcut|sample|full --shot-ids SH1,SH2 --output <out.mp4> --receipt <new-receipt.json>
     python -X utf8 scripts/gemini_api_cli.py preflight --check-auth
     python -X utf8 scripts/google_flow_audit.py measure <zh.mp4> --en-video <en.mp4> --episode-zh <episode.zh.json> --episode-en <episode.en.json> --clips-dir <clips-dir> --report <new-flow-audit.json>
-    python -X utf8 scripts/opening_hook.py measure <export.mp4> --captions <captions.srt> --preview-dir <local-preview-dir> --report <new-hook-report.json>
+    python -X utf8 scripts/opening_hook.py measure <export.mp4> --episode <episode.json> --captions <captions.srt> --preview-dir <local-preview-dir> --report <new-hook-report.json>
     python -X utf8 scripts/realistic_audit.py measure <export.mp4> --shots <shots.json> [--delivery-fps 24] --report <new-audit-report.json>
     python -X utf8 scripts/retention_timeline.py measure <export.mp4> --episode <episode.json> [--narration <dry-voice-stem.wav>] --preview-dir <local-preview-dir> --report <new-retention-report.json>
     python -X utf8 scripts/feed_package.py compose <textless-16x9-or-native-9x16.mp4> --captions <captions.srt> --topic <topic> --question <line1\nline2> --output <feed-916.mp4> --report <new-feed-report.json>
@@ -139,5 +139,7 @@ Use [brief-template.md](assets/brief-template.md), [episode-template.json](asset
     python -X utf8 scripts/deliver_episode.py approve --slug <slug> --yes
     python -X utf8 scripts/deliver_episode.py archive --slug <slug> --platforms <douyin ...> --yes
     python -X utf8 scripts/deliver_episode.py inspect --slug <slug> [--tier <review-pending|release-candidate|archive>]
+
+For `release-candidate`, supply both `--qa-dir` and `--episode-json`. Each master must have a current G5 passing receipt bound to that episode and the exact reviewed master.
 
 Exit codes: `0` = passed, `1` = blocking findings, `2` = input/execution error. Always write new receipt filenames and follow structural checks with actual audiovisual review.

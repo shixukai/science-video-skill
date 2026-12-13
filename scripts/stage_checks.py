@@ -10,7 +10,8 @@ import subprocess
 from task_scope import cover_keys, validate_scope
 from subject_motion import validate as validate_subject_motion
 from cover_guard import validate_cover_review
-from render_gate import validate_final_execution, validate_roughcut_execution
+from render_gate import check_baseline, validate_final_execution, validate_roughcut_execution, validate_sample_execution
+from scene_context_guard import hybrid_choice, validate_composite_review
 from topic_selection_guard import validate_topic_selection
 from connection_guard import validate_connection_review
 from feedback_guard import validate_feedback
@@ -142,6 +143,8 @@ def dependencies(data, representative=False):
  design=obj(data.get('design'));animation=obj(obj(obj(data.get('qa')).get('visual_frames')).get('animation'))
  selected={x for x in seq(animation.get('step_ids')) if text(x)}
  selected_shots={i for coverage in seq(obj(data.get('topic_alignment')).get('coverage')) for step in relation_steps(coverage) if text(obj(step).get('id')) and obj(step).get('id') in selected for i in seq(obj(step).get('shot_ids')) if text(i)}
+ if representative and hybrid_choice(data) is not None:
+  selected_shots.update(obj(row).get('shot_id') for row in seq(animation.get('shot_intervals')) if text(obj(row).get('shot_id')))
  used=set()
  for shot in seq(data.get('shots')):
   shot=obj(shot);ids=refs(shot.get('asset_ids'),'shot '+str(shot.get('id')))
@@ -206,7 +209,6 @@ def context_sha256(data, gate):
  if data.get("workflow_version") not in (None,2):result["workflow_version"]=data.get("workflow_version")
  if gate=='G1':
   result['viewing_order']=[obj(shot).get('id') for shot in seq(data.get('shots'))]
-  from scene_context_guard import hybrid_choice
   choice=hybrid_choice(data)
   if choice is not None:
    result['hybrid_background_plan']={k:v for k,v in choice.items() if k!='review'}
@@ -1057,17 +1059,16 @@ class Checks:
    if audio_path:self.whole_shot_coverage(self.duration(audio_path,require_video=False,label='source narration'))
   if n>=2:
    self.animation(steps,cards);self.failures(final=n>=4);self.asset_catalog(steps,representative=True)
-   from scene_context_guard import validate_composite_review
-   validate_connection_review(self,'G3',dependencies(self.data,True)[1])
+   sample_ids=dependencies(self.data,True)[1]
+   validate_connection_review(self,'G3',sample_ids)
    animation=self.record('visual_frames.animation')
-   composite_ids=set(dependencies(self.data,True)[1])
-   composite_ids.update(obj(row).get('shot_id') for row in seq(animation.get('shot_intervals'))
-                        if isinstance(obj(row).get('shot_id'),str))
-   validate_composite_review(self,'G3',composite_ids,expanding=expanding)
+   if expanding and hybrid_choice(self.data) is not None:
+    validate_sample_execution(self,check_baseline(self))
+   validate_composite_review(self,'G3',sample_ids,expanding=expanding)
    validate_subject_motion(self,animation.get('subject_motion'),obj(animation.get('viewing')),'G3',policy['subject_motion'],set(x for x in seq(animation.get('step_ids')) if text(x)))
    validate_text_review(self,'G3',obj(animation.get('viewing')),text_items)
    validate_voice_continuity(self,'G3',obj(animation.get('viewing')))
-   validate_opening_hook(self,policy,'G3')
+   if expanding:validate_opening_hook(self,policy,'G3')
    if n>=3:self.asset_catalog(steps,representative=False)
    design=obj(self.data.get('design'));approval=obj(design.get('approval'))
    self.need(approval.get('status')=='pass','actual design approval missing/failed')

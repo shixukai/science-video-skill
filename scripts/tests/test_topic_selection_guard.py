@@ -60,6 +60,60 @@ class TopicSelectionTests(unittest.TestCase):
         rows[1]["visible_proof"] = "The gauge reads 10 C"
         self.assertEqual(self.errors(), [])
 
+    def test_mobile_aliases_and_unresolved_short_links_do_not_add_works(self):
+        first, other = self.card["editorial_screen"]["comparisons"]
+        for original, alias in (
+            ("youtube.com/watch?v=123456ABCDE", "music.youtube.com/watch?v=123456ABCDE&list=other"),
+            ("douyin.com/video/123", "m.douyin.com/video/123/?share=2"),
+            ("douyin.com/video/123", "m.iesdouyin.com/share/video/123"),
+            ("bilibili.com/video/BV123Abc", "m.bilibili.com/video/BV123Abc/?p=2"),
+        ):
+            with self.subTest(alias=alias):
+                first["source"], other["source"] = "https://" + original, "https://" + alias
+                self.rejected("distinct original work")
+        for unresolved in ("b23.tv/code", "v.douyin.com/code", "www.b23.tv./code",
+                           "music.youtube.com/watch?v=123456ABCDE&v=123456ABCDF"):
+            other["source"] = "https://" + unresolved
+            self.rejected("distinct original work")
+        other["source"] = "https://music.youtube.com/watch?v=123456ABCDF"
+        self.assertEqual(self.errors(), [])
+
+    def test_scientific_comparisons_preserve_units_signs_and_precision(self):
+        first, other = self.card["editorial_screen"]["comparisons"]
+        for field in ("answer", "remaining_gap"):
+            other[field] = first[field]
+        for a, b in (("1 mW", "1 MW"), ("-1.5 V", "+1.5 V"), ("1.5 V", "15 V"), ("Co", "CO")):
+            with self.subTest(reading=a):
+                first["visible_proof"], other["visible_proof"] = a, b
+                self.assertEqual(self.errors(), [])
+                other["visible_proof"] = f"  {a}。 "
+                self.rejected("same evidence description")
+
+    def test_lookup_must_describe_this_subject_question_and_mechanisms_even_after_review(self):
+        row = self.card["duplicate_check"]
+        original = row.pop("candidate")
+        self.rejected("series lookup candidate")
+        for status in ("clear", "possible_overlap"):
+            row.update(status=status, distinct_angle_verified=True, note="Synthetic reviewed distinction")
+            for replacement in (None, {}, dict(original, topic="Different object"),
+                                dict(original, title="Different question"),
+                                dict(original, mechanisms="Other mechanism"),
+                                dict(original, mechanisms=None)):
+                with self.subTest(status=status, candidate=replacement):
+                    row["candidate"] = replacement
+                    self.rejected("series lookup candidate")
+            row["candidate"] = dict(original, mechanisms=", ".join(reversed(self.card["mechanisms"])))
+            self.assertEqual(self.errors(), [])
+        self.data["topic"]["current"]["subject"] = "Different signed subject"
+        self.rejected("subject differs")
+
+    def test_lookup_wrong_question_stops_plan_and_direct_g1(self):
+        self.card["duplicate_check"]["candidate"]["title"] = "A different question"
+        refresh_topic_selection_fixture(self.data)
+        plan, _ = check_episode.check(self.data, self.root, "plan")
+        for errors in (plan, check_stage(self.data, self.root, "G1")):
+            self.assertTrue(any("series lookup candidate title" in e for e in errors), errors)
+
     def test_clear_lookup_cannot_hide_matches_or_warnings(self):
         check = self.card["duplicate_check"]
         for field in ("matches", "warnings"):
@@ -92,6 +146,7 @@ class TopicSelectionTests(unittest.TestCase):
                          "电梯门为什么又开了？", "按了关门键，电梯门为什么没马上关上？",
                          "缆车进站后为什么会慢下来？"):
             current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = question
+            self.card["duplicate_check"]["candidate"]["title"] = question
             self.assertEqual(self.errors(), [], question)
         for obj in (current, self.data):
             obj["title"] = "自行车换大盘，链条怎么没上去？"
@@ -105,11 +160,13 @@ class TopicSelectionTests(unittest.TestCase):
                             ("换挡时，自行车链条为什么会响？", True),
                             ("换挡时，链条为什么会响？", False)):
             current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = text
+            self.card["duplicate_check"]["candidate"]["title"] = text
             if valid:
                 self.assertEqual(self.errors(), [])
             else:
                 self.rejected("title_subject")
         current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = "自行车链条为什么会响？"
+        self.card["duplicate_check"]["candidate"]["title"] = current["question"]
         self.data["title"] = "链条为什么会响？"
         self.rejected("title_subject")
         self.data["title"] = "Why does the chain on a bicycle make noise?"
@@ -128,6 +185,7 @@ class TopicSelectionTests(unittest.TestCase):
     def test_exclusion_does_not_scan_reasons_or_block_unrelated_words(self):
         self.data['topic']['current']['question'] = 'How fast can a sprinter run?'
         self.card['editorial_screen']['depth_review']['question'] = self.data['topic']['current']['question']
+        self.card['duplicate_check']['candidate']['title'] = self.data['topic']['current']['question']
         self.card['alternatives'][0]['not_selected_reason'] = 'Creator ruled out printers.'
         self.card['alternatives'][0]['not_selected_reason'] += ' 棘轮和推车也已排除。'
         self.assertEqual(self.errors(), [])
@@ -320,6 +378,7 @@ class TopicSelectionTests(unittest.TestCase):
             with self.subTest(question=question):
                 here['question'] = question
                 self.card['editorial_screen']['depth_review']['question'] = question
+                self.card['duplicate_check']['candidate']['title'] = question
                 self.assertEqual(self.errors(), [])
 
     def test_depth_review_cannot_be_omitted_or_reused(self):

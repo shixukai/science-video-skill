@@ -2,12 +2,18 @@
 import hashlib
 import json
 
+HYBRID = ("flat", "layered", "panorama")
+
 COMPOSITE_OBSERVATIONS = ("camera_and_scale", "light_and_material", "contact_and_occlusion",
                           "focus_and_edges", "motion_and_cut", "editorial_function")
 
 
 def obj(value):
     return value if isinstance(value, dict) else {}
+
+
+def seq(value):
+    return value if isinstance(value, list) else []
 
 
 def installed_subject(data):
@@ -45,50 +51,130 @@ def ids(value):
     return isinstance(value, list) and all(concrete(v) for v in value) and len(set(value)) == len(value)
 
 
+def three_d(shot):
+    realism = obj(obj(shot.get("shotbook")).get("realism"))
+    return (shot.get("modality") == "controlled_3d" or realism.get("medium") == "three_d"
+            or realism.get("renderer") == "three_d_engine")
+
+
 def hybrid_choice(data):
     design = obj(data.get("design"))
     choice = obj(design.get("cinematic_2d_background"))
-    shot_rows = data.get("shots")
-    shot_3d = isinstance(shot_rows, list) and any(
-        obj(s).get("modality") == "controlled_3d"
-        or obj(obj(obj(s).get("shotbook")).get("realism")).get("medium") == "three_d"
-        for s in shot_rows
-    )
+    shot_3d = any(three_d(obj(s)) for s in seq(data.get("shots")))
     declared = bool(obj(choice.get("composite_shots")))
     controlled = design.get("production_route") == "controlled_3d" or shot_3d or declared
     return choice if controlled and choice.get("use") is True else None
 
 
-def composite_plan_sha256(plan):
-    return hashlib.sha256(json.dumps(plan, ensure_ascii=False, sort_keys=True,
+def sources(row):
+    """Direct visual asset ID, or packed object ID resolved through a scene path."""
+    aliases = obj(row.get("asset_bindings"))
+    for name in ("model_objects", "plate_layers"):
+        for ident in seq(row.get(name)):
+            if isinstance(ident, str):
+                link = obj(aliases.get(ident))
+                yield ident, link.get("asset_id", ident), link.get("path", "")
+
+
+def composite_plan_sha256(data, shot_ids):
+    """Bind scoped hybrid plans to actual source files and versions, not just names."""
+    plan = obj(obj(hybrid_choice(data)).get("composite_shots"))
+    rows = {sid: obj(row) for sid, row in plan.items()
+            if sid in shot_ids and obj(row).get("mode") in HYBRID}
+    used = {aid for row in rows.values() for _, aid, _ in sources(row) if isinstance(aid, str)}
+    versions = {a["id"]: [a.get("file"), a.get("sha256")] for a in seq(data.get("assets"))
+                if isinstance(a, dict) and isinstance(a.get("id"), str) and a["id"] in used}
+    return hashlib.sha256(json.dumps([rows, versions], ensure_ascii=False, sort_keys=True,
                                     separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def validate_composite_plan(checks, choice):
     plan = obj(choice.get("composite_shots"))
-    shots = checks.data.get("shots")
-    known = {obj(shot).get("id") for shot in shots if isinstance(obj(shot).get("id"), str)} if isinstance(shots, list) else set()
+    shots = seq(checks.data.get("shots"))
+    known = {s["id"]: s for s in shots if isinstance(s, dict) and concrete(s.get("id"))}
+    assets = [obj(a) for a in seq(checks.data.get("assets"))]
     label = "cinematic 2D composite"
-    checks.need(bool(plan) and set(plan) == known, label + " plan needs every actual shot ID exactly once")
+    checks.need(bool(plan) and set(plan) == set(known) and len(known) == len(shots),
+                label + " plan needs every actual shot ID exactly once")
     visible_plate = False
     for sid, raw in plan.items():
         row = obj(raw); mode = row.get("mode")
+        shot = known.get(sid, {})
+        realism = obj(obj(shot.get("shotbook")).get("realism"))
         models, plates = row.get("model_objects"), row.get("plate_layers")
         prefix = f"{label} {sid}"
-        checks.need(mode in ("native", "plate_only", "flat", "layered", "panorama"), prefix + " mode invalid")
-        checks.need(ids(models) and ids(plates), prefix + " model_objects and plate_layers need unique stable IDs")
+        checks.need(mode in ("native", "plate_only", *HYBRID), prefix + " mode invalid")
+        if not checks.need(ids(models) and ids(plates) and not set(models).intersection(plates),
+                           prefix + " model_objects and plate_layers need unique stable IDs"):
+            continue
         if mode == "native":
-            checks.need(plates == [], prefix + " native shot must not list visible image layers")
+            checks.need(not plates and (not three_d(shot) or models),
+                        prefix + " native shot must not list visible image layers or omit its 3D model")
         else:
             visible_plate = True
             if mode == "plate_only":
-                checks.need(models == [] and bool(plates), prefix + " plate-only insert requires a visible plate and no models")
+                checks.need(not models and plates and not three_d(shot) and realism.get("role") == "explanation",
+                            prefix + " plate-only insert must be non-3D explanation with a visible plate and no models")
             else:
-                checks.need(bool(models) and bool(plates), prefix + " visible hybrid shot needs model and plate identities")
+                checks.need(three_d(shot) and models and plates,
+                            prefix + " visible hybrid shot needs a 3D shot with model and plate identities")
                 checks.need(concrete(row.get("shared_landmarks")), prefix + " needs concrete scale/camera landmarks")
             checks.need(concrete(row.get("editorial_function")),
                         prefix + " needs a concrete visible contribution to the question, action or result")
+        aliases = row.get("asset_bindings", {})
+        checks.need(isinstance(aliases, dict) and set(aliases) <= set(models + plates),
+                    prefix + " asset_bindings must refer to listed objects or layers")
+        shot_assets = seq(shot.get("asset_ids"))
+        mapped = set()
+        for ident, aid, path in sources(row):
+            matches = [a for a in assets if a.get("id") == aid]
+            kinds = ("model_3d", "simulation") if ident in models else (
+                "graphic", "ai_generated", "simulation", "real_capture", "real_observation", "screen_recording")
+            if not checks.need(concrete(aid) and aid in shot_assets and len(matches) == 1
+                               and matches[0].get("kind") in kinds,
+                               f"{prefix} {ident} must resolve to a compatible visual asset used by this shot"):
+                continue
+            if ident in obj(aliases):
+                binding = obj(aliases[ident])
+                if not checks.need(binding.get("asset_id") == aid and concrete(path),
+                                   f"{prefix} {ident} requires an asset ID and scene path"):
+                    continue
+            key = (aid, path.strip())
+            checks.need(key not in mapped, prefix + " duplicate object/layer source")
+            mapped.add(key)
+        for asset in assets:
+            if asset.get("kind") == "model_3d" and asset.get("id") in shot_assets:
+                checks.need(any(aid == asset.get("id") for aid, _ in mapped),
+                            prefix + " unlisted 3D model input")
     checks.need(visible_plate, label + " visible background decision needs a shot with a visible plate")
+
+
+def observed(value):
+    return concrete(value) and len({c for c in value.casefold() if c.isalnum()}) > 1
+
+
+def validate_cuts(checks, stage, parent, record, expected):
+    if stage == "G3":
+        timeline = [(obj(s).get("shot_id"), obj(s).get("start")) for s in seq(parent.get("shot_intervals"))]
+    else:
+        timeline = [(obj(s).get("id"), obj(obj(s).get("shotbook")).get("start"))
+                    for s in seq(checks.data.get("shots"))]
+    if not checks.need(all(isinstance(sid, str) for sid, _ in timeline)
+                       and set(expected) <= {sid for sid, _ in timeline},
+                       "composite needs the reviewed shot timeline"):
+        return
+    boundaries = [(a, b, at) for (a, _), (b, at) in zip(timeline, timeline[1:])
+                  if a in expected or b in expected]
+    cuts = record.get("cuts", [])
+    checks.need(isinstance(cuts, list) and len(cuts) == len(boundaries),
+                "composite needs every cut to or from a hybrid shot")
+    for raw, (a, b, at) in zip(seq(cuts), boundaries):
+        cut = obj(raw)
+        checks.need((cut.get("from_shot"), cut.get("to_shot")) == (a, b)
+                    and type(cut.get("at")) in (int, float) and cut.get("at") == at
+                    and cut.get("status") == "pass" and cut.get("issues") == []
+                    and observed(cut.get("before")) and observed(cut.get("after")),
+                    f"composite {stage} cut {a} to {b} needs timed before/after evidence and no mismatch")
 
 
 def validate_composite_review(checks, stage, shot_ids, *, expanding=False):
@@ -97,9 +183,9 @@ def validate_composite_review(checks, stage, shot_ids, *, expanding=False):
         return
     plan = obj(choice.get("composite_shots"))
     expected = {sid: obj(plan[sid]) for sid in shot_ids if isinstance(sid, str) and sid in plan
-                and obj(plan[sid]).get("mode") in ("flat", "layered", "panorama")}
+                and obj(plan[sid]).get("mode") in HYBRID}
     if not expected:
-        if stage == "G3" and expanding and any(obj(row).get("mode") in ("flat", "layered", "panorama") for row in plan.values()):
+        if stage == "G3" and expanding and any(obj(row).get("mode") in HYBRID for row in plan.values()):
             checks.need(False, "cinematic 2D composite G3 expansion requires a reviewed hybrid shot")
         return
     parent = checks.record("visual_frames.animation" if stage == "G3" else "visual_frames")
@@ -112,7 +198,7 @@ def validate_composite_review(checks, stage, shot_ids, *, expanding=False):
                 label + " stale actual clip binding")
     checks.need(concrete(view.get("reviewer")) and record.get("reviewer") == view.get("reviewer"),
                 label + " reviewer must match actual continuous viewing")
-    checks.need(record.get("plan_sha256") == composite_plan_sha256(expected),
+    checks.need(record.get("plan_sha256") == composite_plan_sha256(checks.data, shot_ids),
                 label + " stale composite plan binding")
     seen = set()
     rows = record.get("shots")
@@ -128,10 +214,14 @@ def validate_composite_review(checks, stage, shot_ids, *, expanding=False):
                         f"{label} {sid} incomplete reviewed {field}")
         checks.need(row.get("status") == "pass" and row.get("issues") == [],
                     f"{label} {sid} has unresolved mismatch")
+        notes = obj(row.get("observations"))
         for field in COMPOSITE_OBSERVATIONS:
-            checks.need(concrete(obj(row.get("observations")).get(field)),
+            checks.need(observed(notes.get(field)),
                         f"{label} {sid} missing observed {field}")
+        checks.need(len({notes[k].strip().casefold() for k in COMPOSITE_OBSERVATIONS if observed(notes.get(k))}) > 1,
+                    f"{label} {sid} needs specific observations, not one repeated note")
     checks.need(seen == set(expected), label + " every scoped hybrid shot must be reviewed")
+    validate_cuts(checks, stage, parent, record, expected)
 
 
 def validate_background(checks, *, inspect_frames=False):

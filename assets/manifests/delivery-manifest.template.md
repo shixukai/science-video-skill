@@ -35,9 +35,9 @@
 - **`materials/audio/`**: `0` 个
 
 ## 4. 审核门禁状态（实测指标与人工观听分开记录）
-- **G1–G5 门禁**: `G5_passed`
-- **0–5 s 冷测 (`opening_hook`)**: `passed_cold_review`
-- **双环境听音（耳机 + 手机外放）**: `headphones_and_phone_speaker_verified`
+- **G1–G5 本地检查**: `unverified`
+- **0–5 s 冷测 (`opening_hook`)**: `see_qa_dir`
+- **双环境听音（耳机 + 手机外放）**: `see_qa_dir`
 - **待确认 / 备注**: 无
 
 ## 5. 下一步标准命令

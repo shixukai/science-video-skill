@@ -84,7 +84,12 @@ class AssemblyTests(unittest.TestCase):
         self.assertIn("cinematic_2d_background",str(self.errors(False)))
 
     def test_visible_panorama_requires_source_and_occlusion(self):
-        self.data["shots"] = [{"id": "SH1"}, {"id": "SH2"}, {"id": "SH3"}]
+        self.data["assets"] = [dict(id=i, kind="model_3d" if i.startswith("M") else "graphic",
+                                    file=i, sha256="a"*64) for i in ("M1", "M2", "P1", "P2")]
+        self.data["shots"] = [dict(id=sid, modality="controlled_3d", asset_ids=assets,
+                                   shotbook=dict(realism=dict(medium="three_d", role="main")))
+                              for sid, assets in (("SH1", ["M1", "M2", "P1"]),
+                                                  ("SH2", ["M2", "P2"]), ("SH3", ["M2"]))]
         self.choice.update(use=True,treatment="Visible spherical panorama", composite_shots={
             "SH1": dict(mode="panorama", model_objects=["M1", "M2"], plate_layers=["P1"], shared_landmarks="ground plane and wall", editorial_function="Doorway makes the object's direction of travel readable"),
             "SH2": dict(mode="flat", model_objects=["M2"], plate_layers=["P2"], shared_landmarks="bench ledge", editorial_function="Bench edge shows the fixed mounting point"),
@@ -109,17 +114,34 @@ class AssemblyTests(unittest.TestCase):
         self.assertIn("concrete visible contribution", str(self.errors(False)))
         plan["SH2"]["editorial_function"] = prior
         record = dict(status="pass", actually_inspected=True, reviewer="Synthetic reviewer",
-                      media_sha256="a"*64, plan_sha256=composite_plan_sha256({"SH1":plan["SH1"]}),
+                      media_sha256="a"*64, plan_sha256=composite_plan_sha256(self.data, ["SH1"]),
                       shots=[dict(shot_id="SH1",status="pass",issues=[],
                                   model_objects=["M1", "M2"],plate_layers=["P1"],
                                   observations={k:"Synthetic observation " + k for k in COMPOSITE_OBSERVATIONS})])
         parent = dict(viewing=dict(sha256="a"*64, reviewer="Synthetic reviewer"), composite_review=record)
+        parent["shot_intervals"] = [dict(shot_id="SH1", start=0), dict(shot_id="SH3", start=.5)]
+        record["cuts"] = [dict(from_shot="SH1", to_shot="SH3", at=.5, status="pass", issues=[],
+                               before="Visible bench seam", after="Seam stays level across the cut")]
         self.data["qa"] = {"visual_frames": dict(parent, animation=parent)}
         def check(stage, shot_ids):
             c = Checks(self.data,self.root)
             validate_composite_review(c,stage,shot_ids)
             return c.errors
         self.assertEqual(check(stage, ["SH1", "SH3"]), [])
+        record["cuts"][0]["at"] = .7
+        self.assertIn("timed before/after", str(check(stage, ["SH1", "SH3"])))
+        del record["cuts"]
+        self.assertIn("every cut", str(check(stage, ["SH1", "SH3"])))
+        parent["shot_intervals"].pop()
+        self.data["assets"][0]["sha256"] = "f"*64
+        self.assertIn("stale composite plan", str(check(stage, ["SH1"])))
+        self.data["assets"][0]["sha256"] = "a"*64
+        row = record["shots"][0]
+        notes = row["observations"]
+        for note in ("X", "same boilerplate"):
+            row["observations"] = dict.fromkeys(notes, note)
+            self.assertIn("specific observations", str(check(stage, ["SH1"])))
+        row["observations"] = notes
         c = Checks(self.data,self.root)
         validate_composite_review(c,stage,["SH3"],expanding=True)
         self.assertIn("expansion requires a reviewed hybrid shot", str(c.errors))
@@ -136,6 +158,39 @@ class AssemblyTests(unittest.TestCase):
         self.assertIn("stale actual clip binding", str(check(stage, ["SH1"])))
         parent["composite_review"] = {}
         self.assertIn("actual continuous inspection", str(check(stage, ["SH1"])))
+
+    def test_plate_only_is_for_non_3d_inserts_not_main_shots(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        shot = self.data["shots"][0]
+        self.choice["composite_shots"]["SH1"].update(mode="plate_only", model_objects=[])
+        shot["asset_ids"] = ["P1"]
+        self.assertIn("non-3D explanation", str(self.errors(False)))
+        shot["modality"] = "pure_2d"
+        shot["shotbook"]["realism"].update(medium="two_d")
+        self.assertIn("non-3D explanation", str(self.errors(False)))
+        shot["shotbook"]["realism"]["role"] = "explanation"
+        self.assertEqual(self.errors(False), [])
+        shot["shotbook"]["realism"]["renderer"] = "three_d_engine"
+        self.assertIn("non-3D explanation", str(self.errors(False)))
+
+    def test_packed_objects_are_resolved_against_shot_inputs(self):
+        self.test_visible_panorama_requires_source_and_occlusion()
+        shot = self.data["shots"][0]
+        row = self.choice["composite_shots"]["SH1"]
+        shot["asset_ids"].remove("M2")
+        self.assertIn("must resolve", str(self.errors(False)))
+        row.update(model_objects=["arm", "head"], asset_bindings={
+            "arm": dict(asset_id="M1", path="/Arm"),
+            "head": dict(asset_id="M1", path="/Head"),
+        })
+        self.assertEqual(self.errors(False), [])
+        binding = row["asset_bindings"]["head"]
+        binding["path"] = "/Arm"
+        self.assertIn("duplicate object/layer source", str(self.errors(False)))
+        binding.pop("path")
+        self.assertIn("scene path", str(self.errors(False)))
+        binding.update(asset_id="P1", path="/Head")
+        self.assertIn("must resolve", str(self.errors(False)))
 
     def test_negative_decision_needs_a_reason_and_an_alternative(self):
         self.choice.pop("reason")

@@ -16,6 +16,7 @@
     "masters": [
       {
         "rel_path": "YYYYMMDD-topic-slug-zh.mp4",
+        "episode_record": "materials/records/episode.json",
         "bytes": 0,
         "sha256": "<64-hex-sha256>",
         "probe": {
@@ -108,9 +109,9 @@
     "audio": []
   },
   "qa_summary": {
-    "gate_status": "G5_passed",
-    "opening_hook_status": "passed_cold_review",
-    "dual_listening_status": "headphones_and_phone_speaker_verified"
+    "gate_status": "unverified",
+    "opening_hook_status": "see_qa_dir",
+    "dual_listening_status": "see_qa_dir"
   },
   "notes": ""
 }
