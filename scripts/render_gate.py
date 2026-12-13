@@ -274,8 +274,7 @@ def composite_input_refs(data, ids):
     used.update(aid for sid, row in plan.items() if sid in ids
                 for _, aid, _ in sources(obj(row)) if isinstance(aid, str))
     # A pre-rendered pass does not replace its native inputs or their import evidence.
-    from model_source_guard import import_ref
-    from origin_guard import model_file
+    from origin_guard import model_evidence
     assets = {a["id"]: a for a in seq(data.get("assets")) if isinstance(obj(a).get("id"), str)}
     used.update(aid for shot in seq(data.get("shots")) if obj(shot).get("id") in ids and three_d(shot)
                 for aid in seq(shot.get("asset_ids")) if isinstance(aid, str) and obj(assets.get(aid)).get("kind") in MODEL_KINDS)
@@ -293,8 +292,7 @@ def composite_input_refs(data, ids):
         asset = obj(assets.get(aid))
         origin = obj(asset.get("origin"))
         refs = [asset]
-        if model_file(asset) and "geometry_import" in origin:
-            refs.append(import_ref(asset))
+        refs.extend(ref for ref, _ in model_evidence(asset))
         if origin.get("method") == "procedural_3d":
             refs.extend((origin.get("entrypoint"), origin.get("design")))
         for ref in refs:
@@ -348,9 +346,11 @@ from topic_selection_guard import validate_topic_selection, selection_context_sh
 
 
 def preflight(data, root, phase, shot_ids):
-    from stage_checks import Checks, check_stage, output_target
+    from stage_checks import Checks, check_stage, output_target, validate_ready_voice_source
     c = Checks(data, root)
     c.need(phase in ("roughcut", "sample", "full"), "execution phase must be roughcut, sample or full")
+    if phase == "sample":  # Roughcut and full already enter check_stage below.
+        validate_ready_voice_source(c)
     if phase in ("sample", "full"):
         output_target(data, c.need, "execution " + phase + " output")
     validate_topic_selection(c)

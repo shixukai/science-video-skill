@@ -554,6 +554,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             files, base, stage = self._delivery_case(Path(tmp))
             direct = stage + ["--target", "release-candidate"]
             for reuse in ({}, dict(accepted, status="pending"), dict(accepted, reference=" "),
+                          dict(accepted, reference="pending"), dict(accepted, reference="未验"),
                           dict(accepted, reference=True), dict(accepted, audio_sha256="b" * 64),
                           {"status": "previously_accepted", "reference": "fixture"}):
                 with self.subTest(reuse=reuse):
@@ -572,6 +573,50 @@ class DeliverEpisodeTests(unittest.TestCase):
             files["ep_json"].write_text(json.dumps(packet))
             self._write_receipt(files)
             self.assertEqual(_run_cli(direct + ["--dry-run", "--force"])[0], 2)
+
+    def test_local_sources_are_exclusive_even_with_current_receipts_and_force(self):
+        accepted = {"status": "previously_accepted", "reference": "fixture", "audio_sha256": "a" * 64}
+        segments = {"file": "voice/segments.json", "sha256": "c" * 64}
+        for sources in ("reuse+single", "reuse+segments", "single+segments"):
+            with self.subTest(sources=sources), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                voice = files["qa_dir"] / "voice.json"
+                voice.write_text(json.dumps({"provider": "Microsoft Edge", "backend": "edge-tts",
+                                             "output": {"sha256": "b" * 64}}))
+                record = {"file": "qa/voice.json", "sha256": deliver.sha256_file(voice)}
+                self._voice_packet(files, record if "single" in sources else {},
+                                   reuse_record=accepted if "reuse" in sources else {},
+                                   generation_manifest=segments if "segments" in sources else {})
+                direct = stage + ["--target", "release-candidate", "--force"]
+                for command in (direct + ["--dry-run"], direct):
+                    rc, error = _run_cli(command)
+                    self.assertEqual(rc, 2, error)
+                    self.assertIn("choose exactly one", error["message"])
+                self.assertEqual(_run_cli(stage)[0], 0)  # Quarantine remains possible.
+                self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+                (root / "out/release-candidate").mkdir()
+                (root / "out/review-pending/case").rename(root / "out/release-candidate/case")
+                rc, result = _run_cli(["inspect", *base])
+                self.assertEqual(rc, 1, result)
+                self.assertIn("choose exactly one", str(result["errors"]))
+
+    def test_flow_reuse_never_displaces_its_required_generation_provenance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files, _, stage = self._delivery_case(Path(tmp))
+            voice = files["qa_dir"] / "voice.json"
+            voice.write_text(json.dumps({"provider": "Google Flow", "backend": "flow_speech",
+                                         "output": {"sha256": "a" * 64}}))
+            record = {"file": "qa/voice.json", "sha256": deliver.sha256_file(voice)}
+            accepted = {"status": "previously_accepted", "reference": "fixture", "audio_sha256": "a" * 64}
+            direct = stage + ["--target", "release-candidate", "--dry-run"]
+            self._voice_packet(files, record, language="en-US", reuse_record=accepted)
+            self.assertEqual(_run_cli(direct)[0], 0)
+            voice.write_text("{}")
+            self.assertEqual(_run_cli(direct + ["--force"])[0], 2)
+            self._voice_packet(files, {}, language="en-US", reuse_record=accepted,
+                               generation_manifest={"file": "voice/segments.json", "sha256": "c" * 64})
+            self.assertEqual(_run_cli(direct)[0], 0)
 
     def test_voice_record_mapping_uses_the_exact_episode_relative_input(self):
         for folder in ("qa/voice", "voice", "records"):

@@ -132,23 +132,10 @@ def flat_image(asset):
     return posixpath.splitext(str(asset.get("file", "")).strip())[1].lower() in IMAGE_SUFFIXES
 
 
-def procedural_scene(checks, origin, *, planning):
-    """A named scene driver and separate design, not a generic script or JSON attachment."""
-    from model_source_guard import scene_driver
-    entry, design = obj(origin.get("entrypoint")), obj(origin.get("design"))
-    return (origin.get("category") in ("self_rendered", "self_designed")
-            and origin.get("method") == "procedural_3d" and concrete(origin.get("entry_version"))
-            and all(concrete(ref.get("file")) and isinstance(ref.get("sha256"), str)
-                    and re.fullmatch("[0-9a-f]{64}", ref["sha256"]) for ref in (entry, design))
-            and posixpath.splitext(entry["file"])[1].lower() in SCENE_SUFFIXES
-            and entry["file"] != design["file"] and entry["sha256"] != design["sha256"]
-            and scene_driver(checks, entry, planning=planning))
-
-
 def has_model_origin(checks, asset, assets, *, planning=True):
     """Both model kinds must reach a supported scene; origin_guard checks edges and hashes."""
     from origin_guard import model_file
-    from model_source_guard import native_source, scene_driver
+    from model_source_guard import native_source, procedural_source
     pending, seen = [asset], set()
     while pending:
         node = pending.pop()
@@ -167,8 +154,7 @@ def has_model_origin(checks, asset, assets, *, planning=True):
                 return True
             continue
         if suffix in SCENE_SUFFIXES:
-            if (procedural_scene(checks, origin, planning=planning)
-                    and scene_driver(checks, node, planning=planning)):
+            if procedural_source(checks, node, planning=planning):
                 return True
             continue
         if suffix not in VIDEO_SUFFIXES or origin.get("category") != "self_rendered":
@@ -298,7 +284,7 @@ def validate_input_roles(checks, plan, stage=None, shot_ids=None):
                     verified_models[aid] = has_model_origin(checks, asset, assets, planning=not stage)
                 checks.need(verified_models[aid],
                             f"{prefix} {aid} needs a traceable native 3D source (OBJ mesh or current geometry_import)"
-                            " or a documented procedural scene")
+                            " or a versioned procedural scene with evaluated geometry before rendering")
             if kind in ("audio", "font") or not three_d(shot) and mode != "plate_only":
                 continue
             if plan:

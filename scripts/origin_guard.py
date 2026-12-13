@@ -2,13 +2,13 @@
 from datetime import date
 from pathlib import Path
 from realism_guard import obj, meaningful
-from model_source_guard import import_ref, native_source
+from model_source_guard import native_source, procedural_source, report_ref, scene_file
 
 LICENSED_3D = 'licensed_3d_model'
 PRODUCTION_CATEGORIES = ('self_generated', 'self_rendered', 'self_designed', 'user_capture', LICENSED_3D)
 MODEL_SUFFIXES = {'.blend', '.glb', '.gltf', '.fbx', '.obj', '.stl', '.ply', '.dae',
                   '.usd', '.usda', '.usdc', '.usdz', '.abc'}
-MODEL_DEPENDENCY_SUFFIXES = MODEL_SUFFIXES | {'.bin', '.mtl', '.png', '.jpg', '.jpeg', '.webp',
+MODEL_DEPENDENCY_SUFFIXES = MODEL_SUFFIXES | {'.bin', '.glbin', '.glbuf', '.mtl', '.png', '.jpg', '.jpeg', '.webp',
                                              '.tif', '.tiff', '.exr', '.hdr', '.ktx', '.ktx2'}
 
 
@@ -52,6 +52,16 @@ def validate_licensed_model(checks, asset, actual=False):
             except (TypeError, ValueError):
                 checks.need(False, label + ' rights expiry invalid')
     checks.evidence(origin.get('license_evidence'), label + ' actual license evidence')
+    validate_model_dependencies(checks, asset, label)
+    if actual:
+        science = obj(asset.get('scientific_review'))
+        checks.need(science.get('status') == 'pass' or
+                    (science.get('status') == 'not_applicable' and meaningful(science.get('reason'))),
+                    label + ' actual geometry/use-fit review or justified applicability required')
+
+
+def validate_model_dependencies(checks, asset, label):
+    origin = obj(asset.get('origin'))
     dependencies = origin.get('dependencies')
     checks.need(isinstance(dependencies, list), label + ' explicit bundled dependency inventory required')
     for raw in seq(dependencies):
@@ -61,15 +71,9 @@ def validate_licensed_model(checks, asset, actual=False):
                     label + ' dependency must be model data/material/texture, not finished media')
         native = isinstance(dependency.get('file'), str) and Path(dependency['file']).suffix.lower() in MODEL_SUFFIXES
         declared = {**dependency, 'kind': 'model_3d' if native else 'model_dependency',
-                    'origin': {'category': LICENSED_3D}}
+                    'origin': {'category': origin.get('category')}}
         checks.need(not reference_conflicts(declared, [obj(a) for a in seq(checks.data.get('assets'))]),
                     label + ' bundled dependency is known third-party reference media; cannot launder it as a texture')
-    if actual:
-        science = obj(asset.get('scientific_review'))
-        checks.need(science.get('status') == 'pass' or
-                    (science.get('status') == 'not_applicable' and meaningful(science.get('reason'))),
-                    label + ' actual geometry/use-fit review or justified applicability required')
-
 
 
 def seq(value):
@@ -151,9 +155,17 @@ def validate_origin_plan(checks, shot_ids, final=False, representative=True, *, 
             if category == LICENSED_3D:
                 validate_licensed_model(checks, asset)
             label = 'origin asset ' + str(ident)
-            if asset.get('kind') in ('model_3d', 'simulation') and model_file(asset):
-                checks.need(native_source(checks, asset, planning=not actual),
-                            label + ' needs a current native 3D source (OBJ mesh or verified geometry_import)')
+            if asset.get('kind') in ('model_3d', 'simulation'):
+                if category != LICENSED_3D and 'dependencies' in origin:
+                    validate_model_dependencies(checks, asset, label)
+                if model_file(asset):
+                    checks.need(native_source(checks, asset, planning=not actual),
+                                label + ' needs a current native 3D source, geometry_import and any external dependencies')
+                elif scene_file(asset) and (asset.get('kind') == 'model_3d' or origin.get('method') == 'procedural_3d'):
+                    checks.need(procedural_source(checks, asset, planning=not actual),
+                                label + ' needs a procedural scene and current geometry_evaluation with evaluated_geometry before rendering')
+                    checks.need(not reference_conflicts(obj(origin.get('evaluated_geometry')), assets),
+                                label + ' evaluated geometry cannot relabel third-party reference bytes')
             checks.need(isinstance(category, str) and category in allowed,
                         label + ' third-party/CC/reference media is not self-created production visual')
             checks.need(meaningful(origin.get('method')) and meaningful(origin.get('entry_version')),
@@ -219,6 +231,20 @@ def context_assets(data, shot_ids, final=False, representative=False):
             for a in selected_assets(data, shot_ids, final, representative)]
 
 
+def model_evidence(asset):
+    """Use the same additional model files for snapshots and both receipt checks."""
+    origin = obj(asset.get('origin'))
+    if asset.get('kind') not in ('model_3d', 'simulation'):
+        return
+    if scene_file(asset) and origin.get('method') == 'procedural_3d':
+        yield report_ref(asset, 'geometry_evaluation'), 'geometry evaluation'
+        yield origin.get('evaluated_geometry'), 'evaluated geometry'
+    if 'geometry_import' in origin:
+        yield report_ref(asset, 'geometry_import'), 'geometry import'
+    for dependency in seq(origin.get('dependencies')):
+        yield dependency, 'model dependency'
+
+
 def references(data, shot_ids, final=False, representative=False):
     for shot in seq(data.get('shots')):
         if obj(shot).get('id') in shot_ids:
@@ -229,14 +255,12 @@ def references(data, shot_ids, final=False, representative=False):
         if asset.get('kind') in ('audio', 'font'):
             continue
         origin = obj(asset.get('origin'))
-        if model_file(asset) and 'geometry_import' in origin:
-            yield import_ref(asset), 'origin geometry import ' + str(asset.get('id'))
+        for ref, title in model_evidence(asset):
+            yield ref, 'origin ' + title + ' ' + str(asset.get('id'))
         if origin.get('category') == LICENSED_3D:
             yield {k: asset.get(k) for k in ('file', 'sha256')}, 'origin licensed model source'
             for key in ('license_evidence', 'review'):
                 yield origin.get(key), 'origin licensed model ' + key
-            for dependency in seq(origin.get('dependencies')):
-                yield dependency, 'origin licensed model dependency'
             for dependency in seq(origin.get('inputs')):
                 yield dependency, 'origin licensed model input'
             continue

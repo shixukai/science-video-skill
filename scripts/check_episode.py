@@ -17,7 +17,8 @@ from task_scope import cover_keys, validate_scope
 from video_storage import bind_stored_video
 from opening_alignment_guard import check_opening_plan
 from cover_guard import validate_cover_review, LIMITS as COVER_LIMITS
-from stage_checks import Checks, narration_language, validate_output_dimensions
+from stage_checks import Checks, narration_language, validate_output_dimensions, validate_ready_voice_source
+from stage_checks import voice_reuse_flags as voice_reuse_flags  # Compatibility with earlier callers.
 from stage_checks import GATES, check_stage, context_sha256 as stage_context_sha256, semantic_warnings, content_scope, used_asset_ids, substantive, local_repair_scope
 
 
@@ -232,19 +233,6 @@ def local_indextts2_execution(execution):
         and substantive(execution.get("location"))
         and substantive(execution.get("confirmation_reference"))
     )
-
-
-def voice_reuse_flags(narration):
-    """Return (claimed, valid); an unreviewed take is not accepted reuse."""
-    reuse = narration.get("reuse_record")
-    if not isinstance(reuse, dict) or reuse.get("status") != "previously_accepted":
-        return False, False
-    reference = reuse.get("reference")
-    digest = narration.get("audio_sha256")
-    valid = (isinstance(reference, str) and bool(reference.strip())
-             and isinstance(digest, str) and bool(re.fullmatch(r"[0-9a-f]{64}", digest))
-             and reuse.get("audio_sha256") == digest)
-    return True, valid
 
 
 def _has_explicit_mandarin_voice_override(narration, generated=None):
@@ -880,7 +868,10 @@ def check(data, root, stage, *, stored_video=None):
                 if isinstance(timing, dict) and timing.get("mode") == "relative_plan":
                     errors.append(f"{stage}: actual audio timing required; relative_plan is only a G1/plan artifact")
         if stage not in ("G5", "G6"):
-            errors.extend(check_stage(data, root, stage, stored_video=stored_video))
+            # The plan and direct stage paths share voice-source diagnostics.
+            already_reported = set(errors)
+            errors.extend(e for e in check_stage(data, root, stage, stored_video=stored_video)
+                          if e not in already_reported)
         notes.append("Stage evidence checks only; no actual viewing, quality or authorization is supplied by the checker")
         return errors, notes
     complete = stage in ("delivery", "quality", "publish_ready")
@@ -1006,7 +997,9 @@ def check(data, root, stage, *, stored_video=None):
         require(narration_id in assets and assets[narration_id].get("kind") == "audio", "narration: asset_id must reference an audio asset")
     if voice_type == "synthetic":
         require(nonempty(narration.get("disclosure")), "narration: synthetic voice disclosure required")
-    reused, valid_reuse = voice_reuse_flags(narration)
+    voice_checks = Checks(data, root, stored_video=stored_video)
+    voice_source = validate_ready_voice_source(voice_checks, complete=complete)
+    errors.extend(voice_checks.errors)
     execution = narration.get("execution", {})
     execution = execution if isinstance(execution, dict) else {}
 
@@ -1042,19 +1035,11 @@ def check(data, root, stage, *, stored_video=None):
             require(local_indextts2_execution(execution), "narration: confirmed local IndexTTS-2.5 execution location/reference required")
         else:
             require(cloud_voice_execution(execution), "narration: confirmed cloud service location/reference required")
-    elif voice_type == "synthetic" and ready and not reused:
-        require(execution.get("status") == "confirmed"
-                and execution.get("mode") in ("local_project", "service")
-                and nonempty(execution.get("location"))
-                and nonempty(execution.get("confirmation_reference")),
-                "narration: confirmed Qwen execution location/reference required")
     manifest_ref = narration.get("generation_manifest")
     has_manifest = bool(manifest_ref) and (not isinstance(manifest_ref, dict) or any(manifest_ref.values()))
-    if has_manifest and (ready or complete):
-        single_ref = narration.get("generation_record")
-        has_single = bool(single_ref) and (not isinstance(single_ref, dict) or any(single_ref.values()))
-        require(voice_type == "synthetic" and (cloud_narration or not reused) and not has_single,
-                "narration: choose exactly one generation manifest, single generation record or accepted reuse")
+    if (ready or complete) and has_manifest:
+        require(voice_type == "synthetic", "narration: generation manifest requires synthetic voice")
+    if voice_source == "generation_manifest":
         errors.extend(check_voice_segments(narration, root, cloud=cloud_narration, cloud_language=language))
     if complete:
         require(ready and voice_type in ("human", "synthetic"), f"narration: ready {language or 'Chinese'} voiceover required; captions/music alone are incomplete")
@@ -1062,9 +1047,7 @@ def check(data, root, stage, *, stored_video=None):
         require(nonempty(narration.get("series_sample_reference")), "narration: first shared series voice sample reference required")
     if complete or (cloud_narration and ready):
         if voice_type == "synthetic":
-            if reused:
-                require(valid_reuse, "narration: existing accepted audio reference/hash required")
-            if not has_manifest and (cloud_narration or not reused):
+            if voice_source == "generation_record":
                 record_ref = narration.get("generation_record", {})
                 record_ref = record_ref if isinstance(record_ref, dict) else {}
                 record_file = local_file(record_ref.get("file"), "narration generation record")
@@ -1277,7 +1260,9 @@ def check(data, root, stage, *, stored_video=None):
         notes.append("PLAN ONLY: no footage, rights, decoding, scientific accuracy or visual/mobile approval is established")
         return errors, notes
 
-    errors.extend(check_stage(data, root, "G6" if stage == "publish_ready" else "G5", stored_video=stored_video))
+    already_reported = set(errors)
+    errors.extend(e for e in check_stage(data, root, "G6" if stage == "publish_ready" else "G5",
+                                         stored_video=stored_video) if e not in already_reported)
     errors.extend(check_finesse(data))
     require(nonempty(data.get("production_statement")), "actual production_statement required")
     deliverables = data.get("deliverables", {})

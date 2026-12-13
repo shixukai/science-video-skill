@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 import shutil
 import subprocess
+import unicodedata
 from task_scope import cover_keys, validate_scope
 from subject_motion import validate as validate_subject_motion
 from cover_guard import validate_cover_review
@@ -110,6 +111,71 @@ explanation_steps = relation_steps
 
 def substantive(value):
  return text(value) and value.strip().lower() not in ('n/a','na','none','not_applicable','not applicable','pending','todo','tbd','不适用','无')
+
+def voice_reuse_flags(narration):
+ """Return (claimed, valid). A status alone never proves a prior review."""
+ reuse=obj(narration.get('reuse_record'))
+ if reuse.get('status')!='previously_accepted':return False,False
+ reference=reuse.get('reference')
+ digest=narration.get('audio_sha256')
+ if not text(reference):return True,False
+ reference=unicodedata.normalize('NFKC',reference).strip().casefold()
+ # A template, a bare review state or a punctuation-only field is not a reference.
+ token=re.sub(r'[\W_]+','',reference)
+ valid=(concrete(reference) and substantive(reference) and concrete(token) and substantive(token)
+        and token not in ('null','notapplicable','notreviewed','unreviewed','blocked','placeholder',
+                          'accepted','previouslyaccepted','待听验','待审核','未审核','待确认','已通过')
+        and isinstance(digest,str) and bool(re.fullmatch(r'[0-9a-f]{64}',digest))
+        and reuse.get('audio_sha256')==digest)
+ return True,valid
+
+def voice_source(narration, *, cloud):
+ """Choose the sole active synthetic source, or return a blocking diagnostic."""
+ def declared(ref):
+  # Only absent or blank template slots are inactive, not malformed references.
+  return ref is not None and (not isinstance(ref,dict) or any(v not in (None,'') for v in ref.values()))
+ single=declared(narration.get('generation_record'))
+ segments=declared(narration.get('generation_manifest'))
+ claimed,valid=voice_reuse_flags(narration)
+ if (single and segments) or (not cloud and claimed and (single or segments)):
+  return None,'narration: choose exactly one generation manifest, single generation record or accepted reuse'
+ if claimed and not valid:
+  return None,'narration: existing accepted audio reference/hash required'
+ # Google Flow can retain review history, but must supply generation provenance.
+ if valid and not cloud:return 'reuse',None
+ if segments:return 'generation_manifest',None
+ if single:return 'generation_record',None
+ return None,'narration generation record: file path is missing'
+
+def validate_ready_voice_source(checks, *, complete=False):
+ """Check the source declaration only; never confer listening or production approval."""
+ narration=obj(checks.data.get('narration'))
+ if narration.get('voice_type')!='synthetic' or not (complete or narration.get('status')=='ready'):return
+ cloud=obj(checks.data.get('design')).get('production_route')=='google_flow'
+ source,issue=voice_source(narration,cloud=cloud)
+ if issue:
+  checks.errors.append(issue)
+  return
+ if source=='reuse':return source
+ execution=obj(narration.get('execution'))
+ if not cloud and not (execution.get('status')=='confirmed' and execution.get('mode') in ('local_project','service')
+                       and text(execution.get('location')) and text(execution.get('confirmation_reference'))):
+  checks.errors.append('narration: confirmed Qwen execution location/reference required')
+ try:
+  path=checks.evidence(narration.get(source),'narration '+source)
+  if path and source=='generation_record' and not complete:
+   record=obj(json.loads(path.read_text(encoding='utf-8')))
+   if record.get('status')!='generated':
+    checks.errors.append('narration: actual generated voice record required')
+   elif not narration.get('postprocess_record'):
+    # A raw take can differ from the master only on the separate postprocessing path.
+    output=obj(record.get('output')).get('sha256')
+    if not text(output) or output!=narration.get('audio_sha256'):
+     checks.errors.append('narration: generated output differs from actual audio')
+ except (OSError,ValueError,RuntimeError):
+  checks.errors.append('narration: unsafe or unreadable voice source')
+  return
+ return source
 
 def local_repair_scope(data):
  """Narrow chapter-only repair scope; never an episode or release exemption."""
@@ -1001,6 +1067,7 @@ class Checks:
  def run(self,target,policy):
   validate_scope(self)
   validate_topic_selection(self)
+  validate_ready_voice_source(self)
   self.errors.extend(check_opening_plan(self.data))
   from origin_guard import validate_origin, validate_origin_plan
   origin_all = [obj(shot).get('id') for shot in seq(self.data.get('shots'))]

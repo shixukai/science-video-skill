@@ -1,6 +1,9 @@
 """Synthetic stage integration tests; no real production or review claims."""
+import base64
 import copy
+import inspect
 import json
+import struct
 import subprocess
 import unittest
 
@@ -12,6 +15,12 @@ from scene_context_guard import COMPOSITE_OBSERVATIONS, composite_plan_sha256
 
 
 ENTRY_POINTS = ("G1", "sample", "G3", "full", "G5")
+
+
+def triangle_obj():
+    """Known test fixture, not a project script loaded from disk."""
+    vertices = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    return "".join("v %s %s %s\n" % point for point in vertices) + "f 1 2 3\n"
 
 
 class CompositeExecutionTests(unittest.TestCase):
@@ -239,6 +248,16 @@ class CompositeExecutionTests(unittest.TestCase):
         self.assertEqual(self.errors("G1"), [])
         self.rejection("native 3D source", ("sample", "G3", "full", "G5"))
 
+    def test_obj_face_continuations_are_bounded_logical_lines(self):
+        prefix = triangle_obj().replace("f 1 2 3\n", "f 1 2 \\\n")
+        for tail in ("", " " * 65530 + "3\n", "3\nf 1 2 3 \\\n"):
+            self.fixture_asset(self.model, "model_3d", "continued.obj", prefix + tail)
+            self.rebind()
+            self.rejection("native 3D source", ("G1",))
+        self.fixture_asset(self.model, "model_3d", "continued.obj", prefix + "3\n")
+        self.rebind()
+        self.accepted()
+
     def imported_mesh(self):
         source = self.fixture_asset(self.model, "model_3d", "pivot.ply",
             "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
@@ -270,32 +289,163 @@ class CompositeExecutionTests(unittest.TestCase):
         (self.root / "fixture-import.json").write_text("{}", encoding="utf-8")
         self.rejection("native 3D source", ENTRY_POINTS)
 
+    def require_in_receipts(self, name):
+        self.rebind()
+        full = json.loads((self.root / self.d["execution"]["full_receipt"]["file"]).read_text())
+        for receipt in (full, self.sample):
+            self.assertEqual(receipt["input_files"].pop(name), self.ref(name)["sha256"])
+        self.receipt("full", full)
+        self.rejection("full receipt missing current composite input " + name, ("G5",))
+        full["input_files"][name] = self.ref(name)["sha256"]
+        self.receipt("sample", self.sample)
+        full["sample_receipt"] = self.d["execution"]["sample_receipt"]
+        self.receipt("full", full)
+        self.rejection("sample receipt missing current composite input " + name)
+
     def test_import_record_cannot_disappear_from_sample_or_full_receipts(self):
         self.import_record(self.imported_mesh())
-        full = json.loads((self.root / self.d["execution"]["full_receipt"]["file"]).read_text())
-        full["input_files"].pop("fixture-import.json", None)
-        self.receipt("full", full)
-        self.rejection("full receipt missing current composite input fixture-import.json", ("G5",))
-        self.sample["input_files"].pop("fixture-import.json", None)
-        self.receipt("sample", self.sample)
-        self.rejection("sample receipt missing current composite input fixture-import.json")
+        self.require_in_receipts("fixture-import.json")
+
+    def gltf(self, *, binary=False, uri="triangle.bin"):
+        # Core glTF triangle: one VEC3 position accessor. Only the bindings are under test.
+        vertices = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+        buffer = dict(byteLength=len(vertices))
+        if uri is not None:
+            buffer["uri"] = ("data:application/octet-stream;base64," + base64.b64encode(vertices).decode()
+                             if uri == "embedded" else uri)
+        doc = dict(asset=dict(version="2.0"), buffers=[buffer],
+                   bufferViews=[dict(buffer=0, byteLength=len(vertices))],
+                   accessors=[dict(bufferView=0, componentType=5126, type="VEC3", count=3,
+                                   min=[0, 0, 0], max=[1, 1, 0])],
+                   meshes=[dict(primitives=[dict(attributes=dict(POSITION=0))])],
+                   nodes=[dict(mesh=0)], scenes=[dict(nodes=[0])], scene=0)
+        folder = self.root / "models"
+        folder.mkdir(exist_ok=True)
+        (folder / "triangle.bin").write_bytes(vertices)
+        content = json.dumps(doc).encode()
+        if binary:
+            content += b" " * (-len(content) % 4)
+            chunks = struct.pack("<I4s", len(content), b"JSON") + content
+            if uri is None:
+                chunks += struct.pack("<I4s", len(vertices), b"BIN\0") + vertices
+            content = struct.pack("<4sII", b"glTF", 2, 12 + len(chunks)) + chunks
+        name = "models/triangle." + ("glb" if binary else "gltf")
+        source = self.fixture_asset(self.model, "model_3d", name, content)
+        return dict(kind="geometry_import", schema_version=1, status="pass", source=source,
+                    importer="synthetic test only", importer_version="fixture-1",
+                    mesh_count=1, vertex_count=3, face_count=1)
+
+    def test_embedded_gltf_and_glb_need_no_external_file(self):
+        for binary, uri in ((False, "embedded"), (True, None)):
+            with self.subTest(binary=binary):
+                record = self.gltf(binary=binary, uri=uri)
+                (self.root / "models/triangle.bin").unlink()
+                self.import_record(record)
+                self.accepted()
+
+    def test_external_geometry_must_be_current_and_bound_at_import(self):
+        record = self.gltf(uri="tri%61ngle.bin")
+        origin = self.model["origin"]
+        name = "models/triangle.bin"
+        self.import_record(record)
+        self.rejection("native 3D source", ENTRY_POINTS)  # Omitted even though a matching file exists.
+        origin["dependencies"] = [self.ref(name)]
+        self.import_record(record)
+        self.rejection("native 3D source", ("G1",))  # Importer attested only to the JSON.
+        record["dependencies"] = list(origin["dependencies"])
+        self.import_record(record)
+        self.accepted()
+        self.require_in_receipts(name)
+        self.rebind()
+        (self.root / name).write_bytes(b"x" * 36)
+        self.rejection("native 3D source", ENTRY_POINTS)
+        origin["dependencies"] = [self.ref(name)]
+        self.rebind()
+        self.rejection("native 3D source", ENTRY_POINTS)  # Updating the inventory cannot rebind an old import.
+        (self.root / name).unlink()
+        self.rejection("native 3D source", ENTRY_POINTS)
+
+    def test_licensed_external_glb_resources_cannot_disappear_from_receipts(self):
+        record = self.gltf(binary=True)
+        name = "models/triangle.bin"
+        record["dependencies"] = [self.ref(name)]
+        self.model.update(usage="licensed_model_reuse", scientific_review=dict(status="pass"))
+        self.model["rights"]["license_name"] = "Synthetic fixture only"
+        self.model["origin"].update(category="licensed_3d_model", license_evidence=self.ref("synthetic-origin.txt"),
+                                    dependencies=record["dependencies"])
+        self.import_record(record)
+        self.accepted()
+        self.require_in_receipts(name)
+
+    def test_declaring_an_unrelated_buffer_cannot_cover_a_missing_or_unsafe_uri(self):
+        for uri in ("missing.bin", "https://example.invalid/triangle.bin", "file:triangle.bin",
+                    "%2Fmodels/triangle.bin", "triangle.bin?old", "data:application/octet-stream;base64,AA=="):
+            with self.subTest(uri=uri):
+                record = self.gltf(uri=uri)
+                record["dependencies"] = self.model["origin"]["dependencies"] = [self.ref("models/triangle.bin")]
+                self.import_record(record)
+                self.rejection("native 3D source", ("G1",))
+
+    def procedural(self):
+        driver = self.fixture_asset(self.model, "model_3d", "scene.py", inspect.getsource(triangle_obj))
+        origin = self.model["origin"]
+        origin.update(method="procedural_3d", entrypoint=driver)
+        (self.root / "evaluated.obj").write_text(triangle_obj(), encoding="utf-8")
+        origin["evaluated_geometry"] = self.ref("evaluated.obj")
+        return dict(schema_version=1, kind="geometry_evaluation", status="pass", asset_id=self.model["id"],
+                    source=driver, entrypoint=driver, entry_version=origin["entry_version"],
+                    design=origin["design"], inputs=[], evaluator="synthetic fixture", evaluator_version="1",
+                    evaluated_geometry=origin["evaluated_geometry"])
+
+    def evaluation_record(self, row):
+        name = "fixture-evaluation.json"
+        (self.root / name).write_text(json.dumps(row), encoding="utf-8")
+        self.model["origin"]["geometry_evaluation"] = self.ref(name)
+        self.rebind()
+
+    def test_inert_drivers_are_not_models_even_at_plan(self):
+        for name, content in (("notes.py", '"""Just notes."""\n'), ("notes.json", '{"status":"pending"}'),
+                              ("empty.py", "# empty driver\n"), ("empty.slang", "// void main() { return; }\n")):
+            with self.subTest(name=name):
+                driver = self.fixture_asset(self.model, "model_3d", name, content)
+                self.model["origin"].update(method="procedural_3d", entrypoint=driver)
+                self.rebind()
+                self.rejection("traceable native 3D source", ENTRY_POINTS)
 
     def test_procedural_scene_requires_declared_source_and_current_design(self):
-        empty = self.fixture_asset(self.model, "model_3d", "empty.py", "# empty driver\n")
-        self.model["origin"].update(method="procedural_3d", entrypoint=empty)
-        self.rebind()
-        self.rejection("traceable native 3D source", ("G1",))
-        self.model["origin"].update(method="fixture")
-        driver = self.fixture_asset(self.model, "model_3d", "scene.py", "mesh = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n")
+        driver = self.fixture_asset(self.model, "model_3d", "scene.py", inspect.getsource(triangle_obj))
         origin = self.model["origin"]
         self.rebind()
         self.rejection("traceable native 3D source", ("G1",))
         origin.update(method="procedural_3d", entrypoint=driver)
         self.rebind()
-        self.accepted()
+        self.assertEqual(self.errors("G1"), [])
+        self.rejection("geometry_evaluation", ("sample", "G3", "full", "G5"))
         origin["design"] = dict(driver)
         self.rebind()
         self.rejection("traceable native 3D source", ("G1",))
+
+    def test_procedural_evaluation_and_actual_output_are_both_receipt_inputs(self):
+        self.evaluation_record(self.procedural())
+        self.accepted()
+        for name in ("scene.py", "evaluated.obj", "fixture-evaluation.json"):
+            self.require_in_receipts(name)
+
+    def test_evaluation_cannot_substitute_another_driver_version_design_or_mesh(self):
+        record = self.procedural()
+        for bad in (dict(entry_version="other"), dict(asset_id="OTHER"), dict(evaluator_version="TBD"),
+                    dict(source=self.ref("pivot.obj")), dict(entrypoint=self.ref("pivot.obj")),
+                    dict(design=self.ref("pivot.obj")), dict(inputs=[self.ref("pivot.obj")]),
+                    dict(evaluated_geometry=self.ref("pivot.obj")), dict(status="pending")):
+            with self.subTest(bad=bad):
+                self.evaluation_record(dict(record, **bad))
+                self.rejection("geometry_evaluation", ("G1",))
+        self.evaluation_record(record)
+        (self.root / "evaluated.obj").write_text("# no geometry\n", encoding="utf-8")
+        self.rejection("geometry_evaluation", ENTRY_POINTS)
+        record["evaluated_geometry"] = self.model["origin"]["evaluated_geometry"] = self.ref("evaluated.obj")
+        self.evaluation_record(record)
+        self.rejection("geometry_evaluation", ENTRY_POINTS)  # Current hashes, no actual mesh.
 
     def test_prerendered_model_needs_a_traceable_native_input(self):
         self.two_hybrids()

@@ -1,16 +1,19 @@
 """Bounded, non-executing source checks; neither an importer nor an art verdict."""
 from array import array
 import ast
+import base64
 import json
 import math
 from pathlib import Path, PureWindowsPath
 import re
+from urllib.parse import unquote
 
 from realism_guard import obj
-from scene_context_guard import concrete
+from scene_context_guard import SCENE_SUFFIXES, concrete
 
 HEADER_LIMIT = 64 * 1024
 OBJ_LIMIT = 64 * 1024 * 1024
+GLTF_JSON_LIMIT = 64 * 1024 * 1024
 DRIVER_LIMIT = 4 * 1024 * 1024
 FLOAT = re.compile(rb"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
 INDEX = re.compile(rb"[+-]?\d{1,10}")
@@ -49,11 +52,19 @@ def _obj_mesh(stream):
     """Require an indexed non-collinear polygon; don't infer volume or visual fit."""
     vertices, counts, found = array("d"), {b"vt": 0, b"vn": 0}, False
     total = 0
+    continued = bytearray()
     for raw in iter(lambda: stream.readline(HEADER_LIMIT + 1), b""):
         total += len(raw)
-        if len(raw) > HEADER_LIMIT or total > OBJ_LIMIT or b"\0" in raw:
+        if len(continued) + len(raw) > HEADER_LIMIT or total > OBJ_LIMIT or b"\0" in raw:
             return False
-        parts = raw.removeprefix(b"\xef\xbb\xbf").partition(b"#")[0].split()
+        line = raw.removeprefix(b"\xef\xbb\xbf").partition(b"#")[0].rstrip()
+        if line.endswith(b"\\"):
+            continued.extend(line[:-1] + b" ")
+            continue
+        if continued:
+            line = bytes(continued) + line
+            continued.clear()
+        parts = line.split()
         if not parts:
             continue
         op, values = parts[0], parts[1:]
@@ -78,7 +89,7 @@ def _obj_mesh(stream):
             found = found or any(_area(points[0], b, c) for b, c in zip(points[1:], points[2:]))
         elif op not in OBJ_METADATA:
             return False
-    return found
+    return found and not continued
 
 
 def _envelope(suffix, head, size):
@@ -91,14 +102,6 @@ def _envelope(suffix, head, size):
                 continue
             return fields[0] == b"v" and len(fields) >= 4 and all(FLOAT.fullmatch(v) for v in fields[1:4])
         return False
-    if suffix == ".glb":
-        return (size > 20 and head[:8] == b"glTF\x02\0\0\0" and int.from_bytes(head[8:12], "little") == size
-                and head[16:20] == b"JSON" and 0 < int.from_bytes(head[12:16], "little") <= size - 20)
-    if suffix == ".gltf":
-        if not text.startswith(b"{") or size > len(head):
-            return text.startswith(b"{")  # Embedded buffers may exceed the bounded header.
-        meshes = obj(json.loads(text)).get("meshes")
-        return isinstance(meshes, list) and any(obj(m).get("primitives") for m in meshes)
     if suffix == ".blend":
         return size > 12 and head.startswith((b"BLENDER", b"\x1f\x8b", b"\x28\xb5\x2f\xfd"))
     if suffix == ".fbx":
@@ -137,8 +140,8 @@ def _current_path(checks, ref, *, planning=False):
     return path
 
 
-def import_ref(asset):
-    ref = obj(obj(asset.get("origin")).get("geometry_import"))
+def report_ref(asset, kind):
+    ref = obj(obj(asset.get("origin")).get(kind))
     name = ref.get("file")
     return ref if concrete(name) and "\0" not in name and name.lower().endswith(".json") else {}
 
@@ -146,26 +149,103 @@ def import_ref(asset):
 def _unique(fields):
     result = dict(fields)
     if len(result) != len(fields):
-        raise ValueError("duplicate geometry-import field")
+        raise ValueError("duplicate field")
     return result
 
 
-def _imported(checks, asset, path):
-    report = _current_path(checks, import_ref(asset))
-    if not report or report == path:
-        return False
+def _ref(item):
+    return {k: item.get(k) for k in ("file", "sha256")}
+
+
+def _report(checks, asset, kind):
+    report = _current_path(checks, report_ref(asset, kind))
+    if not report:
+        return {}
     with report.open("rb") as stream:
         contents = stream.read(HEADER_LIMIT + 1)
     if len(contents) > HEADER_LIMIT:
-        return False
+        return {}
     record = obj(json.loads(contents, object_pairs_hook=_unique))
-    return (record.get("kind") == "geometry_import" and record.get("status") == "pass"
-            and type(record.get("schema_version")) is int and record["schema_version"] == 1
-            and record.get("source") == {"file": asset["file"], "sha256": asset.get("sha256")}
-            and bool(asset.get("sha256"))
-            and all(concrete(record.get(key)) for key in ("importer", "importer_version"))
+    dependencies = obj(asset.get("origin")).get("dependencies", [])
+    if (record.get("kind") != kind or record.get("status") != "pass"
+            or type(record.get("schema_version")) is not int or record["schema_version"] != 1
+            or record.get("source") != _ref(asset) or not asset.get("sha256")
+            or not isinstance(dependencies, list)
+            or record.get("dependencies", []) != [_ref(obj(d)) for d in dependencies]):
+        return {}
+    return record
+
+
+def _imported(checks, asset):
+    record = _report(checks, asset, "geometry_import")
+    return (all(concrete(record.get(key)) for key in ("importer", "importer_version"))
             and all(type(record.get(k)) is int and record[k] >= minimum
                     for k, minimum in (("mesh_count", 1), ("vertex_count", 3), ("face_count", 1))))
+
+
+def _gltf_document(stream, size, binary):
+    """Read all core resource declarations, never just a prefix or the entire GLB payload."""
+    length, bin_size = size, 0
+    if binary:
+        header = stream.read(20)
+        length = int.from_bytes(header[12:16], "little")
+        if (header[:8] != b"glTF\x02\0\0\0" or int.from_bytes(header[8:12], "little") != size
+                or header[16:20] != b"JSON" or length % 4 or length + 20 > size):
+            raise ValueError("invalid GLB header")
+    if not 0 < length <= GLTF_JSON_LIMIT:
+        raise ValueError("use a bounded glTF JSON chunk and separate buffers")
+    doc = obj(json.loads(stream.read(length).decode("utf-8-sig"), object_pairs_hook=_unique))
+    if binary:
+        chunk = stream.read(8)
+        if chunk[4:] == b"BIN\0":
+            bin_size = int.from_bytes(chunk[:4], "little")
+            if bin_size % 4 or stream.tell() + bin_size > size:
+                raise ValueError("invalid BIN chunk")
+    return doc, bin_size
+
+
+def _resource_size(uri, parent, dependencies, *, image=False):
+    """No fetching. Only data URIs and explicitly hash-checked episode files."""
+    if not isinstance(uri, str) or not uri:
+        return 0
+    if uri[:5].lower() == "data:":
+        media, _, payload = uri.partition(",")
+        allowed = (r"data:image/[\w.+-]+;base64" if image
+                   else r"data:application/(?:octet-stream|gltf-buffer);base64")
+        return len(base64.b64decode(payload, validate=True)) if re.fullmatch(allowed, media, re.I) else 0
+    name = unquote(uri, errors="strict")
+    if (PureWindowsPath(name).anchor or re.search(r"[:\\?#\x00-\x1f]", name)
+            or re.search(r"%(?![0-9a-fA-F]{2})", uri)):
+        return 0
+    return dependencies.get((parent / name).resolve(), 0)
+
+
+def _gltf(stream, size, binary, path, dependencies):
+    """Check core glTF 2 resource bindings. Mesh decoding remains the importer's job."""
+    doc, bin_size = _gltf_document(stream, size, binary)
+    meshes, buffers, images = doc.get("meshes"), doc.get("buffers"), doc.get("images", [])
+    if (obj(doc.get("asset")).get("version") != "2.0"
+            or not isinstance(meshes, list)
+            or not any(isinstance(obj(m).get("primitives"), list) and m["primitives"] for m in meshes)
+            or not isinstance(buffers, list) or not buffers or not isinstance(images, list)):
+        return False
+    for i, raw in enumerate(buffers):
+        buffer = obj(raw)
+        length = buffer.get("byteLength")
+        if type(length) not in (int, float) or length < 1 or length % 1:
+            return False
+        if "uri" in buffer:
+            if _resource_size(buffer["uri"], path.parent, dependencies) < length:
+                return False
+        elif i or not length <= bin_size <= length + 3:
+            return False
+    for image in images:
+        if "uri" in obj(image):
+            if not _resource_size(image["uri"], path.parent, dependencies, image=True):
+                return False
+        elif type(obj(image).get("bufferView")) is not int:
+            return False
+    return True
 
 
 def native_source(checks, asset, *, planning):
@@ -176,7 +256,16 @@ def native_source(checks, asset, *, planning):
         if not path or not path.exists():
             return bool(path and planning and not declared)
         suffix, size = Path(asset["file"]).suffix.lower(), path.stat().st_size
-        imported = declared and _imported(checks, asset, path)
+        dependencies = {}
+        declared_files = obj(asset.get("origin")).get("dependencies", [])
+        if not isinstance(declared_files, list):
+            return False
+        for raw in declared_files:
+            dependency = _current_path(checks, obj(raw))
+            if not dependency or dependency == path or dependency in dependencies:
+                return False
+            dependencies[dependency] = dependency.stat().st_size
+        imported = declared and _imported(checks, asset)
         if declared and not imported:
             return False
         with path.open("rb") as stream:
@@ -189,27 +278,73 @@ def native_source(checks, asset, *, planning):
                 if key not in checks.cache:
                     checks.cache[key] = _obj_mesh(stream)
                 return checks.cache[key]
+            if suffix in (".gltf", ".glb"):
+                return imported and _gltf(stream, size, suffix == ".glb", path, dependencies)
             return imported and _envelope(suffix, stream.read(HEADER_LIMIT), size)
     except (OSError, RuntimeError, ValueError, OverflowError):
         return False
 
 
-def scene_driver(checks, ref, *, planning):
-    """Recognize a documented procedural input without importing or executing it."""
+def _scene_driver(checks, ref, *, planning):
+    """Screen inert inputs only. Plausible syntax never establishes geometry."""
     try:
         path = _current_path(checks, ref, planning=planning)
         if not path or not path.exists():
             return bool(path and planning)
         with path.open("rb") as stream:
             content = stream.read(DRIVER_LIMIT + 1)
-        if not content or len(content) > DRIVER_LIMIT or b"\0" in content:
+        if not ref.get("sha256") or not content or len(content) > DRIVER_LIMIT or b"\0" in content:
             return False
         suffix = Path(ref["file"]).suffix.lower()
         if suffix == ".py":
-            return bool(ast.parse(content.decode("utf-8-sig")).body)
+            tree = ast.parse(content.decode("utf-8-sig"))
+            return any(isinstance(n, ast.Call) and not (isinstance(n.func, ast.Name) and n.func.id == "print")
+                       or isinstance(n, (ast.List, ast.Tuple)) and n.elts for n in ast.walk(tree))
         if suffix == ".json":
-            value = json.loads(content)
-            return isinstance(value, (dict, list)) and bool(value)
-        return suffix == ".slang" and bool(re.search(rb"\b\w+\s*(?:\([^;{}]*\))?\s*\{", content))
+            value = json.loads(content, object_pairs_hook=_unique)
+            if not isinstance(value, (dict, list)):
+                return False
+            values = value if isinstance(value, list) else (
+                v for k, v in value.items() if k not in ("status", "version", "schema_version"))
+            return any(type(v) in (int, float) or isinstance(v, (dict, list)) and v for v in values)
+        code = re.sub(rb"//[^\n]*|/\*.*?\*/", b"", content, flags=re.S)
+        return suffix == ".slang" and bool(re.search(rb"\{[^{};]+;", code))
     except (OSError, RuntimeError, ValueError, SyntaxError, OverflowError):
+        return False
+
+
+def scene_file(asset):
+    return concrete(asset.get("file")) and Path(asset["file"]).suffix.lower() in SCENE_SUFFIXES
+
+
+def procedural_source(checks, asset, *, planning):
+    """Require the evaluator's versioned source-to-mesh result, never run a project driver here."""
+    origin = obj(asset.get("origin"))
+    entry, design = obj(origin.get("entrypoint")), obj(origin.get("design"))
+    declared = any(k in origin for k in ("geometry_evaluation", "evaluated_geometry", "geometry_import"))
+    future = planning and not declared
+    try:
+        if (origin.get("category") not in ("self_rendered", "self_designed")
+                or origin.get("method") != "procedural_3d" or not concrete(origin.get("entry_version"))
+                or not scene_file(entry) or not scene_file(asset)
+                or not _current_path(checks, design, planning=future) or not design.get("sha256")
+                or design["file"] in (asset["file"], entry["file"])
+                or design["sha256"] in (asset.get("sha256"), entry.get("sha256"))
+                or not _scene_driver(checks, asset, planning=future)
+                or _ref(asset) != _ref(entry) and not _scene_driver(checks, entry, planning=future)):
+            return False
+        if future:
+            return True
+        report = _report(checks, asset, "geometry_evaluation")
+        geometry = obj(origin.get("evaluated_geometry"))
+        if (report.get("asset_id") != asset.get("id") or report.get("entry_version") != origin["entry_version"]
+                or report.get("entrypoint") != _ref(entry) or report.get("design") != _ref(design)
+                or report.get("inputs") != origin.get("inputs") or not isinstance(origin.get("inputs"), list)
+                or not all(concrete(report.get(key)) for key in ("evaluator", "evaluator_version"))
+                or report.get("evaluated_geometry") != _ref(geometry)
+                or geometry.get("sha256") in (asset["sha256"], entry["sha256"], design["sha256"])):
+            return False
+        # Opaque exports still require an import record for the exported bytes, not the script.
+        return native_source(checks, {**_ref(geometry), "origin": origin}, planning=False)
+    except (OSError, RuntimeError, ValueError, OverflowError):
         return False

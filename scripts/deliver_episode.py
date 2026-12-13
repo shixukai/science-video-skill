@@ -472,27 +472,31 @@ def _validate_release_candidate_voice(
     binding: dict[str, str] | None,
 ) -> bool:
     """Verify synthetic evidence in any language; only Mandarin needs the clone policy."""
-    from check_episode import _has_explicit_mandarin_voice_override, _is_creator_clone_record, voice_reuse_flags
+    from check_episode import _has_explicit_mandarin_voice_override, _is_creator_clone_record
+    from stage_checks import voice_source
 
     ep = _read_optional_json(episode_json)
     nar = ep.get("narration")
     if not isinstance(nar, dict) or nar.get("voice_type") != "synthetic":
         return False
-    gen_data = _generation_record(nar, tracked, binding)
-    claimed, valid_reuse = voice_reuse_flags(nar)
-    if claimed and not valid_reuse:
-        raise ValueError("narration: existing accepted audio reference/hash required")
     design = ep.get("design")
     cloud = isinstance(design, dict) and design.get("production_route") == "google_flow"
-    if valid_reuse and not cloud:
+    source, issue = voice_source(nar, cloud=cloud)
+    if issue:
+        raise ValueError(issue)
+    if source == "reuse":
         return False
-    if gen_data is None:
+    if source == "generation_manifest":
         # G5 checks ordered segments independently. A preset, location or --force
         # is never a substitute for missing single-run evidence.
         manifest = nar.get("generation_manifest")
         if (isinstance(manifest, dict) and isinstance(manifest.get("file"), str) and manifest["file"].strip()
                 and isinstance(manifest.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", manifest["sha256"])):
             return False
+        raise ValueError("Invalid narration generation_manifest for synthetic audio")
+
+    gen_data = _generation_record(nar, tracked, binding)
+    if gen_data is None:
         raise ValueError("Missing narration generation_record for synthetic audio")
 
     lang_raw = str(nar.get("language") or "zh-CN").strip().lower()
