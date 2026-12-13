@@ -75,9 +75,17 @@ Novelty and accuracy do not make people watch. Before selecting, answer each in 
    - **Type C (Invisible Physical Fields + Everyday Devices — ANC headphones/acoustics, AC heat-pump phase change/thermodynamics, microwave standing waves, EM induction)** → `google_flow` realistic host/human contrast + CG optical field layers (GPU particle-density/volumetric shaders or 2D precision wave/thermal overlays, tool chosen in production).
    **Never** assign fluids, weather, acoustic waves, heat streams, human heads, or complex consumer-appliance exteriors to pure procedural Blender geometry, never rely on spoken monologue or text walls to explain what visuals fail to show, and never promise graphic/body-horror visuals (zero peeled/carved human skin).
 
+### Creator confirmation before production
+
+**Stop at the researched proposal.** For assistant picks, run the section 0 pitch check first. Present the exact question, causal angle and one sentence on what viewers would see. Unless already confirmed, ask the creator in the originating conversation whether to make this episode from that angle. For research or shortlist requests only, just return the findings.
+
+- **Wait for explicit approval.** Research, comparisons and proposal revisions may continue. Do not start or delegate the Hook Lab package, G1 packet, script, storyboard, asset generation, voice synthesis, preview render, pilot or batch, paid or free.
+- **Check the scope.** A direct instruction to produce that exact question and angle already counts. A topic mention, a generic “做一期”, a draft, silence, an ambiguous reply or approval of a script, layout, model or publication does not. Neither `review.status=selected` nor a manifest is creator consent. Keep approved editorial picks on the editorial path, not `user_commissioned`.
+- **Verify on handoff and resume.** Keep the approved question, angle and a reference to the actual creator message in private project notes. Never invent evidence. If approval cannot be verified or the central question or causal angle changes, stop and confirm again. Reuse verified approval for unchanged work or title polish. Later production and release checks still apply.
+
 ## 3. Design the package & 0–5 s Hook Lab (before scripting)
 
-For the winning or commissioned topic, deliver the pre-script package:
+For the [creator-confirmed topic](#creator-confirmation-before-production), deliver the pre-script package:
 - **3–5 sourced titles** (in each commissioned language; Chinese `<= 30` codepoints) in direct, single-breath everyday speech. [Read each question on its own](#read-the-question-on-its-own). Use familiar verbs (e.g., `油箱加满了，加油枪为什么会自动跳枪？`) without stacked pre-noun modifiers, clickbait percentages (`90%/99%的人都不知道/被误导`), invented danger, confrontational phrasing (`凭什么`/`凭啥`/`偏要`), or repetitive "no-power/no-sensor" cliché templates (`里面既没插电也没装传感器`, `既没插电也没装电机/芯片/电路`, `没插电也没装传感器`).
 - **Title–cover division of labor:** cover and title promise the **same question** but do different jobs. The cover *shows* the visible contradiction or a contrast, legible at phone-thumbnail size, and never the solved answer state the film reveals later. Name the featured subject in the title even when the cover already names it. Only secondary search terms may move to the description or tags. Never copy the cover text verbatim into the title.
 - **Cover concept (unified dark series baseline):** one large recognizable subject with sculpted key/rim contrast inside a **dark-toned realistic or industrial topic-matched setting** (decoupled from daytime body brightness; uncluttered darkened upper-left title zone `luma <= 0.22`, locked `dark_terracotta` default or `dark_ocean_gold` for deep-sea/ice/cool-dark topics — never pale gray/white backgrounds, bare studio walls, or toy primitives) + upper-left 1-line topic noun (3–6 CJK chars) + 2-line question answered by the film.
@@ -106,10 +114,10 @@ Run `check-duplicate` with `--topic`, `--title` (the exact question) and `--mech
 - Both acceptable statuses require `duplicate=false` and `matches=[]`. For `clear`, require explicit `warnings=[]` too.
 - For `possible_overlap`, retain every original warning with its source and episode details. Review the differences in question, mechanism and demonstration in `note` before setting `distinct_angle_verified=true`. A match cannot be relabeled as a warning.
 
-Use `user_commissioned` only for a specific affirmative request. Include the production fields `user_request_reference`, `scope_reason` and `user_request_evidence` with a file relative to the output directory and its SHA-256. Verify that the request itself names this topic. A request for an outline or a pilot does not qualify.
+Use `user_commissioned` only for a specific topic originally commissioned by the creator. Include the production fields `user_request_reference`, `scope_reason` and `user_request_evidence` with a file relative to the output directory and its SHA-256. Verify that the request itself names this topic. A request for an outline or a pilot does not qualify.
 
 Keep a compact **[Topic Decision Card](assets/topic-decision-template.md)** AND emit standardized **Manifest #1 (`topic-decision.json` + `topic-decision.md`)** via `scripts/deliver_episode.py topic-manifest` ready to hand straight into `science-video-production` (`topic-anchor.json` / `episode.json` G1 and archived into `materials/script/` on delivery):
 
     python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/deliver_episode.py" topic-manifest --slug <YYYYMMDD-topic-slug> --out-dir <episode-dir> --input-json <topic-decision-input.json>
 
-Selection does not authorize synthesis, rendering, or publishing.
+Selection alone does not authorize the [production handoff](#creator-confirmation-before-production), synthesis, rendering or publishing.

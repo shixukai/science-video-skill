@@ -5,6 +5,8 @@ description: Plan, produce, review or repair science videos, covers and 3D asset
 
 # Science Video Production (v2.5)
 
+**Stop before G1.** Verify [the creator's topic confirmation](skills/science-video-topic-selection/SKILL.src.md#creator-confirmation-before-production) on every route, including direct requests, pilots and resumes. Without it, stop at the researched proposal. Do not prepare the episode packet, start production or delegate it.
+
 **Separate background decision for every video — 是否使用电影感 2D 背景？** Record an explicit yes or no and the reason in [the production brief and visual review](references/visual-system.md#cinematic-2d-background). Check the actual image before expanding. This is independent of location suitability, host continuity and the cover. Decide from the brief and the scene. Do not infer permission to borrow a previous episode.
 
 **The setting must support the action.** Explain why the subject is there, how it is supported, and what drives it. For every route, review the scene muted without captions or decorative graphics: if the viewer cannot identify the causal action or changed condition, restage it before polishing the scene. An explanatory insert may inherit the context from its adjacent shot only through a clear continuity cue. For a mechanism installed in a larger object, [show the complete host, attached part and local reveal](references/engineering-blender.md#scene-logic-and-assembly-continuity) in that order. Check the return to the intact host. A scenic background cannot justify a floating mechanism, missing structure or an unexplained disassembly. Repair these before showing the sample.
