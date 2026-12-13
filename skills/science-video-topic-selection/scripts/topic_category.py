@@ -22,15 +22,74 @@ def _read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique)
 
 
+def category_index():
+    """Read only routing metadata. Top-level groups use leaves; subgroups use children."""
+    return _read(ROOT / "config/category-routes.json")
+
+
+def _leaf(node):
+    return "children" not in node and "leaves" not in node
+
+
+def _entry(node):
+    return {
+        "id": node["id"],
+        "label": node["title"],
+        "leaf": _leaf(node),
+        **({"description": node["outcome"]} if "outcome" in node else {}),
+    }
+
+
+def _children(node):
+    return node.get("leaves", node.get("children", ()))
+
+
+def _eligible(node):
+    if node.get("commissioned_only"):
+        return False
+    return _leaf(node) or any(_eligible(child) for child in _children(node))
+
+
+def choices(path):
+    """Choices for this level only; no standard and no private run binding."""
+    nodes = category_index()
+    selected = []
+    for key in path:
+        node = next((node for node in nodes if node["id"] == key and _eligible(node)), None)
+        if node is None:
+            raise ValueError("Selection is not an available choice at this level")
+        selected.append(node)
+        nodes = _children(node)
+    return {
+        "path": [node["id"] for node in selected],
+        "leaf_id": selected[-1]["id"] if selected and _leaf(selected[-1]) else None,
+        "options": [_entry(node) for node in nodes if _eligible(node)],
+    }
+
+
 def routes():
-    """Metadata only. Never enumerate, validate or load all standard files here."""
+    """Flatten terminal standards for the binding/checker, not for the picker."""
     result = {}
-    for group in _read(ROOT / "config/category-routes.json"):
-        for leaf in group["leaves"]:
-            key = leaf["id"]
-            if key in result or not re.fullmatch("[a-z]+(?:-[a-z]+)*", key):
-                raise ValueError(f"Invalid or duplicate category ID: {key}")
-            result[key] = (group["title"], leaf)
+    seen = set()
+
+    def visit(node, parent, commissioned=False):
+        key = node["id"]
+        if key in seen or not re.fullmatch("[a-z]+(?:[-_][a-z]+)*", key):
+            raise ValueError(f"Invalid or duplicate category ID: {key}")
+        seen.add(key)
+        reserved = commissioned or node.get("commissioned_only", False)
+        if not _leaf(node):
+            if not _children(node):
+                raise ValueError(f"Category needs at least one child: {key}")
+            for child in _children(node):
+                visit(child, parent, reserved)
+        else:
+            if "_" in key:
+                raise ValueError(f"Invalid leaf category ID: {key}")
+            result[key] = (parent, {**node, "commissioned_only": True} if reserved else node)
+
+    for group in category_index():
+        visit(group, group["title"])
     return result
 
 
@@ -107,6 +166,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("index", help="List routing metadata, no standards")
+    menu = commands.add_parser("choices", help="List only the next native-picker choices")
+    menu.add_argument("path", nargs="*", help="Selected IDs from the root in order")
     select = commands.add_parser("load", allow_abbrev=False)
     select.add_argument("run_dir", type=Path, help="Existing private directory, one per run")
     select.add_argument("category_id")
@@ -121,6 +182,8 @@ def main(argv=None):
             for key, (parent, leaf) in routes().items():
                 note = " [commissioned only]" if leaf.get("commissioned_only") else ""
                 print(f"{key} {parent}/{leaf['title']}: {leaf['outcome']}{note}")
+        elif args.command == "choices":
+            print(json.dumps(choices(args.path), ensure_ascii=False))
         elif args.command == "load":
             print(load(args.run_dir, args.category_id, args.commissioned), end="")
         else:

@@ -70,6 +70,55 @@ class TopicCategoryTests(unittest.TestCase):
                 result = self.cli("load", run_dir, key, *mode, skill=installed)
                 self.assertEqual(result, (STANDARDS / f"{key}.md").read_text(encoding="utf-8"))
 
+    def test_picker_shows_four_groups_then_selected_branch_only(self):
+        root = json.loads(self.cli("choices"))
+        self.assertEqual(root["path"], [])
+        self.assertIsNone(root["leaf_id"])
+        self.assertEqual([entry["label"] for entry in root["options"]],
+                         ["透视日常造物", "解码巅峰工程", "丈量天地寰宇", "探秘生命法则"])
+        self.assertTrue(all(not entry["leaf"] for entry in root["options"]))
+        engine = json.loads(self.cli("choices", "peak_engineering"))
+        self.assertEqual([entry["id"] for entry in engine["options"]],
+                         [MOTION, CIVIL, "transport-systems", "energy-power",
+                          "manufacturing-automation", "precision-measurement"])
+        self.assertTrue(all(entry["leaf"] for entry in engine["options"]))
+        self.assertEqual(json.loads(self.cli("choices", "peak_engineering", CIVIL)),
+                         {"path": ["peak_engineering", CIVIL], "leaf_id": CIVIL, "options": []})
+        earth = json.loads(self.cli("choices", "earth_and_cosmos"))
+        self.assertNotIn("astronomy-space", [entry["id"] for entry in earth["options"]])
+        for path in ((CIVIL,), ("life_and_senses", CIVIL),
+                     ("peak_engineering", CIVIL, MOTION), ("earth_and_cosmos", "astronomy-space")):
+            self.cli("choices", *path, ok=False)
+        self.assertEqual(list(self.run_dir.iterdir()), [])
+
+    def test_third_level_is_picked_before_any_standard_can_be_loaded(self):
+        menu = [{"id": "engineering", "title": "工程", "leaves": [
+            {"id": "structures", "title": "结构", "children": [
+                {"id": CIVIL, "title": "地基", "outcome": "Load path"},
+                {"id": "joints", "title": "连接", "outcome": "Fit"},
+                {"id": "reserved", "title": "保留", "commissioned_only": True},
+            ]},
+            {"id": MOTION, "title": "传动", "outcome": "Motion"},
+        ]}]
+        with patch.object(router, "category_index", return_value=menu), \
+                patch.object(router, "standard_text", return_value="one body") as read:
+            branch = router.choices(["engineering"])
+            self.assertEqual([c["id"] for c in branch["options"]], ["structures", MOTION])
+            self.assertFalse(branch["options"][0]["leaf"])
+            second = router.choices(["engineering", "structures"])
+            self.assertIsNone(second["leaf_id"])
+            self.assertEqual([c["id"] for c in second["options"]], [CIVIL, "joints"])
+            with self.assertRaises(ValueError):
+                router.load(self.run_dir, "structures")
+            with self.assertRaises(ValueError):
+                router.choices(["engineering", CIVIL])
+            leaf = router.choices(["engineering", "structures", CIVIL])
+            self.assertEqual(leaf["leaf_id"], CIVIL)
+            self.assertEqual(leaf["options"], [])
+            read.assert_not_called()
+            self.assertEqual(router.load(self.run_dir, leaf["leaf_id"]), "one body")
+            read.assert_called_once_with(CIVIL)
+
     def test_one_file_read_and_no_switch_on_retry(self):
         opened = []
         original = Path.open
@@ -81,6 +130,9 @@ class TopicCategoryTests(unittest.TestCase):
 
         with patch.object(Path, "open", trace):
             router.routes()
+            router.choices([])
+            router.choices(["peak_engineering"])
+            router.choices(["peak_engineering", CIVIL])
             self.assertEqual(opened, [])
             router.load(self.run_dir, CIVIL)
             with self.assertRaises(ValueError):
