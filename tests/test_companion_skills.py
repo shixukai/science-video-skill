@@ -74,7 +74,14 @@ class CompanionSkillsContractTests(unittest.TestCase):
         self.assertEqual(xhs["video_aspect_ratio"], "16:9")
         self.assertEqual(xhs["cover_aspect_ratio"], "4:3")
         self.assertIn("pinned comment (`置顶评论`)", pub_md)
-        topic_md = (ROOT / "skills/science-video-topic-selection/SKILL.src.md").read_text(encoding="utf-8")
+        selection = ROOT / "skills/science-video-topic-selection"
+        entry = (selection / "SKILL.src.md").read_text(encoding="utf-8")
+        references = ("question-and-proof", "editorial-screen", "confirmed-handoff")
+        for name in references:
+            self.assertIn(f"](references/{name}.md)", entry)
+        topic_md = "\n".join((selection / f"references/{name}.md").read_text(encoding="utf-8")
+                             for name in references)
+        self.assertNotIn("hook.trust_cue", entry)
         self.assertIn("everyday_pain_point", topic_md)
         self.assertIn("overlooked_detail", topic_md)
         self.assertIn("narrative_frame", topic_md)
