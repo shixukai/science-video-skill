@@ -1,31 +1,603 @@
 [
-  {"id":"everyday_mechanisms","title":"透视日常造物","leaves":[
-    {"id":"tools-fasteners","title":"工具与连接件","outcome":"How a hand tool or a reusable joint grips, moves or releases a part"},
-    {"id":"appliances-home","title":"家电与家居","outcome":"What a household system or appliance cycle does to its surroundings or contents"},
-    {"id":"food-cooking","title":"食品与烹饪","outcome":"What changes in the food during preparation or storage"},
-    {"id":"packaging-materials","title":"包装与日用材料","outcome":"How a seal, coating, film or consumer material behaves in use"},
-    {"id":"personal-electronics","title":"个人电子与信息","outcome":"What a consumer device senses, infers, communicates or displays"},
-    {"id":"mobility-protection","title":"日常出行与防护","outcome":"How personal travel equipment, footwear or a restraint interacts with its user"}
-  ]},
-  {"id":"peak_engineering","title":"解码巅峰工程","leaves":[
-    {"id":"mechanisms-transmission","title":"机械机构与传动","outcome":"How an industrial mechanism transmits, interrupts or redirects motion or force"},
-    {"id":"civil-underground","title":"土木与地下空间","outcome":"How a built structure fits, takes shape, carries loads or interacts with the site"},
-    {"id":"transport-systems","title":"交通与运载系统","outcome":"How a vehicle, passenger or load moves through a route or transfer"},
-    {"id":"energy-power","title":"能源与动力","outcome":"Where energy goes during conversion, storage or delivery"},
-    {"id":"manufacturing-automation","title":"制造与自动化","outcome":"Where a production process determines product properties, defects, yield or flow"},
-    {"id":"precision-measurement","title":"精密仪器与检测","outcome":"What a specialized instrument can distinguish and under what limits"}
-  ]},
-  {"id":"earth_and_cosmos","title":"丈量天地寰宇","leaves":[
-    {"id":"weather-atmosphere","title":"天气与大气","outcome":"What changes in the air, clouds, precipitation or atmospheric light"},
-    {"id":"geology-landforms","title":"地质与地貌","outcome":"How terrain, sediment or rock features form or change"},
-    {"id":"hydrology-oceans","title":"水文与海洋","outcome":"Where water moves, accumulates or mixes on Earth"},
-    {"id":"astronomy-space","title":"天文与空间","outcome":"How celestial behavior or a space observation changes","commissioned_only":true}
-  ]},
-  {"id":"life_and_senses","title":"探秘生命法则","leaves":[
-    {"id":"animal-structure-behavior","title":"动物结构与行为","outcome":"What enables a particular animal's action or response"},
-    {"id":"plants-fungi","title":"植物与真菌","outcome":"How a plant or fungus grows, transports resources, disperses or responds"},
-    {"id":"microbes-symbiosis","title":"微生物与共生","outcome":"What a microbial role or exchange between partners contributes"},
-    {"id":"human-physiology-perception","title":"人体生理与感知","outcome":"What a person experiences or how the body responds"},
-    {"id":"ecology-evolution","title":"生态与演化","outcome":"Why a pattern occurs across populations, environments or generations"}
-  ]}
+  {
+    "id": "everyday_mechanisms",
+    "title": "透视日常造物",
+    "leaves": [
+      {
+        "id": "tools-fasteners",
+        "title": "工具与连接件",
+        "outcome": "How a hand tool or a reusable joint grips, moves or releases a part",
+        "children": [
+          {
+            "id": "tool-hand-action",
+            "title": "手工具的施力与加工"
+          },
+          {
+            "id": "tool-grip",
+            "title": "夹持与防滑"
+          },
+          {
+            "id": "tool-fastening",
+            "title": "螺纹与可拆连接"
+          },
+          {
+            "id": "tool-guided-motion",
+            "title": "铰链、滑轨与折叠"
+          },
+          {
+            "id": "tool-catches",
+            "title": "卡扣、拉链与开合"
+          }
+        ]
+      },
+      {
+        "id": "appliances-home",
+        "title": "家电与家居",
+        "outcome": "What a household system or appliance cycle does to its surroundings or contents",
+        "children": [
+          {
+            "id": "home-climate",
+            "title": "室温与湿度调节"
+          },
+          {
+            "id": "home-airflow",
+            "title": "通风、除尘与空气净化"
+          },
+          {
+            "id": "home-plumbing",
+            "title": "供水、排水与卫浴"
+          },
+          {
+            "id": "home-cleaning",
+            "title": "洗涤、清洁与烘干"
+          },
+          {
+            "id": "home-kitchen",
+            "title": "厨房电器与冷藏设备"
+          }
+        ]
+      },
+      {
+        "id": "food-cooking",
+        "title": "食品与烹饪",
+        "outcome": "What changes in the food during preparation or storage",
+        "children": [
+          {
+            "id": "food-heat",
+            "title": "受热、熟化与上色"
+          },
+          {
+            "id": "food-texture",
+            "title": "酥脆、松软与弹性"
+          },
+          {
+            "id": "food-mixtures",
+            "title": "混合、起泡与分层"
+          },
+          {
+            "id": "food-storage",
+            "title": "保存、冷冻与回温"
+          }
+        ]
+      },
+      {
+        "id": "packaging-materials",
+        "title": "包装与日用材料",
+        "outcome": "How a seal, coating, film or consumer material behaves in use",
+        "children": [
+          {
+            "id": "pack-tearing",
+            "title": "撕口与撕裂路径"
+          },
+          {
+            "id": "pack-bonding",
+            "title": "胶带、粘接与揭膜"
+          },
+          {
+            "id": "pack-barriers",
+            "title": "密封、防漏与阻隔"
+          },
+          {
+            "id": "material-surfaces",
+            "title": "涂层、沾水与去污"
+          },
+          {
+            "id": "material-wear",
+            "title": "织物、缓冲与材料耐用性"
+          }
+        ]
+      },
+      {
+        "id": "personal-electronics",
+        "title": "个人电子与信息",
+        "outcome": "What a consumer device senses, infers, communicates or displays",
+        "children": [
+          {
+            "id": "device-sensing",
+            "title": "传感器与自动计数"
+          },
+          {
+            "id": "device-recognition",
+            "title": "扫码、识别与信息还原"
+          },
+          {
+            "id": "device-communication",
+            "title": "无线连接与数据传输"
+          },
+          {
+            "id": "device-media",
+            "title": "拍照、屏幕与声音呈现"
+          },
+          {
+            "id": "device-estimates",
+            "title": "电量、定位与状态估算"
+          }
+        ]
+      },
+      {
+        "id": "mobility-protection",
+        "title": "日常出行与防护",
+        "outcome": "How personal travel equipment, footwear or a restraint interacts with its user",
+        "children": [
+          {
+            "id": "mobility-grip",
+            "title": "鞋底、轮胎与地面抓地"
+          },
+          {
+            "id": "mobility-rider",
+            "title": "骑行操控与随身装备"
+          },
+          {
+            "id": "mobility-restraint",
+            "title": "安全带与乘坐约束"
+          },
+          {
+            "id": "mobility-gear",
+            "title": "头盔、护具与防护贴合"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "peak_engineering",
+    "title": "解码巅峰工程",
+    "leaves": [
+      {
+        "id": "mechanisms-transmission",
+        "title": "机械机构与传动",
+        "outcome": "How an industrial mechanism transmits, interrupts or redirects motion or force",
+        "children": [
+          {
+            "id": "mech-rotary-drive",
+            "title": "齿轮、带轮与链传动"
+          },
+          {
+            "id": "mech-guided-motion",
+            "title": "连杆、凸轮与直线传动"
+          },
+          {
+            "id": "mech-fluid-actuation",
+            "title": "液压与气动"
+          },
+          {
+            "id": "mech-coupling-stopping",
+            "title": "离合、制动与锁止"
+          },
+          {
+            "id": "mech-support-vibration",
+            "title": "轴承、支撑与减振"
+          }
+        ]
+      },
+      {
+        "id": "civil-underground",
+        "title": "土木与地下空间",
+        "outcome": "How structures fit, take shape, carry loads or are built to meet site and alignment constraints",
+        "children": [
+          {
+            "id": "civil-tunnels",
+            "title": "盾构与隧道工程",
+            "outcome": "Shield alignment during tunnelling or the alignment of the installed lining"
+          },
+          {
+            "id": "civil-bridges",
+            "title": "桥梁与高架"
+          },
+          {
+            "id": "civil-buildings",
+            "title": "高楼与大跨度建筑"
+          },
+          {
+            "id": "civil-groundworks",
+            "title": "地基、基坑与边坡支护"
+          },
+          {
+            "id": "civil-waterworks",
+            "title": "水坝、堤防与管网工程"
+          }
+        ]
+      },
+      {
+        "id": "transport-systems",
+        "title": "交通与运载系统",
+        "outcome": "How a vehicle, passenger or load moves through a route or transfer",
+        "children": [
+          {
+            "id": "transport-rail-rope",
+            "title": "轨道交通与索道"
+          },
+          {
+            "id": "transport-road",
+            "title": "道路车辆与交通流"
+          },
+          {
+            "id": "transport-marine",
+            "title": "船舶、航道与港口"
+          },
+          {
+            "id": "transport-aviation",
+            "title": "飞机飞行与机场运行"
+          },
+          {
+            "id": "transport-people-goods",
+            "title": "电梯、扶梯与货物输送"
+          }
+        ]
+      },
+      {
+        "id": "energy-power",
+        "title": "能源与动力",
+        "outcome": "Where energy goes during conversion, storage or delivery",
+        "children": [
+          {
+            "id": "power-engines",
+            "title": "发动机与热能动力"
+          },
+          {
+            "id": "power-generation",
+            "title": "发电与电动机"
+          },
+          {
+            "id": "power-storage",
+            "title": "电池、储能与能量回收"
+          },
+          {
+            "id": "power-networks",
+            "title": "电网、供热与能源输送"
+          }
+        ]
+      },
+      {
+        "id": "manufacturing-automation",
+        "title": "制造与自动化",
+        "outcome": "Where a production process determines product properties, defects, yield or flow",
+        "children": [
+          {
+            "id": "factory-shaping",
+            "title": "铸造、成形与增材制造"
+          },
+          {
+            "id": "factory-machining",
+            "title": "切削、打磨与表面处理"
+          },
+          {
+            "id": "factory-assembly",
+            "title": "焊接、连接与装配"
+          },
+          {
+            "id": "factory-microfabrication",
+            "title": "芯片与微纳制造"
+          },
+          {
+            "id": "factory-flow",
+            "title": "机器人、产线与分拣"
+          }
+        ]
+      },
+      {
+        "id": "precision-measurement",
+        "title": "精密仪器与检测",
+        "outcome": "What a specialized instrument can distinguish and under what limits",
+        "children": [
+          {
+            "id": "measure-geometry",
+            "title": "尺寸、位置与距离测量"
+          },
+          {
+            "id": "measure-time-signals",
+            "title": "计时、频率与电信号"
+          },
+          {
+            "id": "measure-imaging",
+            "title": "显微成像与内部探测"
+          },
+          {
+            "id": "measure-physical-properties",
+            "title": "力、温度与物性检测"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "earth_and_cosmos",
+    "title": "丈量天地寰宇",
+    "leaves": [
+      {
+        "id": "weather-atmosphere",
+        "title": "天气与大气",
+        "outcome": "What changes in the air, clouds, precipitation or atmospheric light",
+        "children": [
+          {
+            "id": "weather-clouds-precipitation",
+            "title": "云雾与雨雪"
+          },
+          {
+            "id": "weather-winds-storms",
+            "title": "风、台风与风暴"
+          },
+          {
+            "id": "weather-electricity",
+            "title": "雷声与闪电"
+          },
+          {
+            "id": "weather-atmospheric-optics",
+            "title": "彩虹、光晕与天空颜色"
+          },
+          {
+            "id": "weather-air-quality",
+            "title": "沙尘、烟霾与空气质量"
+          },
+          {
+            "id": "weather-temperature-climate",
+            "title": "冷暖变化与气候"
+          }
+        ]
+      },
+      {
+        "id": "geology-landforms",
+        "title": "地质与地貌",
+        "outcome": "How terrain, sediment or rock features form or change",
+        "children": [
+          {
+            "id": "geo-rocks-strata",
+            "title": "岩石、矿物与地层"
+          },
+          {
+            "id": "geo-tectonics-earthquakes",
+            "title": "板块、山脉与地震"
+          },
+          {
+            "id": "geo-volcanoes-geothermal",
+            "title": "火山与地热"
+          },
+          {
+            "id": "geo-erosion-deposition",
+            "title": "风化、侵蚀与堆积地貌"
+          },
+          {
+            "id": "geo-slopes-subsidence",
+            "title": "滑坡、崩塌与地面沉降"
+          },
+          {
+            "id": "geo-karst-caves",
+            "title": "岩溶、洞穴与天坑"
+          }
+        ]
+      },
+      {
+        "id": "hydrology-oceans",
+        "title": "水文与海洋",
+        "outcome": "Where water moves, accumulates or mixes on Earth",
+        "children": [
+          {
+            "id": "water-runoff-rivers",
+            "title": "地表径流、江河与洪水"
+          },
+          {
+            "id": "water-lakes-wetlands",
+            "title": "湖泊、湿地与蓄水"
+          },
+          {
+            "id": "water-groundwater",
+            "title": "地下水与泉水"
+          },
+          {
+            "id": "water-tides-waves",
+            "title": "潮汐、海浪与风暴潮"
+          },
+          {
+            "id": "water-ocean-circulation",
+            "title": "洋流、河口与深海分层"
+          },
+          {
+            "id": "water-ice-snow",
+            "title": "积雪、冰川与海冰"
+          }
+        ]
+      },
+      {
+        "id": "astronomy-space",
+        "title": "天文与空间",
+        "outcome": "How celestial behavior or a space observation changes",
+        "commissioned_only": true,
+        "children": [
+          {
+            "id": "astro-sky-geometry",
+            "title": "日月星辰的视运动与食相"
+          },
+          {
+            "id": "astro-planets-orbits",
+            "title": "行星、卫星与小天体"
+          },
+          {
+            "id": "astro-solar-activity",
+            "title": "太阳活动与空间天气"
+          },
+          {
+            "id": "astro-stars-remnants",
+            "title": "恒星演化与致密天体"
+          },
+          {
+            "id": "astro-galaxies-cosmology",
+            "title": "星系与宇宙演化"
+          },
+          {
+            "id": "astro-observation-exploration",
+            "title": "天文观测与太空探测"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "life_and_senses",
+    "title": "探秘生命法则",
+    "leaves": [
+      {
+        "id": "animal-structure-behavior",
+        "title": "动物结构与行为",
+        "outcome": "What enables a particular animal's action or response",
+        "children": [
+          {
+            "id": "animal-motion",
+            "title": "身体结构与运动"
+          },
+          {
+            "id": "animal-navigation",
+            "title": "感官、定位与迁徙"
+          },
+          {
+            "id": "animal-foraging",
+            "title": "觅食、捕猎与防御"
+          },
+          {
+            "id": "animal-social",
+            "title": "学习、交流与协作"
+          },
+          {
+            "id": "animal-development",
+            "title": "繁殖、育幼与变态发育"
+          },
+          {
+            "id": "animal-regulation",
+            "title": "呼吸、体温与休眠"
+          },
+          {
+            "id": "animal-building",
+            "title": "筑巢、造穴与工具使用"
+          }
+        ]
+      },
+      {
+        "id": "plants-fungi",
+        "title": "植物与真菌",
+        "outcome": "How a plant or fungus grows, transports resources, disperses or responds",
+        "children": [
+          {
+            "id": "plant-growth",
+            "title": "萌发、生长与树木结构"
+          },
+          {
+            "id": "plant-transport",
+            "title": "光合作用与水分养分运输"
+          },
+          {
+            "id": "plant-reproduction",
+            "title": "开花、授粉与种子传播"
+          },
+          {
+            "id": "plant-response",
+            "title": "植物运动、防御与季节变化"
+          },
+          {
+            "id": "fungal-structure",
+            "title": "菌丝、蘑菇与孢子"
+          }
+        ]
+      },
+      {
+        "id": "microbes-symbiosis",
+        "title": "微生物与共生",
+        "outcome": "What a microbial role or exchange between partners contributes",
+        "children": [
+          {
+            "id": "microbe-habitats",
+            "title": "自然环境里的微生物群落"
+          },
+          {
+            "id": "microbe-breakdown",
+            "title": "微生物与自然分解"
+          },
+          {
+            "id": "microbe-hosts",
+            "title": "人体和动物身上的微生物"
+          },
+          {
+            "id": "symbiosis-exchange",
+            "title": "共生伙伴的交换与互助"
+          }
+        ]
+      },
+      {
+        "id": "human-physiology-perception",
+        "title": "人体生理与感知",
+        "outcome": "What a person experiences or how the body responds",
+        "children": [
+          {
+            "id": "human-senses",
+            "title": "五感与错觉"
+          },
+          {
+            "id": "human-cognition",
+            "title": "注意力、学习与记忆"
+          },
+          {
+            "id": "human-movement",
+            "title": "肌肉、步态与平衡"
+          },
+          {
+            "id": "human-circulation",
+            "title": "呼吸与血液循环"
+          },
+          {
+            "id": "human-digestion",
+            "title": "消化、吸收与代谢"
+          },
+          {
+            "id": "human-rhythms",
+            "title": "睡眠、生物钟与身体调节"
+          }
+        ]
+      },
+      {
+        "id": "ecology-evolution",
+        "title": "生态与演化",
+        "outcome": "Why a pattern occurs across populations, environments or generations",
+        "children": [
+          {
+            "id": "ecology-populations",
+            "title": "种群数量与分布"
+          },
+          {
+            "id": "ecology-interactions",
+            "title": "食物网与物种竞争"
+          },
+          {
+            "id": "ecology-habitats",
+            "title": "栖息地变化与生物多样性"
+          },
+          {
+            "id": "ecology-cycles",
+            "title": "生态系统的能量与物质循环"
+          },
+          {
+            "id": "evolution-inheritance",
+            "title": "遗传、自然选择与物种演化"
+          }
+        ]
+      }
+    ]
+  }
 ]

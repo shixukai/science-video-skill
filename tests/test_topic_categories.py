@@ -12,8 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills/science-video-topic-selection"
 SCRIPT = "scripts/topic_category.py"
 STANDARDS = SKILL / "references/categories"
-CIVIL = "civil-underground"
-MOTION = "mechanisms-transmission"
+CIVIL_GROUP = "civil-underground"
+MOTION_GROUP = "mechanisms-transmission"
+CIVIL = "civil-tunnels"
+BRIDGE = "civil-bridges"
+MOTION = "mech-fluid-actuation"
 
 def module(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -49,7 +52,13 @@ class TopicCategoryTests(unittest.TestCase):
         self.assertEqual([(g["id"], g["title"]) for g in groups],
                          [(g["id"], g["title"]) for g in collections])
         self.assertEqual([len(g["leaves"]) for g in groups], [6, 6, 4, 5])
+        self.assertEqual([sum(len(n["children"]) for n in g["leaves"]) for g in groups],
+                         [28, 28, 24, 27])
         routes = router.routes()
+        for group in groups:
+            for branch in group["leaves"]:
+                self.assertNotIn(branch["id"], routes)
+                self.assertTrue(all(router._leaf(leaf) for leaf in branch["children"]))
         self.assertEqual(set(routes), {p.stem for p in STANDARDS.glob("*.md")})
         for key in routes:
             self.assertNotRegex(router.standard_text(key), r"\]\(|\w+\.md\b", key)
@@ -60,13 +69,13 @@ class TopicCategoryTests(unittest.TestCase):
         installed = home / "skills" / SKILL.name
         self.assertTrue((installed / "SKILL.md").is_file())
         index = self.cli("index", skill=installed)
-        self.assertEqual(len(index.splitlines()), 21)
+        self.assertEqual(len(index.splitlines()), len(router.routes()))
         for key in router.routes():
             with self.subTest(category=key):
                 self.assertIn(key, index)
                 run_dir = self.work / key
                 run_dir.mkdir()
-                mode = ["--commissioned"] if key == "astronomy-space" else []
+                mode = ["--commissioned"] if router.routes()[key][1].get("commissioned_only") else []
                 result = self.cli("load", run_dir, key, *mode, skill=installed)
                 self.assertEqual(result, (STANDARDS / f"{key}.md").read_text(encoding="utf-8"))
 
@@ -79,16 +88,44 @@ class TopicCategoryTests(unittest.TestCase):
         self.assertTrue(all(not entry["leaf"] for entry in root["options"]))
         engine = json.loads(self.cli("choices", "peak_engineering"))
         self.assertEqual([entry["id"] for entry in engine["options"]],
-                         [MOTION, CIVIL, "transport-systems", "energy-power",
+                         [MOTION_GROUP, CIVIL_GROUP, "transport-systems", "energy-power",
                           "manufacturing-automation", "precision-measurement"])
-        self.assertTrue(all(entry["leaf"] for entry in engine["options"]))
-        self.assertEqual(json.loads(self.cli("choices", "peak_engineering", CIVIL)),
-                         {"path": ["peak_engineering", CIVIL], "leaf_id": CIVIL, "options": []})
+        self.assertTrue(all(not entry["leaf"] for entry in engine["options"]))
+        third = json.loads(self.cli("choices", "peak_engineering", CIVIL_GROUP))
+        self.assertIsNone(third["leaf_id"])
+        self.assertEqual(third["options"][0]["label"], "盾构与隧道工程")
+        self.assertIn(BRIDGE, [entry["id"] for entry in third["options"]])
+        self.assertEqual(json.loads(self.cli("choices", "peak_engineering", CIVIL_GROUP, CIVIL)),
+                         {"path": ["peak_engineering", CIVIL_GROUP, CIVIL],
+                          "leaf_id": CIVIL, "options": []})
         earth = json.loads(self.cli("choices", "earth_and_cosmos"))
         self.assertNotIn("astronomy-space", [entry["id"] for entry in earth["options"]])
-        for path in ((CIVIL,), ("life_and_senses", CIVIL),
-                     ("peak_engineering", CIVIL, MOTION), ("earth_and_cosmos", "astronomy-space")):
+        for path in ((CIVIL,), ("life_and_senses", CIVIL_GROUP),
+                     ("peak_engineering", CIVIL), ("peak_engineering", CIVIL_GROUP, MOTION), ("earth_and_cosmos", "astronomy-space")):
             self.cli("choices", *path, ok=False)
+        self.assertEqual(list(self.run_dir.iterdir()), [])
+
+    def test_every_open_leaf_is_reachable_without_reading_any_standard(self):
+        seen = set()
+        with patch.object(router, "standard_text") as read:
+            def walk(path):
+                menu = router.choices(path)
+                self.assertEqual(menu["path"], path)
+                if menu["leaf_id"]:
+                    self.assertEqual(len(path), 3)
+                    self.assertEqual(menu["leaf_id"], path[-1])
+                    self.assertEqual(menu["options"], [])
+                    self.assertNotIn(path[-1], seen)
+                    seen.add(path[-1])
+                else:
+                    self.assertTrue(menu["options"])
+                    for option in menu["options"]:
+                        self.assertEqual(option["leaf"], len(path) == 2)
+                        walk([*path, option["id"]])
+            walk([])
+            read.assert_not_called()
+        self.assertEqual(seen, {key for key, (_, leaf) in router.routes().items()
+                                if not leaf.get("commissioned_only")})
         self.assertEqual(list(self.run_dir.iterdir()), [])
 
     def test_third_level_is_picked_before_any_standard_can_be_loaded(self):
@@ -132,29 +169,52 @@ class TopicCategoryTests(unittest.TestCase):
             router.routes()
             router.choices([])
             router.choices(["peak_engineering"])
-            router.choices(["peak_engineering", CIVIL])
+            router.choices(["peak_engineering", CIVIL_GROUP])
+            router.choices(["peak_engineering", CIVIL_GROUP, CIVIL])
             self.assertEqual(opened, [])
             router.load(self.run_dir, CIVIL)
-            with self.assertRaises(ValueError):
-                router.load(self.run_dir, MOTION)
+            for sibling in (BRIDGE, MOTION):
+                with self.assertRaises(ValueError):
+                    router.load(self.run_dir, sibling)
             with self.assertRaises(ValueError):
                 router.load(self.run_dir, CIVIL, commissioned=True)
         self.assertEqual(opened, [STANDARDS / f"{CIVIL}.md"])
         self.assertEqual(self.cli("load", self.run_dir, CIVIL), router.standard_text(CIVIL))
 
     def test_invalid_or_multiple_ids_do_not_bind_or_emit_a_standard(self):
-        for keys in ((), ("peak_engineering",), ("../editorial-screen",), (CIVIL, MOTION),
+        for keys in ((), ("peak_engineering",), (CIVIL_GROUP,), ("../editorial-screen",), (CIVIL, MOTION),
                      (CIVIL + "," + MOTION,), ("",)):
             self.cli("load", self.run_dir, *keys, ok=False)
         self.assertEqual(list(self.run_dir.iterdir()), [])
 
     def test_commissioned_only_route_cannot_enter_editorial_pool(self):
-        self.cli("load", self.run_dir, "astronomy-space", ok=False)
-        self.assertEqual(list(self.run_dir.iterdir()), [])
-        self.cli("load", self.run_dir, "astronomy-space", "--commissioned")
-        source = self.work / "outline.json"
-        source.write_text('{"items":[{"category_id":"astronomy-space"}]}', encoding="utf-8")
+        reserved = [key for key, (_, leaf) in router.routes().items() if leaf.get("commissioned_only")]
+        self.assertEqual(len(reserved), 6)
+        self.cli("load", self.run_dir, "astronomy-space", "--commissioned", ok=False)
+        for key in reserved:
+            with self.subTest(key=key):
+                run = self.work / key
+                run.mkdir()
+                self.cli("choices", "earth_and_cosmos", "astronomy-space", key, ok=False)
+                self.cli("load", run, key, ok=False)
+                self.assertEqual(list(run.iterdir()), [])
+                self.cli("load", run, key, "--commissioned")
+                source = self.work / "outline.json"
+                source.write_text(json.dumps({"items": [{"category_id": key}]}), encoding="utf-8")
+                self.cli("check", run, source, ok=False)
+
+    def test_old_parent_binding_is_preserved_and_never_mapped_to_a_leaf(self):
+        binding = self.run_dir / router.BINDING
+        prior = json.dumps({"category_id": CIVIL_GROUP, "commissioned": False}).encode()
+        binding.write_bytes(prior)
+        self.cli("load", self.run_dir, CIVIL, ok=False)
+        source = self.work / "old-outline.json"
+        source.write_text(json.dumps({"items": [{"category_id": CIVIL_GROUP}]}), encoding="utf-8")
         self.cli("check", self.run_dir, source, ok=False)
+        self.assertEqual(binding.read_bytes(), prior)
+        new = self.work / "explicit new run"
+        new.mkdir()
+        self.assertEqual(self.cli("load", new, CIVIL), router.standard_text(CIVIL))
 
     def test_outline_requires_the_bound_leaf_on_every_row(self):
         source = self.work / "outline.json"
@@ -167,7 +227,7 @@ class TopicCategoryTests(unittest.TestCase):
         for items in ([], [row, {}], [row, {"category_id": MOTION}], [row, None]):
             source.write_text(json.dumps({"items": items}), encoding="utf-8")
             self.cli("check", self.run_dir, source, ok=False)
-        source.write_text('{"items":[{"category_id":"x","category_id":"civil-underground"}]}',
+        source.write_text('{"items":[{"category_id":"x","category_id":"civil-tunnels"}]}',
                           encoding="utf-8")
         self.cli("check", self.run_dir, source, ok=False)
 

@@ -72,7 +72,7 @@ def routes():
     result = {}
     seen = set()
 
-    def visit(node, parent, commissioned=False):
+    def visit(node, parents=(), commissioned=False):
         key = node["id"]
         if key in seen or not re.fullmatch("[a-z]+(?:[-_][a-z]+)*", key):
             raise ValueError(f"Invalid or duplicate category ID: {key}")
@@ -82,14 +82,14 @@ def routes():
             if not _children(node):
                 raise ValueError(f"Category needs at least one child: {key}")
             for child in _children(node):
-                visit(child, parent, reserved)
+                visit(child, (*parents, node["title"]), reserved)
         else:
             if "_" in key:
                 raise ValueError(f"Invalid leaf category ID: {key}")
-            result[key] = (parent, {**node, "commissioned_only": True} if reserved else node)
+            result[key] = ("/".join(parents), {**node, "commissioned_only": True} if reserved else node)
 
     for group in category_index():
-        visit(group, group["title"])
+        visit(group)
     return result
 
 
@@ -115,9 +115,10 @@ def read_binding(run_dir):
 
 
 def load(run_dir, category, commissioned=False):
-    route = routes().get(category)
+    available = routes()
+    route = available.get(category)
     if route is None:
-        raise ValueError("Select a single leaf from the index")
+        raise ValueError("Select a single terminal category via the picker")
     if route[1].get("commissioned_only") and not commissioned:
         raise ValueError("This category is reserved for a specific creator commission")
     # Claim before reading a body, including on concurrent starts. Never replace a
@@ -127,7 +128,11 @@ def load(run_dir, category, commissioned=False):
         with binding_path(run_dir).open("x", encoding="utf-8") as out:
             json.dump(requested, out)
     except FileExistsError:
-        if read_binding(run_dir) != requested:
+        existing = read_binding(run_dir)
+        retired = existing.get("category_id")
+        if isinstance(retired, str) and retired not in available:
+            raise ValueError("Binding no longer names a terminal category; preserve it and start a new run with a confirmed category") from None
+        if existing != requested:
             raise ValueError("This run already has a different category or scope") from None
     return standard_text(category)
 
@@ -181,7 +186,8 @@ def main(argv=None):
         if args.command == "index":
             for key, (parent, leaf) in routes().items():
                 note = " [commissioned only]" if leaf.get("commissioned_only") else ""
-                print(f"{key} {parent}/{leaf['title']}: {leaf['outcome']}{note}")
+                detail = f": {leaf['outcome']}" if "outcome" in leaf else ""
+                print(f"{key} {parent}/{leaf['title']}{detail}{note}")
         elif args.command == "choices":
             print(json.dumps(choices(args.path), ensure_ascii=False))
         elif args.command == "load":
