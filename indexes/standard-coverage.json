@@ -523,7 +523,7 @@
     {
       "owner_id": "tools",
       "file": "references/tool-routing.md",
-      "sha256": "f84a13094b753f04524c83d5511f082a475c5443913fac7ffd71e5e3c2bc419e",
+      "sha256": "4f0cdd0f655fa865a629654539c045f8cf43d7fa4ea42f3e6ffb55cfb729e8e0",
       "anchors": [
         "invoke-tools-by-production-scenario",
         "lock-the-primary-tool-by-final-film-style",
@@ -531,6 +531,7 @@
         "review-media-without-repeated-uploads",
         "need-based-selection-and-application-evidence",
         "per-shot-selection-and-same-target-samples",
+        "optional-moderngl-compositing",
         "blender-to-comfyui-pipeline-trials",
         "preparation-and-installation-before-calls",
         "scenario-selection",
