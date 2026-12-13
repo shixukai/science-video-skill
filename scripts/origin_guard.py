@@ -1,15 +1,18 @@
 """Original-visual provenance structure only, never an authorship detector."""
 from datetime import date
 from pathlib import Path
-from realism_guard import obj, meaningful
-from model_source_guard import native_source, procedural_source, report_ref, scene_file
+if __package__:
+    from .realism_guard import obj, meaningful
+    from .model_source_guard import MODEL_TEXTURE_SUFFIXES, native_source, procedural_source, report_ref, scene_file
+else:
+    from realism_guard import obj, meaningful
+    from model_source_guard import MODEL_TEXTURE_SUFFIXES, native_source, procedural_source, report_ref, scene_file
 
 LICENSED_3D = 'licensed_3d_model'
 PRODUCTION_CATEGORIES = ('self_generated', 'self_rendered', 'self_designed', 'user_capture', LICENSED_3D)
 MODEL_SUFFIXES = {'.blend', '.glb', '.gltf', '.fbx', '.obj', '.stl', '.ply', '.dae',
                   '.usd', '.usda', '.usdc', '.usdz', '.abc'}
-MODEL_DEPENDENCY_SUFFIXES = MODEL_SUFFIXES | {'.bin', '.glbin', '.glbuf', '.mtl', '.png', '.jpg', '.jpeg', '.webp',
-                                             '.tif', '.tiff', '.exr', '.hdr', '.ktx', '.ktx2'}
+MODEL_DEPENDENCY_SUFFIXES = MODEL_SUFFIXES | MODEL_TEXTURE_SUFFIXES | {'.bin', '.glbin', '.glbuf', '.mtl'}
 
 
 def model_file(asset):

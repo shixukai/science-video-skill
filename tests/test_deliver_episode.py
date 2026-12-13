@@ -258,6 +258,10 @@ class DeliverEpisodeTests(unittest.TestCase):
     def _receipt(self, episode, **updates):
         # Synthetic check_episode.py --report shape, not human or audiovisual approval.
         from check_episode import validation_resources
+        narration = json.loads(episode.read_bytes()).get("narration", {})
+        if narration.get("status") == "ready" and narration.get("generation_record"):
+            updates.setdefault("voice_sources", [
+                {"role": "generation_record", "parent": "", **narration["generation_record"]}])
         return dict({
             "schema_version": 1, "kind": "local_check_receipt", "stage": "G5",
             "result": "local_checks_pass", "exit_code": 0, "errors": [],
@@ -651,7 +655,12 @@ class DeliverEpisodeTests(unittest.TestCase):
                 path.parent.mkdir(parents=True)
             primary.write_text(json.dumps({"provider": "IndexTTS", "backend": "local_indextts2"}))
             secondary.write_text(json.dumps({"provider": "Edge", "backend": "edge-tts"}))
-            self._voice_packet(files, {"file": "voice/record.json", "sha256": deliver.sha256_file(primary)})
+            # Only the second master's optional same-name postprocess file travels.
+            omitted, included = root / "source/post.json", secondary.parent / "post.json"
+            omitted.write_text('{"label":"first"}')
+            included.write_text('{"label":"second"}')
+            self._voice_packet(files, {"file": "voice/record.json", "sha256": deliver.sha256_file(primary)},
+                               postprocess_record={"file": "post.json", "sha256": deliver.sha256_file(omitted)})
             master = root / "en/secondary.mp4"
             master.write_bytes(b"SYNTHETIC-SECONDARY")
             packet = root / "en/secondary.json"
@@ -660,7 +669,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             data["deliverables"]["video"] = master.name
             data["qa"]["reviewed_sha256"]["video"] = deliver.sha256_file(master)
             data["narration"] = {"language": "en-US", "voice_type": "synthetic", "generation_record": {
-                "file": "voice/record.json", "sha256": deliver.sha256_file(secondary)}}
+                "file": "voice/record.json", "sha256": deliver.sha256_file(secondary)}, "postprocess_record": {
+                "file": "voice/post.json", "sha256": deliver.sha256_file(included)}}
             packet.write_text(json.dumps(data))
             (files["qa_dir"] / "en-receipt.json").write_text(json.dumps(self._receipt(packet)))
             args = stage + ["--master", str(master), "--episode-json", str(packet),

@@ -3,13 +3,18 @@ import base64
 import copy
 import inspect
 import json
+from pathlib import Path
 import struct
 import subprocess
+import sys
 import unittest
+from unittest.mock import patch
 
 import test_stage_checks as base
 from stage_fixture import gates, refresh
 import render_gate
+import opening_hook
+from model_source_guard import native_source
 from label_permission_guard import scope
 from scene_context_guard import COMPOSITE_OBSERVATIONS, composite_plan_sha256
 
@@ -248,6 +253,165 @@ class CompositeExecutionTests(unittest.TestCase):
         self.assertEqual(self.errors("G1"), [])
         self.rejection("native 3D source", ("sample", "G3", "full", "G5"))
 
+    def test_obj_material_library_must_bind_actual_model_relative_bytes_at_every_gate(self):
+        folder = self.root / "paint"
+        folder.mkdir(exist_ok=True)
+        self.fixture_asset(self.model, "model_3d", "paint/panel.obj",
+                           "mtllib finish.mtl\nusemtl Paint\n" + triangle_obj())
+        library = folder / "finish.mtl"
+        library.write_text("newmtl Paint\nKd 1 0 0\n")
+        (self.root / "finish.mtl").write_bytes(library.read_bytes())
+        origin = self.model["origin"]
+        for deps in ([], [self.ref("finish.mtl")]):
+            origin["dependencies"] = deps
+            self.rebind()
+            self.rejection("native 3D source", ENTRY_POINTS)
+        name = "paint/finish.mtl"
+        origin["dependencies"] = [self.ref(name)]
+        self.rebind()
+        self.accepted()
+        original = opening_hook.hook_plan_sha256(self.d, self.root)
+        origin["dependencies"][0]["file"] = "paint/./finish.mtl"
+        self.assertEqual(original, opening_hook.hook_plan_sha256(self.d, self.root))
+        self.require_in_receipts(name)
+        library.write_text("newmtl Paint\nKd 0 0 1\n")
+        self.rebind()
+        self.rejection("native 3D source", ENTRY_POINTS)
+        with self.assertRaises(ValueError):
+            opening_hook.hook_plan_sha256(self.d, self.root)
+        origin["dependencies"] = [self.ref(name)]
+        self.rebind()
+        self.accepted()
+        self.assertNotEqual(original, opening_hook.hook_plan_sha256(self.d, self.root))
+        library.unlink()
+        self.rebind()
+        self.rejection("native 3D source", ENTRY_POINTS)
+
+    def test_obj_libraries_and_mtl_textures_are_checked_even_on_a_mesh_cache_hit(self):
+        folder = self.root / "materials"
+        folder.mkdir(exist_ok=True)
+        (folder / "a.mtl").write_text("newmtl Paint\n# local\nmap_Kd -s 1 1 1 -t 1 2 3 -clamp on paint.png\n")
+        (folder / "b.mtl").write_text("newmtl Metal\nKd .5 .5 .5\n")
+        (folder / "red paint.MTL").write_text("newmtl Red\nKd 1 0 0\n")
+        (folder / "paint.png").write_bytes((self.root / "synthetic-approved-cover.png").read_bytes())
+        names = ["materials/a.mtl", "materials/b.mtl", "materials/red paint.MTL", "materials/paint.png"]
+        content = ('# mtllib ignored.mtl\n\tmtllib materials/a.mtl\nmtllib materials/b.mtl\n'
+                   'mtllib "materials/red paint.MTL"\nusemtl Paint\n' + triangle_obj())
+        self.fixture_asset(self.model, "model_3d", "libraries.obj", content)
+        origin = self.model["origin"]
+        origin["dependencies"] = deps = [self.ref(name) for name in names]
+        self.rebind()
+        self.accepted()
+        self.require_in_receipts(names[-1])
+        checks = gates.Checks(self.d, self.root)
+        self.assertTrue(native_source(checks, self.model, planning=False))
+        for i, name in enumerate(names):
+            with self.subTest(omitted=name):
+                origin["dependencies"] = deps[:i] + deps[i + 1:]
+                self.assertFalse(native_source(checks, self.model, planning=False))
+        origin["dependencies"] = deps
+        (folder / "paint.png").write_bytes(b"changed texture")
+        self.assertFalse(native_source(checks, self.model, planning=False))
+
+    def test_obj_ambiguous_unsafe_or_unparseable_references_fail_closed(self):
+        (self.root / "good.mtl").write_text("newmtl Paint\nKd 0 1 0\n")
+        (self.root / "bad.mtl").write_text("<svg/>")
+        (self.root / "alias.png").write_text("newmtl Paint\nKd 1 0 0\n")
+        origin = self.model["origin"]
+        origin["dependencies"] = [self.ref(name) for name in ("good.mtl", "bad.mtl", "alias.png")]
+        for declaration in ("mtllib", "mtllib good.mtl missing.mtl", 'mtllib "good.mtl', "mtllib bad.mtl",
+                            "mtllib alias.png", "mtllib ../good.mtl", "mtllib //host/good.mtl",
+                            "mtllib C:\\good.mtl", "mtllib https://example.invalid/good.mtl",
+                            "mtllib good.mtl#other", "g name\rmtllib missing.mtl", "maplib good.mtl"):
+            with self.subTest(declaration=declaration):
+                self.fixture_asset(self.model, "model_3d", "unsafe.obj", declaration + "\n" + triangle_obj())
+                self.assertFalse(native_source(gates.Checks(self.d, self.root), self.model, planning=False))
+
+    def test_obj_and_texture_names_with_spaces_require_exact_unambiguous_files(self):
+        folder = self.root / "spacing"
+        folder.mkdir(exist_ok=True)
+        (folder / "red paint.png").write_bytes((self.root / "synthetic-approved-cover.png").read_bytes())
+        for style in ('"red paint.{}"', "red paint.{}"):
+            with self.subTest(style=style):
+                self.fixture_asset(self.model, "model_3d", "spacing/wall.obj",
+                                   "mtllib " + style.format("mtl") + "\n" + triangle_obj())
+                (folder / "red paint.mtl").write_text("newmtl Paint\nmap_Kd -o 1 " + style.format("png") + "\n")
+                self.model["origin"]["dependencies"] = [self.ref("spacing/red paint." + ext) for ext in ("mtl", "png")]
+                self.rebind()
+                self.assertEqual(self.stage_errors("sample"), [])
+        (folder / "paint.mtl").write_text("newmtl Other\nKd 1 1 0\n")
+        self.rejection("native 3D source", ("G1", "sample"))
+
+    def test_obj_importer_ambiguous_material_paths_block_every_gate_and_opening(self):
+        folder = self.root / "portable"
+        folder.mkdir(exist_ok=True)
+        (folder / "red").mkdir(exist_ok=True)
+        texture = (self.root / "synthetic-approved-cover.png").read_bytes()
+        for path in ("paint.png", "red paint.png"):
+            (folder / path).write_bytes(texture)
+        # Alternate names actually consumed by Blender 4.3.2 instead of the declared files.
+        for path in ("paint.png # note", "red/ paint.png"):
+            (folder / path).write_bytes(b"untracked texture")
+        (folder / "material.mtl    other.mtl").write_text("newmtl Paint\nKd 0 0 1\n")
+        (folder / "other.mtl").write_text("newmtl Metal\nKd .5 .5 .5\n")
+        for library, texture_path, declared in (
+                ("material.mtl", '"paint.png" # note', "paint.png"),
+                ("material.mtl", r"red\ paint.png", "red paint.png"),
+                ("material.mtl \\\n other.mtl", "paint.png", "paint.png"),
+                ("material.mtl other.mtl", "paint.png", "paint.png"),
+                ("material.mtl", '"red\\\npaint.png"', "red paint.png"),
+                ("material.mtl", '-t 1 2 "red paint.png"', "red paint.png")):
+            with self.subTest(library=library, texture=texture_path):
+                self.fixture_asset(self.model, "model_3d", "portable/panel.obj",
+                                   "mtllib " + library + "\nusemtl Paint\n" + triangle_obj())
+                (folder / "material.mtl").write_text("newmtl Paint\nmap_Kd " + texture_path + "\n")
+                self.model["origin"]["dependencies"] = [self.ref("portable/" + name)
+                                                        for name in ("material.mtl", "other.mtl", declared)]
+                self.rebind()
+                self.rejection("native 3D source", ENTRY_POINTS)
+                with self.assertRaisesRegex(ValueError, "opening model"):
+                    opening_hook.hook_plan_sha256(self.d, self.root)
+
+    def test_obj_importer_cannot_resolve_a_different_material_than_the_declared_one(self):
+        from fs_support import symlink_or_skip
+        folder = self.root / "source"
+        folder.mkdir(exist_ok=True)
+        (folder / "paint.mtl").write_text("newmtl Paint\nKd 1 0 0\n")
+        blue = "newmtl Paint\nKd 0 0 1\n"
+        self.model["origin"]["dependencies"] = [self.ref("source/paint.mtl")]
+        self.fixture_asset(self.model, "model_3d", "source/part.obj",
+                           "mtllib paint.mtl # other.mtl\nusemtl Paint\n" + triangle_obj())
+        self.rebind()
+        self.rejection("native 3D source", ("G1", "sample"))
+        (folder / "paint.mtl # other.mtl").write_text(blue)
+        self.rejection("native 3D source", ("G1", "sample"))
+        self.fixture_asset(self.model, "model_3d", "source/part.obj",
+                           "mtllib paint.mtl\nusemtl Paint\n" + triangle_obj())
+        (self.root / "paint.mtl").write_text(blue)
+        symlink_or_skip(self, self.root / "linked.obj", folder / "part.obj")
+        self.model.update(self.ref("linked.obj"))
+        self.rebind()
+        self.rejection("native 3D source", ("G1", "sample"))
+
+    def test_import_record_does_not_hide_late_obj_library_or_implicit_sidecar(self):
+        source = self.fixture_asset(self.model, "model_3d", "large.obj",
+            triangle_obj() + "#\n" * 33000 + "mtllib late.mtl\n")
+        (self.root / "late.mtl").write_text("newmtl Late\nKd 0 0 1\n")
+        origin = self.model["origin"]
+        record = dict(kind="geometry_import", schema_version=1, status="pass", source=source,
+                      importer="synthetic only", importer_version="1", mesh_count=1, vertex_count=3, face_count=1)
+        with patch("model_source_guard.OBJ_LIMIT", 65536):
+            self.import_record(record)
+            self.rejection("native 3D source", ("G1",))
+            origin["dependencies"] = record["dependencies"] = [self.ref("late.mtl")]
+            self.import_record(record)
+            self.assertEqual(self.errors("G1"), [])
+            (self.root / "large.mtl").write_text("newmtl Default\nKd 1 1 1\n")
+            self.rejection("native 3D source", ("G1",))
+            origin["dependencies"].append(self.ref("large.mtl"))
+            self.import_record(record)
+            self.assertEqual(self.errors("G1"), [])
+
     def test_obj_face_continuations_are_bounded_logical_lines(self):
         prefix = triangle_obj().replace("f 1 2 3\n", "f 1 2 \\\n")
         for tail in ("", " " * 65530 + "3\n", "3\nf 1 2 3 \\\n"):
@@ -342,6 +506,139 @@ class CompositeExecutionTests(unittest.TestCase):
                 (self.root / "models/triangle.bin").unlink()
                 self.import_record(record)
                 self.accepted()
+
+    def opening_sample(self, report_name="hook.json"):
+        # Independent five-second technical fixture; the representative stage clip is shorter.
+        from test_opening_hook import good_opening
+        self.d["workflow_version"] = 3
+        opening = self.d["topic_alignment"]["opening"]
+        opening.update(good_opening())
+        self.d["shots"][0]["shotbook"]["action"] = opening["hook"]["visual_event"]
+        self.rebind()
+        episode, video, path = (self.root / name for name in ("opening.json", "opening.mp4", report_name))
+        episode.write_text(json.dumps(self.d), encoding="utf-8")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc2=size=1920x1080:rate=30:duration=5", "-f", "lavfi", "-i",
+                        "sine=frequency=400:duration=5", "-c:v", "libx264", "-threads", "2",
+                        "-preset", "ultrafast", "-crf", "35", "-c:a", "aac", str(video)], check=True)
+        run = subprocess.run([sys.executable, str(Path(opening_hook.__file__)), "measure", str(video),
+                              "--episode", str(episode), "--report", str(path)], capture_output=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["cold_test"].update(status="pass", context="cold_view", method="normal_speed_continuous_av",
+            actually_watched=True, actually_heard=True, would_stop=True, matches_selected_visual=True,
+            distinct_candidate_events=True, **{k: "Synthetic software fixture, no actual perception"
+              for k in ("reviewer", "review_task_id", "muted_at_1s", "muted_at_2s", "sound_at_2s",
+                        "object_named", "tension_or_question", "candidate_comparison")})
+        path.write_text(json.dumps(report), encoding="utf-8")
+        self.d["qa"]["opening_hook"] = dict(sample=dict(status="pass", evidence=self.ref(path.name)))
+        self.assertEqual(self.stage_errors("G3"), [])
+        self.assertEqual(self.stage_errors("full"), [])
+        return report["opening_plan_sha256"]
+
+    def test_external_vertex_change_invalidates_cold_view_despite_fresh_render_receipts(self):
+        record, name = self.gltf(), "models/triangle.bin"
+        origin = self.model["origin"]
+        origin["dependencies"] = record["dependencies"] = [self.ref(name)]
+        self.import_record(record)
+        old = self.opening_sample()
+        # The same GLTF with the same [0,0,0]..[1,1,0] bounds, different third vertex.
+        (self.root / name).write_bytes(struct.pack("<9f", 0, 0, 0, 1, 0, 0, 1, 1, 0))
+        origin["dependencies"] = record["dependencies"] = [self.ref(name)]
+        self.import_record(record)
+        self.assertEqual(record["source"], self.ref("models/triangle.gltf"))
+        self.assertEqual(self.sample["input_files"][name], self.ref(name)["sha256"])
+        self.assertEqual(self.stage_errors("sample"), [])
+        for stage in ("G3", "full"):
+            with self.subTest(stage=stage):
+                self.assertEqual(self.stage_errors(stage),
+                    ["stage: opening hook sample: missing or stale opening plan; measure with --episode"])
+        self.assertNotEqual(old, opening_hook.hook_plan_sha256(self.d, self.root))
+
+    def test_opening_generation_inputs_invalidate_cold_view_despite_fresh_render_receipts(self):
+        # The second shot is inside the five-second opening but not named in opening.shot_ids.
+        origins = {"shot": self.d["shots"][1]["shotbook"]["origin"], "model": self.model["origin"],
+                   "plate": next(a["origin"] for a in self.d["assets"] if a["id"] == "A1")}
+        for owner, origin in origins.items():
+            for key in ("entrypoint", "design"):
+                name = f"{owner}-{key}.txt"
+                (self.root / name).write_text("Synthetic opening input " + name)
+                origin[key] = self.ref(name)
+        old = self.opening_sample("origin-hook.json")
+        for owner, origin in origins.items():
+            for key in ("entrypoint", "design"):
+                with self.subTest(owner=owner, key=key):
+                    original = origin[key]
+                    name = original["file"]
+                    content = (self.root / name).read_bytes()
+                    origin[key] = dict(original, file="./" + name)
+                    self.assertEqual(opening_hook.hook_plan_sha256(self.d, self.root), old)
+                    (self.root / name).write_bytes(content + b" changed")
+                    with self.assertRaises(ValueError):
+                        opening_hook.hook_plan_sha256(self.d, self.root)
+                    origin[key] = self.ref(name)
+                    self.rebind()
+                    self.assertEqual(self.sample["input_files"][name], origin[key]["sha256"])
+                    self.assertEqual(self.stage_errors("sample"), [])
+                    for stage in ("G3", "full"):
+                        self.assertEqual(self.stage_errors(stage),
+                            ["stage: opening hook sample: missing or stale opening plan; measure with --episode"])
+                    (self.root / name).write_bytes(content)
+                    origin[key] = original
+            version, origin["entry_version"] = origin["entry_version"], "synthetic-v2"
+            self.assertNotEqual(old, opening_hook.hook_plan_sha256(self.d, self.root))
+            origin["entry_version"] = version
+        self.rebind()
+        self.assertEqual(self.stage_errors("G3"), [])
+        self.assertEqual(self.stage_errors("full"), [])
+
+    def test_opening_ignores_tail_origins_and_unscoped_renderer_or_review(self):
+        tail = dict(design=self.ref("synthetic-origin.txt"), entrypoint=self.ref("synthetic-origin.txt"))
+        scene = dict(shots=[dict(id="first", asset_ids=["A2"], shotbook=dict(start=0, end=5)),
+                            dict(id="later", asset_ids=["tail"], shotbook=dict(start=5, end=7, origin=tail))],
+                     assets=[self.model, dict(id="tail", kind="graphic", origin=copy.deepcopy(tail))],
+                     execution=dict(entrypoint=self.ref("synthetic-render-adapter.py")))
+        old = opening_hook.hook_plan_sha256(scene, self.root)
+        for origin in (tail, scene["assets"][-1]["origin"], scene["execution"]):
+            origin.update(design=self.ref("script.txt"), entrypoint=self.ref("script.txt"), entry_version="changed")
+        self.model["origin"]["review"] = self.ref("script.txt")
+        self.assertEqual(old, opening_hook.hook_plan_sha256(scene, self.root))
+
+    def test_opening_tracks_evaluated_mesh_and_driver_through_parents_but_not_tail(self):
+        record = self.procedural()
+        self.evaluation_record(record)
+        origin = self.model["origin"]
+        # Only a pre-rendered pass is directly visible. Its upstream driver supplies the model.
+        render_pass = dict(id="PASS_1", kind="simulation", **self.ref("v.mp4"),
+                           origin=dict(inputs=[dict(asset_id="A2")]))
+        scene = dict(shots=[dict(id="first", asset_ids=["PASS_1"], shotbook=dict(start=0, end=5)),
+                            dict(id="later", asset_ids=["tail"], shotbook=dict(start=5, end=7))],
+                     assets=[render_pass, self.model, dict(id="tail", kind="model_3d", **self.ref("pivot.obj"),
+                         origin=dict(dependencies=[self.ref("synthetic-approved-cover.png")]))])
+        def fingerprint():
+            return opening_hook.hook_plan_sha256(scene, self.root)
+        old = fingerprint()
+        scene["assets"][-1]["origin"]["dependencies"] = [self.ref("cover_3_4.png")]
+        self.assertEqual(fingerprint(), old)
+        (self.root / "evaluated.obj").write_text(triangle_obj().replace("v 0 1 0", "v 1 1 0"))
+        with self.assertRaises(ValueError):
+            fingerprint()  # Stale manifest, before the replacement evaluation.
+        record["evaluated_geometry"] = origin["evaluated_geometry"] = self.ref("evaluated.obj")
+        self.evaluation_record(record)
+        self.assertEqual(self.stage_errors("sample"), [])
+        self.assertNotEqual(fingerprint(), old)
+        for key, name, content in (("entrypoint", "driver.py", "mesh = triangle()\n"),
+                                   ("design", "geometry-plan.txt", "Changed synthetic design")):
+            old = fingerprint()
+            (self.root / name).write_text(content)
+            record[key] = origin[key] = self.ref(name)
+            self.evaluation_record(record)
+            self.assertEqual(self.stage_errors("sample"), [])
+            self.assertNotEqual(fingerprint(), old)
+            (self.root / name).write_text("Changed without a matching record")
+            with self.assertRaises(ValueError):
+                fingerprint()
+            (self.root / name).write_text(content)
 
     def test_external_geometry_must_be_current_and_bound_at_import(self):
         record = self.gltf(uri="tri%61ngle.bin")

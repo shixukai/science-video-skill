@@ -120,9 +120,14 @@ def input_snapshot(checks, shot_ids, phase=None):
     for asset in assets:
         refs.append((asset, "asset " + str(asset.get("id"))))
     narration = obj(data.get("narration")); design = obj(data.get("design"))
-    if "script_file" in narration:
+    def blank_plan_slot(*keys):
+        # Empty pending template fields aren't media. A partial reference is.
+        return (phase in ("sample", "roughcut") and narration.get("status") == "pending"
+                and all(narration.get(key) in (None, "") for key in keys))
+
+    if "script_file" in narration and not blank_plan_slot("script_file", "script_sha256"):
         refs.append(({"file": narration.get("script_file"), "sha256": narration.get("script_sha256")}, "narration script"))
-    if "audio_sha256" in narration:
+    if "audio_sha256" in narration and not blank_plan_slot("asset_id", "audio_sha256"):
         audio = next((a for a in assets if a.get("id") == narration.get("asset_id")), {})
         refs.append(({"file": audio.get("file"), "sha256": narration.get("audio_sha256")}, "narration audio"))
     if design.get("board_reference"):

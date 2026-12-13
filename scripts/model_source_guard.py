@@ -4,12 +4,15 @@ import ast
 import base64
 import json
 import math
+import os
 from pathlib import Path, PureWindowsPath
 import re
 from urllib.parse import unquote
 
-from realism_guard import obj
-from scene_context_guard import SCENE_SUFFIXES, concrete
+if __package__:
+    from .scene_context_guard import SCENE_SUFFIXES, concrete, obj
+else:
+    from scene_context_guard import SCENE_SUFFIXES, concrete, obj
 
 HEADER_LIMIT = 64 * 1024
 OBJ_LIMIT = 64 * 1024 * 1024
@@ -17,7 +20,14 @@ GLTF_JSON_LIMIT = 64 * 1024 * 1024
 DRIVER_LIMIT = 4 * 1024 * 1024
 FLOAT = re.compile(rb"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?")
 INDEX = re.compile(rb"[+-]?\d{1,10}")
-OBJ_METADATA = frozenset(b"o g s usemtl mtllib l p vp mg usemap maplib bevel c_interp d_interp lod".split())
+OBJ_METADATA = frozenset(b"o g s usemtl l p vp mg bevel c_interp d_interp lod".split())
+MODEL_TEXTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".exr", ".hdr", ".ktx", ".ktx2"}
+OBJ_UNSUPPORTED = frozenset(b"call maplib usemap shadow_obj trace_obj".split())
+MTL_MAPS = frozenset(b"bump disp decal norm refl".split())
+MTL_OPTIONS = {b"-clamp": (b"on", b"off"), b"-cc": (b"on", b"off"),
+               b"-blendu": (b"on", b"off"), b"-blendv": (b"on", b"off"),
+               b"-imfchan": (b"r", b"g", b"b", b"m", b"l", b"z"),
+               b"-type": tuple(b"sphere cube_top cube_bottom cube_front cube_back cube_left cube_right".split())}
 
 
 def _index(raw, count):
@@ -48,48 +58,173 @@ def _area(a, b, c):
     return all(map(math.isfinite, cross)) and any(cross)
 
 
-def _obj_mesh(stream):
-    """Require an indexed non-collinear polygon; don't infer volume or visual fit."""
-    vertices, counts, found = array("d"), {b"vt": 0, b"vn": 0}, False
-    total = 0
+def _wavefront_lines(stream):
+    """Bound each logical OBJ/MTL line. Do not hide another statement in a continuation."""
     continued = bytearray()
     for raw in iter(lambda: stream.readline(HEADER_LIMIT + 1), b""):
-        total += len(raw)
-        if len(continued) + len(raw) > HEADER_LIMIT or total > OBJ_LIMIT or b"\0" in raw:
-            return False
-        line = raw.removeprefix(b"\xef\xbb\xbf").partition(b"#")[0].rstrip()
+        if len(continued) + len(raw) > HEADER_LIMIT or b"\0" in raw or b"\r" in raw.removesuffix(b"\r\n"):
+            raise ValueError("invalid or oversized Wavefront line")
+        line, comment, _ = raw.removeprefix(b"\xef\xbb\xbf").partition(b"#")
+        if comment and line and not line[-1:].isspace():
+            raise ValueError("ambiguous inline comment")
+        line = line.rstrip()
+        if continued or comment or line.endswith(b"\\"):
+            # Importers can keep a comment in the filename or turn a continuation
+            # into a different number of spaces. Require one physical line per path.
+            fields = line.removesuffix(b"\\").split(None, 1)
+            op = fields[0].lower() if fields else b""
+            if (op == b"mtllib" or op in OBJ_UNSUPPORTED or op in MTL_MAPS
+                    or op.startswith(b"map_")):
+                raise ValueError("ambiguous Wavefront file reference")
         if line.endswith(b"\\"):
+            if comment:
+                raise ValueError("ambiguous Wavefront continuation")
             continued.extend(line[:-1] + b" ")
             continue
         if continued:
             line = bytes(continued) + line
             continued.clear()
-        parts = line.split()
-        if not parts:
+        parts = line.split(None, 1)
+        if parts:
+            yield parts[0], parts[1] if len(parts) == 2 else b""
+    if continued:
+        raise ValueError("unfinished Wavefront continuation")
+
+
+def _obj_mesh(stream, large):
+    """Cache only syntax, never a file-relative resolution or a material verdict."""
+    vertices, counts, found = array("d"), {b"vt": 0, b"vn": 0}, False
+    libraries, total = [], 0
+    for op, body in _wavefront_lines(stream):
+        if op == b"mtllib":
+            total += len(body)
+            if not body or total > HEADER_LIMIT:
+                return None
+            libraries.append(body)
             continue
-        op, values = parts[0], parts[1:]
+        if large:
+            # Import evidence covers large mesh data, not undeclared external files.
+            if op.lower() in OBJ_UNSUPPORTED or op.lower() == b"mtllib":
+                return None
+            continue
+        if op in OBJ_METADATA:
+            continue
+        values = body.split()
         if op in (b"v", b"vn", b"vt"):
             if not 1 <= len(values) <= 8 or not all(FLOAT.fullmatch(v) for v in values):
-                return False
+                return None
             numbers = list(map(float, values))
             if not all(map(math.isfinite, numbers)):
-                return False
+                return None
             if op == b"v":
                 if len(values) not in (3, 4, 6, 7, 8):
-                    return False
+                    return None
                 vertices.extend(numbers[:3])
             else:
                 if len(values) > 3 or op == b"vn" and len(values) != 3:
-                    return False
+                    return None
                 counts[op] += 1
         elif op == b"f":
             if len(values) < 3:
-                return False
+                return None
             points = [_face_point(token, vertices, counts) for token in values]
             found = found or any(_area(points[0], b, c) for b, c in zip(points[1:], points[2:]))
-        elif op not in OBJ_METADATA:
+        else:
+            return None
+    return tuple(libraries) if found or large else None
+
+
+def _local_map(raw, parent, dependencies, suffixes):
+    """Only read an unambiguous, local file already verified against the episode inventory."""
+    name = raw.decode("utf-8")
+    if (not name or name != name.strip() or name.endswith("/") or PureWindowsPath(name).anchor
+            or re.search(r'''[:\\?#%*<>"'|\x00-\x1f]''', name)
+            or Path(name).suffix.lower() not in suffixes):
+        raise ValueError("unsupported material path")
+    # Match inside the verified inventory before probing the filesystem. Reject
+    # symlink redirections: the importer may use a different texture base.
+    path = Path(os.path.normpath(parent / name))
+    if not dependencies.get(path) or (parent / name).resolve(strict=True) != path:
+        raise ValueError("missing material dependency")
+    return path
+
+
+def _map_path(raw, parent, dependencies, root, suffixes):
+    """One declared file per statement. A backslash is not a portable space escape."""
+    if raw.startswith(b'"') and raw.endswith(b'"'):
+        return _local_map(raw[1:-1], parent, dependencies, suffixes)
+    path = _local_map(raw, parent, dependencies, suffixes)
+    parts = re.split(" +", raw.decode("utf-8"))
+    if len(parts) == 1:
+        return path
+    # Some importers split unquoted names; Blender treats them as one literal.
+    if any(Path(part).suffix.lower() in suffixes for part in parts[:-1]):
+        raise ValueError("ambiguous material filenames")
+    for part in parts:
+        other = Path(os.path.normpath(parent / part))
+        if not other.is_relative_to(root) or other.is_file():
+            raise ValueError("ambiguous material filename")
+    return path
+
+
+def _map_file(body):
+    """Consume known map options, never guess a filename from the last word."""
+    args = body.split()
+    i = 0
+    while i < len(args) and args[i].startswith(b"-"):
+        option = args[i]
+        i += 1
+        if option in (b"-o", b"-s", b"-t", b"-bm", b"-boost", b"-texres", b"-mm"):
+            start = i
+            maximum = 3 if option in (b"-o", b"-s", b"-t") else 2 if option == b"-mm" else 1
+            while i < len(args) and i - start < maximum and FLOAT.fullmatch(args[i]):
+                i += 1
+            # Blender skips exactly three words for turbulence, including filename words.
+            if i - start < (maximum if option in (b"-t", b"-mm") else 1):
+                raise ValueError("missing numeric map option")
+        elif option in MTL_OPTIONS:
+            if i == len(args) or args[i] not in MTL_OPTIONS[option]:
+                raise ValueError("invalid map option")
+            i += 1
+        else:
+            raise ValueError("unsupported map option")
+    if i == len(args):
+        raise ValueError("missing texture path")
+    return body.split(None, i)[-1]
+
+
+def _obj_materials(path, declarations, dependencies, root):
+    """Trace OBJ → MTL → texture. Pack unsupported paths/statements before use."""
+    libraries = set()
+    # Blender also probes the OBJ's same-stem sidecar, even with an explicit mtllib.
+    sidecar = path.with_suffix(".mtl")
+    if sidecar.is_symlink() or sidecar.exists():
+        libraries.add(_local_map(sidecar.name.encode(), path.parent, dependencies, {".mtl"}))
+    for body in declarations:
+        libraries.add(_map_path(body, path.parent, dependencies, root, {".mtl"}))
+    if sum(dependencies[lib] for lib in libraries) > OBJ_LIMIT:
+        return False
+    for library in libraries:
+        material = False
+        with library.open("rb") as stream:
+            for op, body in _wavefront_lines(stream):
+                op = op.lower()
+                if not body:
+                    return False
+                if op == b"newmtl":
+                    material = True
+                elif not material:
+                    return False
+                elif op.startswith(b"map_") or op in MTL_MAPS:
+                    _map_path(_map_file(body), library.parent, dependencies, root, MODEL_TEXTURE_SUFFIXES)
+                elif op not in (b"ka", b"kd", b"ks", b"ke", b"kt", b"tf", b"ns", b"ni", b"illum",
+                                b"d", b"tr", b"sharpness", b"pr", b"pm", b"ps", b"pc", b"pcr", b"aniso", b"anisor"):
+                    return False
+                elif not all(v in (b"xyz", b"-halo") or FLOAT.fullmatch(v) for v in body.split()):
+                    return False  # Includes unsupported external spectral curves.
+        if not material:
             return False
-    return found and not continued
+    return True
 
 
 def _envelope(suffix, head, size):
@@ -98,7 +233,7 @@ def _envelope(suffix, head, size):
     if suffix == ".obj":  # Large files require importer evidence as well as an OBJ prefix.
         for line in text.splitlines():
             fields = line.partition(b"#")[0].split()
-            if not fields or fields[0] in OBJ_METADATA:
+            if not fields or fields[0] in OBJ_METADATA or fields[0] == b"mtllib":
                 continue
             return fields[0] == b"v" and len(fields) >= 4 and all(FLOAT.fullmatch(v) for v in fields[1:4])
         return False
@@ -256,6 +391,9 @@ def native_source(checks, asset, *, planning):
         if not path or not path.exists():
             return bool(path and planning and not declared)
         suffix, size = Path(asset["file"]).suffix.lower(), path.stat().st_size
+        # An importer can look up relative resources next to the link, not its target.
+        if suffix in (".obj", ".gltf", ".glb") and Path(os.path.normpath(checks.root / asset["file"])) != path:
+            return False
         dependencies = {}
         declared_files = obj(asset.get("origin")).get("dependencies", [])
         if not isinstance(declared_files, list):
@@ -269,15 +407,21 @@ def native_source(checks, asset, *, planning):
         if declared and not imported:
             return False
         with path.open("rb") as stream:
-            if suffix == ".obj" and size <= OBJ_LIMIT:
-                # Repeated shots/roles may share a mesh. Recheck actual bytes before reusing a parse.
+            if suffix == ".obj":
+                large = size > OBJ_LIMIT
+                if large:
+                    if not imported or not _envelope(suffix, stream.read(HEADER_LIMIT), size):
+                        return False
+                    stream.seek(0)
                 digest = asset.get("sha256")
-                if not digest:
-                    return _obj_mesh(stream)
-                key = ("obj_mesh", digest)
-                if key not in checks.cache:
-                    checks.cache[key] = _obj_mesh(stream)
-                return checks.cache[key]
+                key = ("obj_mesh", digest, large)
+                if digest and key in checks.cache:
+                    libraries = checks.cache[key]
+                else:
+                    libraries = _obj_mesh(stream, large)
+                    if digest:
+                        checks.cache[key] = libraries
+                return libraries is not None and _obj_materials(path, libraries, dependencies, checks.root)
             if suffix in (".gltf", ".glb"):
                 return imported and _gltf(stream, size, suffix == ".glb", path, dependencies)
             return imported and _envelope(suffix, stream.read(HEADER_LIMIT), size)

@@ -48,7 +48,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
-from typing import Any
+from typing import Any, Iterator
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -298,9 +298,11 @@ def _cover_exceptions(covers: list[Path], hashes: dict[str, Any],
 def _validate_release_candidate_qa(
     qa_files: list[Path], *, episodes: list[Path] | None = None,
     masters: list[Path] | None = None, force: bool = False, covers: list[Path] | None = None,
+    voice_indexes: dict[str, list] | None = None,
 ) -> list[dict[str, str]]:
     """Require distinct reviewed packets and masters. Return only exceptions actually needed."""
     from check_episode import validation_resources
+    from voice_provenance import _voice_ref_declared
 
     receipts: list[tuple[datetime, str, dict[str, Any]]] = []
     cover_receipts: dict[str, list[tuple[str, dict[str, Any]]]] = {}
@@ -367,6 +369,7 @@ def _validate_release_candidate_qa(
             raise ValueError(f"No G5 receipt for current {packet.name} SHA-256")
         # An unrelated packet or a lexically later filename cannot clear a blocker.
         latest = max(t for t, _, _ in current)
+        indexes = []
         for stamp, name, record in current:
             if stamp != latest:
                 continue
@@ -380,6 +383,19 @@ def _validate_release_candidate_qa(
                 stored = record["stored_video"]
                 if not isinstance(stored, dict) or stored.get("episode_file") != video or stored.get("sha256") != reviewed:
                     raise ValueError(f"Wrong stored video binding in {name}")
+            indexes.append(record.get("voice_sources"))
+        if any(index != indexes[0] for index in indexes):
+            raise ValueError(f"Conflicting G5 voice sources for {packet.name}; rerun check_episode.py")
+        narration = episode.get("narration")
+        if (not indexes[0] and isinstance(narration, dict) and narration.get("status") == "ready"
+                and narration.get("voice_type") == "synthetic"
+                and any(_voice_ref_declared(narration.get(k)) for k in ("generation_record", "generation_manifest"))):
+            raise ValueError(f"Missing G5 voice sources for {packet.name}; rerun check_episode.py")
+        if indexes[0] is not None:
+            if not isinstance(indexes[0], list):
+                raise ValueError(f"Invalid G5 voice sources for {packet.name}")
+            if voice_indexes is not None:
+                voice_indexes[packet.name] = indexes[0]
 
     return _cover_exceptions(covers or [], primary_hashes, cover_receipts, force=force)
 
@@ -387,15 +403,38 @@ def _validate_release_candidate_qa(
 def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path], *,
                  release: bool, force: bool, covers: list[Path], tracked: dict[str, Path],
                  voice_bindings: dict[str, dict[str, str]],
-                 asserted: str | None = None) -> tuple[str, list[dict[str, str]]]:
+                 asserted: str | None = None, bind_inputs: bool = False) -> tuple[str, list[dict[str, str]]]:
     """Apply the same evidence and status assertion to the inputs and the packaged bytes."""
     try:
-        overrides = _validate_release_candidate_qa(
-            qa_files, episodes=episodes, masters=masters, covers=covers, force=release and force)
+        indexes = {}
+        qa_issue = None
+        try:
+            overrides = _validate_release_candidate_qa(
+                qa_files, episodes=episodes, masters=masters, covers=covers, force=release and force,
+                voice_indexes=indexes)
+        except (ValueError, OSError) as exc:
+            # A pending bundle may still need e.g. a palette exception at promotion.
+            qa_issue = exc
+        # Resolve every master's sources even for pending bundles needing a creator exception.
+        voice_exceptions = []
+        unresolved, resolved = set(), set()
         for packet in episodes:
-            if _validate_release_candidate_voice(packet, force=release and force, tracked=tracked,
-                                                 binding=voice_bindings.get(packet.name)):
-                overrides.append({"scope": "non_clone_mandarin", "packet": f"materials/records/{packet.name}"})
+            if _validate_release_candidate_voice(packet, tracked=tracked, binding=voice_bindings.get(packet.name),
+                                                 bind_inputs=bind_inputs, inventory=indexes.get(packet.name),
+                                                 unresolved=unresolved, resolved=resolved):
+                voice_exceptions.append({"scope": "non_clone_mandarin", "packet": f"materials/records/{packet.name}"})
+        if qa_issue is not None:
+            raise qa_issue
+        # Identical basenames are legitimate when bound to another exact source.
+        if unresolved - resolved:
+            raise ValueError(f"Unbound voice source: {min(unresolved - resolved)}; include its exact directory")
+        if voice_exceptions and not (release and force):
+            raise ValueError(
+                "Refusing promotion to release-candidate: Mandarin episode uses non-clone voice without explicit "
+                "creator voice_override authorization. Synthesize with local IndexTTS-2.5 cloned voice "
+                "(scripts/synthesize_indextts2.py) or pass --force on explicit creator override."
+            )
+        overrides.extend(voice_exceptions)
         status = "local_checks_pass"
     except (ValueError, OSError) as exc:
         if release:
@@ -407,73 +446,43 @@ def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path]
     return status, overrides
 
 
-_VOICE_GROUPS = ("qa", "materials/records", "materials/audio")
+_VOICE_GROUPS = ("qa", "materials/records", "materials/audio", "materials/script")
 
 
-def _voice_binding(packet: Path, planned: dict[str, Path]) -> dict[str, str]:
-    """Bind only this packet's declared source to its exact, possibly flattened, destination."""
-    nar = _read_optional_json(packet).get("narration")
-    ref = nar.get("generation_record") if isinstance(nar, dict) else None
-    name = ref.get("file") if isinstance(ref, dict) else None
-    if not isinstance(name, str) or not name:
-        return {}
-    source = Path(name.replace("\\", "/")).as_posix()
-    matches = [dest for dest, path in planned.items()
-               if Path(dest).parent.as_posix() in _VOICE_GROUPS
-               and path.is_relative_to(packet.parent) and path.relative_to(packet.parent).as_posix() == source
-               and path.resolve().is_relative_to(packet.parent)]
-    # Preserve a failed match through review-pending: never retry by basename at approval.
-    return {source: matches[0]} if len(matches) == 1 else {}
-
-
-def _generation_record(nar: dict[str, Any], tracked: dict[str, Path],
-                       binding: dict[str, str] | None) -> dict[str, Any] | None:
-    """Read the exact declared JSON once. Never search parent folders for a same-name record."""
-    ref = nar.get("generation_record")
-    if ref is None or (isinstance(ref, dict) and not any(ref.values())):
-        return None  # Accepted reuse and segmented voiceovers can leave this empty.
-    name = ref.get("file") if isinstance(ref, dict) else None
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("Missing narration generation_record.file")
-    rel = Path(name.replace("\\", "/"))
-    if (rel.is_absolute() or PureWindowsPath(name).anchor or ".." in rel.parts or rel.suffix.lower() != ".json"
-            or not name.lower().endswith(".json") or "\x00" in name):
-        raise ValueError(f"Invalid generation_record path: {name}")
-    if binding is None:
-        # Older packages recorded only the standard layout, never arbitrary source directories.
-        groups = {".": "materials/records", "records": "materials/records", "audio": "materials/audio",
-                  "materials/records": "materials/records", "materials/audio": "materials/audio", "qa": "qa"}
-        group = groups.get(rel.parent.as_posix())
-        dest = f"{group}/{rel.name}" if group else None
-    else:
-        dest = binding.get(rel.as_posix())
-    allowed = [f"{group}/{rel.name}" for group in _VOICE_GROUPS]
-    path = tracked.get(dest) if dest in allowed else None
-    if path is None or not path.is_file():
-        raise ValueError(f"Missing, ambiguous or untracked generation_record: {name}; "
-                         "include its exact QA, records or audio directory once")
-    raw = path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != ref.get("sha256"):
-        raise ValueError(f"Stale generation_record SHA-256: {name}")
+def _voice_destination(root: Path, rel: Path, planned: dict[str, Path]) -> str | None:
+    """Resolve a source on its own filesystem; never infer identity from a folded name."""
+    source = root / rel
     try:
-        data = json.loads(raw.decode("utf-8-sig"))
-    except ValueError as exc:
-        raise ValueError(f"Unreadable generation_record: {name}") from exc
-    if not isinstance(data, dict) or not data:
-        raise ValueError(f"Malformed generation_record: {name}")
-    return data
+        if not source.resolve().is_relative_to(root):
+            raise ValueError(f"Voice record outside the episode: {rel}")
+        if not source.is_file():
+            return None
+        matches = [dest for dest, path in planned.items()
+                   if path.is_relative_to(root)
+                   and _target_key(path.relative_to(root).as_posix()) == _target_key(rel.as_posix())
+                   and path.resolve().is_relative_to(root)
+                   and path.parent.samefile(source.parent) and path.samefile(source)]
+    except RuntimeError as exc:
+        raise ValueError(f"Unsafe voice record path: {rel}") from exc
+    if len(matches) > 1:
+        raise ValueError(f"Ambiguous voice record: {rel}; include its directory only once")
+    return matches[0] if matches else None
 
 
 def _validate_release_candidate_voice(
-    episode_json: Path | None,
+    episode_json: Path,
     *,
-    force: bool = False,
     tracked: dict[str, Path],
     binding: dict[str, str] | None,
+    inventory: list | None,
+    unresolved: set[str],
+    resolved: set[str],
+    bind_inputs: bool = False,
 ) -> bool:
-    """Verify synthetic evidence in any language; only Mandarin needs the clone policy."""
+    """Verify voice evidence for this master; return whether a creator exception is needed."""
     from check_episode import _has_explicit_mandarin_voice_override, _is_creator_clone_record
     from stage_checks import voice_source
+    from voice_provenance import VOICE_RECORDS, read_voice_source, voice_sources
 
     ep = _read_optional_json(episode_json)
     nar = ep.get("narration")
@@ -486,33 +495,90 @@ def _validate_release_candidate_voice(
         raise ValueError(issue)
     if source == "reuse":
         return False
-    if source == "generation_manifest":
-        # G5 checks ordered segments independently. A preset, location or --force
-        # is never a substitute for missing single-run evidence.
-        manifest = nar.get("generation_manifest")
-        if (isinstance(manifest, dict) and isinstance(manifest.get("file"), str) and manifest["file"].strip()
-                and isinstance(manifest.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", manifest["sha256"])):
-            return False
-        raise ValueError("Invalid narration generation_manifest for synthetic audio")
 
-    gen_data = _generation_record(nar, tracked, binding)
-    if gen_data is None:
-        raise ValueError("Missing narration generation_record for synthetic audio")
+    used, omitted = set(), set()
+    record = None
 
+    def read(ref):
+        """A source may stay out; a shipped child record needs its actual parent."""
+        nonlocal record
+        name, label, parent = ref["file"], ref["role"], ref["parent"]
+        required = label == "generation_record" and not parent
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"Missing narration {label}.file")
+        rel = Path(name.replace("\\", "/"))
+        if (rel.is_absolute() or PureWindowsPath(name).anchor or ".." in rel.parts or "\x00" in name
+                or not rel.name or name.endswith(("/", "\\"))
+                or (label in VOICE_RECORDS and rel.suffix.lower() != ".json")):
+            raise ValueError(f"Invalid {label} path: {name}")
+        digest = ref.get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError(f"Invalid {label} SHA-256: {name}")
+
+        key = rel.as_posix()
+        if bind_inputs:
+            # Leave a failed binding blocked through quarantine; promotion must never
+            # retry by basename or silently turn an ambiguous match into an omission.
+            binding[key] = ""
+            dest = _voice_destination(episode_json.parent, rel, tracked)
+        elif binding is None:
+            # Legacy packages recorded only the standard layout, not arbitrary source paths.
+            groups = {".": "materials/records", "records": "materials/records", "audio": "materials/audio",
+                      "materials/records": "materials/records", "materials/audio": "materials/audio", "qa": "qa"}
+            group = groups.get(rel.parent.as_posix())
+            dest = f"{group}/{rel.name}" if group else None
+            if dest not in tracked:
+                dest = None
+        else:
+            dest = binding.get(key)
+
+        def eligible(target: str) -> bool:
+            folder, _, filename = target.rpartition("/")
+            return folder in _VOICE_GROUPS and _target_key(filename) == _target_key(rel.name)
+
+        # A same-name file can veto an omission, never establish a binding.
+        if dest is None and not required:
+            unresolved.update(p for p in tracked if eligible(p))
+            omitted.add(name)
+            if bind_inputs:
+                del binding[key]
+            return None
+
+        path = tracked.get(dest) if isinstance(dest, str) and eligible(dest) else None
+        if path is None or not path.is_file():
+            raise ValueError(f"Missing, ambiguous or untracked {label}: {name}; "
+                             "include its exact QA, records, script or audio directory once")
+        if parent in omitted and (label in VOICE_RECORDS or label == "cloud_evidence"):
+            raise ValueError(f"Include {parent} with its {label}: {name}")
+        if bind_inputs:
+            binding[key] = dest
+        used.add(key)
+        resolved.add(dest)
+        body = read_voice_source(path, ref)
+        if required:
+            record = body
+        return body
+
+    actual = voice_sources(ep, source, read)
+    if inventory is not None:
+        # The receipt is in traversal order. An omitted parent can no longer
+        # be opened, but its checked child identities must not disappear.
+        expected = []
+        for row in inventory:
+            if (not isinstance(row, dict) or set(row) != {"role", "file", "sha256", "parent"}
+                    or not all(isinstance(value, str) for value in row.values())):
+                raise ValueError("Invalid G5 voice source entry")
+            if row["parent"] in omitted:
+                read(row)
+            else:
+                expected.append(row)
+        if expected != actual:
+            raise ValueError("G5 voice sources do not match the packaged records")
+    if binding and (used != binding.keys() or len(set(binding.values())) != len(used)):
+        raise ValueError("Unmatched or ambiguous voice record mapping; restage this episode")
     lang_raw = str(nar.get("language") or "zh-CN").strip().lower()
-    if not (lang_raw.startswith("zh") or lang_raw == "chinese"):
-        return False
-    if _has_explicit_mandarin_voice_override(nar, gen_data):
-        return False
-    if not _is_creator_clone_record(gen_data):
-        if force:
-            return True
-        raise ValueError(
-            "Refusing promotion to release-candidate: Mandarin episode uses non-clone voice without explicit "
-            "creator voice_override authorization. Synthesize with local IndexTTS-2.5 cloned voice "
-            "(scripts/synthesize_indextts2.py) or pass --force on explicit creator override."
-        )
-    return False
+    return (source == "generation_record" and (lang_raw.startswith("zh") or lang_raw == "chinese")
+            and not _has_explicit_mandarin_voice_override(nar, record) and not _is_creator_clone_record(record))
 
 
 def _list_clean_files(directory: Path | None, exts: set[str] | None = None) -> list[Path]:
@@ -963,6 +1029,42 @@ def _write_publish_pair(directory: Path, publish: dict[str, Any]) -> list[dict[s
     ]
 
 
+def _bundle_files(root: Path) -> Iterator[Path]:
+    """Inspect and transfer the same recursive inventory, excluding OS metadata."""
+    def fail(error: OSError) -> None:
+        raise error
+
+    for folder, dirs, files in os.walk(root, onerror=fail):
+        dirs[:] = [name for name in dirs if not is_os_metadata(Path(name))]
+        for name in files:
+            path = Path(folder) / name
+            if not is_os_metadata(path) and path.is_file():
+                yield path
+
+
+def _checked_package_json(src: Path, manifest: dict[str, Any]) -> list[Path]:
+    """Optional evidence can be absent, but cannot travel outside the inventory."""
+    materials = manifest.get("materials") or {}
+    groups = {"qa": manifest.get("qa_files"),
+              **{f"materials/{k}": materials.get(k) for k in ("records", "audio", "script")}}
+    tracked = {folder: {row["rel_path"] for row in rows or []} for folder, rows in groups.items()}
+    qa_files = []
+    for path in _bundle_files(src):
+        rel = path.relative_to(src).as_posix()
+        # Fold only to recognize the scope. A second, case- or Unicode-distinct
+        # entry cannot borrow the manifest binding for its portable alias.
+        key = _target_key("/".join(part.rstrip(" .") for part in PureWindowsPath(rel).parts))
+        if not key.endswith(".json"):
+            continue
+        for folder, entries in tracked.items():
+            if key.startswith(folder + "/") and rel not in entries:
+                scope = "QA" if folder == "qa" else folder
+                raise ValueError(f"Untracked {scope} JSON: {rel}; restage this episode")
+        if path.parent == src / "qa":
+            qa_files.append(path)
+    return qa_files
+
+
 def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool,
                              promoting: bool = False, expected_slug: str | None = None) -> dict[str, Any]:
     """Recheck packaged evidence, not a caller's old gate label or original absolute paths."""
@@ -984,10 +1086,8 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
             if not isinstance(row["generation_records"], dict):
                 raise ValueError(f"Invalid generation_record binding for {packet}")
             voice_bindings[Path(packet).name] = row["generation_records"]
-    qa_files = _list_clean_files(src / "qa", {".json"})
+    qa_files = _checked_package_json(src, manifest)
     tracked = {r["rel_path"] for r in manifest.get("qa_files", [])}
-    if any(p.relative_to(src).as_posix() not in tracked for p in qa_files):
-        raise ValueError("Untracked QA JSON; restage the current episode and receipts")
     summary = manifest.get("qa_summary")
     kit = manifest.get("publish_kit")
     if not isinstance(summary, dict) or not isinstance(kit, dict) or not isinstance(kit.get("covers"), list):
@@ -999,12 +1099,13 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
         if path.parent != src / "publish_kit" or c.get("ratio") != _reviewed_cover_ratio(path, c["sha256"], hashes):
             raise ValueError(f"Cover path or ratio does not match the reviewed export: {path.name}")
     audio = {r["rel_path"] for r in (manifest.get("materials") or {}).get("audio", [])}
+    scripts = {r["rel_path"] for r in (manifest.get("materials") or {}).get("script", [])}
     # Only promotion can grant an exception. Subsequent checks must reproduce it exactly.
     saved = summary.get("creator_override")
     gate, scopes = _gate_status(
         qa_files, episodes, masters, release=True, force=force if promoting else saved is not None,
         covers=[src / c["rel_path"] for c in kit["covers"]],
-        tracked={rel: src / rel for rel in tracked | records | audio}, voice_bindings=voice_bindings,
+        tracked={rel: src / rel for rel in tracked | records | audio | scripts}, voice_bindings=voice_bindings,
     )
     expected = _creator_override(manifest, scopes)
     if promoting:
@@ -1042,6 +1143,8 @@ def _check_temporary_bundle(directory: Path, manifest: dict[str, Any]) -> None:
         raise ValueError("; ".join(errors))
     if actual["tier"] in ("release-candidate", "archive"):
         _validate_staged_release(directory, actual, force=False, expected_slug=manifest["slug"])
+    else:
+        _checked_package_json(directory, actual)
 
 
 def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, checked: list[dict[str, Any]],
@@ -1060,9 +1163,7 @@ def _transfer_directory_verified(src_dir: Path, dst_dir: Path, *, checked: list[
     tmp_dir.mkdir(parents=True, exist_ok=True)
     transferred: list[dict[str, Any]] = []
     try:
-        for src_file in sorted(src_dir.rglob("*")):
-            if not src_file.is_file() or is_os_metadata(src_file):
-                continue
+        for src_file in sorted(_bundle_files(src_dir)):
             rel = src_file.relative_to(src_dir).as_posix()
             dst_file = tmp_dir / rel
             dst_file.parent.mkdir(parents=True, exist_ok=True)
@@ -1400,10 +1501,10 @@ def cmd_stage(args: argparse.Namespace) -> int:
             "qa": qa_inputs, "materials/script": script_inputs, "materials/captions": caption_inputs,
             "materials/records": record_inputs, "materials/audio": audio_inputs,
         })
-        voice_bindings = {packet.name: _voice_binding(packet, planned) for packet in episodes}
+        voice_bindings = {packet.name: {} for packet in episodes}
         initial_gate, initial_scopes = _gate_status(
             qa_inputs, episodes, masters, release=release, force=args.force, covers=covers,
-            tracked=planned, voice_bindings=voice_bindings, asserted=args.gate_status,
+            tracked=planned, voice_bindings=voice_bindings, asserted=args.gate_status, bind_inputs=True,
         )
         if args.dry_run:
             print(json.dumps({
@@ -1861,9 +1962,12 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         errors: list[str] = []
         if manifest:
             checked, errors = _verify_manifest_files(ep_dir, manifest)
-            if not errors and found_tier in ("release-candidate", "archive"):
+            if not errors:
                 try:
-                    _validate_staged_release(ep_dir, manifest, force=False)
+                    if found_tier in ("release-candidate", "archive"):
+                        _validate_staged_release(ep_dir, manifest, force=False)
+                    else:
+                        _checked_package_json(ep_dir, manifest)
                 except (ValueError, OSError) as exc:
                     errors.append(str(exc))
         else:

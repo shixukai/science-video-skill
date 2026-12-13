@@ -107,7 +107,7 @@ class CheckReportTests(unittest.TestCase):
 
         accept()
         real_hash = current.file_sha256
-        for name in ("episode_reference_guard.py", "title_wording.py", "topic_index.py"):
+        for name in ("episode_reference_guard.py", "title_wording.py", "topic_index.py", "voice_provenance.py"):
             with self.subTest(rule=name):
                 def changed_hash(path):
                     return "a" * 64 if Path(path) == SCRIPT.parent / name else real_hash(path)

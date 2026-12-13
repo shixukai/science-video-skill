@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "0779ff3743b443af6085946eca3e3d2d8a7b7decd0d28f726d985d6706761a54",
+      "sha256": "6e9031f5770a6ad92bdd7530e365b949aa8e483314c83c78578f5f350a0f784e",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "04769d820b7657deef3dbc1d5ee73084e1845bce867a6445670393ac9bd087eb",
+      "sha256": "181b2ad208960b38b2fe3a4eb3f751febd9919c4e2587ef1c5a1984653fe3a55",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
@@ -197,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "83fd61939a0cfe5e4d4a5075997d31751a5a6f635f91ed1cdf2e113f5fa65591",
+      "sha256": "eed257b1e21841f0267671ee134fd0bfb24b3d049f996a17349bae1f0c6b23c8",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
@@ -331,7 +331,7 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "0bc5a508b34ba2e3ee3a6d5a9a084eca6618c8e13fc6cee5b67a2f599dabb640",
+      "sha256": "be854ddb5b6315e79eb66dd47896496b0b580e51f9789e0b82bd553b093496a4",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",

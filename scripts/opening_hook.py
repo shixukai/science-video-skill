@@ -17,19 +17,25 @@ import json
 import math
 import os
 from fractions import Fraction
+from functools import cache
 from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import struct
 import subprocess
 import sys
+from types import SimpleNamespace
 
 if __package__:
     from .narration_wording import narration_wording_issue
-    from .scene_context_guard import sources
+    from .origin_guard import model_evidence, model_file
+    from .model_source_guard import native_source, procedural_source, scene_file
+    from .scene_context_guard import MODEL_KINDS, sources
 else:
     from narration_wording import narration_wording_issue
-    from scene_context_guard import sources
+    from origin_guard import model_evidence, model_file
+    from model_source_guard import native_source, procedural_source, scene_file
+    from scene_context_guard import MODEL_KINDS, sources
 
 SCHEMA_VERSION = 1
 FLAGS = (
@@ -196,6 +202,40 @@ def _opening_voice(data, episode_root):
     return [aid, name, "pcm_f64le", HOOK_SECONDS, streams[0], match[1].decode()]
 
 
+def _opening_file(ref, checks):
+    """Use the same episode-relative file identity as the render input snapshot."""
+    name, digest = obj(ref).get("file"), obj(ref).get("sha256")
+    if checks is not None:
+        if not concrete(name) or PureWindowsPath(name).anchor:
+            raise ValueError("opening input needs an episode-relative file")
+        path = checks.file_path(name)
+        if not path.is_relative_to(checks.root) or not path.is_file() or checks.evidence_digest(path) != digest:
+            raise ValueError("opening input missing, outside the episode or stale")
+        name = path.relative_to(checks.root).as_posix()
+    return [name, digest]
+
+
+def _opening_origin(origin, checks):
+    """Bind declared shot/asset generation inputs, not reviews or a film-wide renderer."""
+    result = {k: origin[k] for k in ("planned_method", "method", "entry_version") if k in origin}
+    for key in ("entrypoint", "design"):
+        if key in origin:
+            result[key] = _opening_file(origin[key], checks)
+    return result
+
+
+def _opening_model(asset, checks):
+    """Bind the same source files as the render gate, not later approval or QA records."""
+    origin = obj(asset.get("origin"))
+    procedural = scene_file(asset) and origin.get("method") == "procedural_3d"
+    if checks is not None:
+        if (model_file(asset) and not native_source(checks, asset, planning=False)
+                or procedural and not procedural_source(checks, asset, planning=False)):
+            raise ValueError("opening model needs current geometry, dependencies and import/evaluation evidence")
+    refs = [(asset, "source"), *model_evidence(asset)]
+    return [[role, *_opening_file(ref, checks)] for ref, role in refs]
+
+
 def hook_plan_sha256(data, episode_root=None):
     """Bind the opening, not later QA verdicts or an unrelated high-risk sample."""
     opening = obj(obj(data.get("topic_alignment")).get("opening"))
@@ -203,6 +243,13 @@ def hook_plan_sha256(data, episode_root=None):
     background = obj(obj(data.get("design")).get("cinematic_2d_background"))
     layers = obj(background.get("composite_shots"))
     voice = _opening_voice(data, episode_root)
+    # Measurement can run separately from the representative render. Recheck files
+    # here too, sharing reads only within this one opening fingerprint.
+    checks = None
+    if episode_root is not None:
+        root = Path(episode_root).resolve()
+        checks = SimpleNamespace(root=root, cache={}, file_path=lambda name: (root / name).resolve(),
+                                 evidence_digest=cache(sha256_file))
     rows, used = [], set()
     for raw in seq(data.get("shots")):
         shot = obj(raw)
@@ -216,20 +263,32 @@ def hook_plan_sha256(data, episode_root=None):
         composite = obj(layers.get(sid))
         used.update(asset_ids)
         used.update(aid for _, aid, _ in sources(composite) if concrete(aid))
-        rows.append([sid, asset_ids, composite,
+        rows.append([sid, asset_ids, composite, _opening_origin(obj(book.get("origin")), checks),
                      {k: book.get(k) for k in ("subject", "action", "framing", "start", "end", "beats",
                                               "narration_exact_text")}])
-    assets = {a["id"]: a for a in seq(data.get("assets")) if concrete(obj(a).get("id"))}
+    assets = {}
+    for asset in seq(data.get("assets")):
+        if concrete(obj(asset).get("id")):
+            assets.setdefault(asset["id"], []).append(asset)
     versions = {}
     while used:
         aid = used.pop()
         # A shot can also reference the same continuous voice asset directly.
         if aid in versions or (voice and aid == voice[0]):
             continue
-        asset = assets.get(aid, {})
-        inputs = seq(obj(asset.get("origin")).get("inputs"))
+        matches = assets.get(aid, [])
+        if checks is not None and len(matches) != 1:
+            raise ValueError("missing or ambiguous opening asset")
+        asset = matches[0] if matches else {}
+        origin = obj(asset.get("origin"))
+        inputs = seq(origin.get("inputs"))
         parents = sorted(i["asset_id"] for i in inputs if concrete(obj(i).get("asset_id")))
-        versions[aid] = [asset.get("file"), asset.get("sha256"), parents]
+        if asset.get("kind") in MODEL_KINDS:
+            versions[aid] = [parents, _opening_model(asset, checks)]
+        else:
+            versions[aid] = [asset.get("file"), asset.get("sha256"), parents]
+        if asset.get("kind") not in ("audio", "font"):
+            versions[aid].append(_opening_origin(origin, checks))
         used.update(parents)
     context = [data.get("episode_id"), data.get("workflow_version"), opening, rows, versions, voice]
     return hashlib.sha256(json.dumps(context, ensure_ascii=False, sort_keys=True,
@@ -667,7 +726,7 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
         try:
             digest = hook_plan_sha256(data, checks.root)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-            need(False, "cannot verify current opening narration source, hashes or decoded audio")
+            need(False, "cannot verify current opening model inputs, generation files, narration source, hashes or decoded audio")
         else:
             need(report.get("opening_plan_sha256") == digest,
                  "missing or stale opening plan; measure with --episode")
