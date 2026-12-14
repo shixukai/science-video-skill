@@ -9,6 +9,7 @@ from stage_checks import Checks, dependencies
 from scene_context_guard import (COMPOSITE_OBSERVATIONS, composite_plan_sha256,
                                  validate_composite_review, validate_scene_context)
 from cover_fixture import png, ref
+from environment_fixture import grant
 
 
 class AssemblyTests(unittest.TestCase):
@@ -36,9 +37,14 @@ class AssemblyTests(unittest.TestCase):
                          treatment="Native workshop",
                          review=dict(status="pass",frame=ref(self.root,"whole_scene.png"),
                                      observation="Synthetic native room with attached supports"))
+        self.data.update(episode_id="synthetic-assembly", shots=[dict(id="SH1", modality="controlled_3d")])
+        self.choice["visible_environment"] = "Synthetic workshop floor"
         self.data["design"]["cinematic_2d_background"]=self.choice
 
     def errors(self,full=True):
+        # These legacy cases exercise the explicitly approved alternative, not the default.
+        if self.data["design"].get("cinematic_2d_background") is self.choice:
+            grant(self.data, self.root)
         c=Checks(self.data,self.root)
         validate_scene_context(c,inspect_frames=full)
         return c.errors
@@ -244,7 +250,7 @@ class AssemblyTests(unittest.TestCase):
         self.assertIn("model input needs a declared 3D shot", str(self.errors(False)))
         shot["asset_ids"] = ["P2"]
         self.data["shots"] = [shot]
-        self.assertEqual(self.errors(False), [])  # Explicit 2D, no direct model or controlled route.
+        self.assertIn("cinematic_2d_background", str(self.errors(False)))  # No route or 2D label can opt out.
 
     def test_a_frame_image_cannot_become_a_model_and_a_shared_model_needs_a_user(self):
         self.test_visible_panorama_requires_source_and_occlusion()

@@ -1937,11 +1937,16 @@ def cmd_stage(args: argparse.Namespace) -> int:
         episodes = [Path(path).resolve() for path in args.episode_json]
         from visual_gate import episode as visual_evidence
         from stage_checks import Checks
+        from scene_context_guard import validate_scene_context
+        environment_errors = []
         for packet in episodes:
             check = Checks(_read_optional_json(packet), packet.parent)
             visual_evidence(check)
             if check.errors:
                 raise ValueError(" / ".join(check.errors))
+            if check.data.get("shots"):
+                validate_scene_context(check, inspect_frames=True, phase="episode")
+                environment_errors.extend(check.errors)
         ep_json = episodes[0] if episodes else None
         td_json = Path(args.topic_decision).resolve() if args.topic_decision else None
         meta = _extract_episode_meta(ep_json, td_json)
@@ -1984,6 +1989,9 @@ def cmd_stage(args: argparse.Namespace) -> int:
             qa_inputs, episodes, masters, release=release, force=args.force, covers=covers,
             tracked=planned, voice_bindings=voice_bindings, asserted=args.gate_status, bind_inputs=True,
         )
+        # Preserve blocked diagnostic quarantine; it cannot be promoted as a cleared package.
+        if environment_errors and (release or initial_gate != "blocked"):
+            raise ValueError(" / ".join(environment_errors))
         if args.dry_run:
             print(json.dumps({
                 "status": "dry_run",

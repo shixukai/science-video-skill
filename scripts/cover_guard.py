@@ -131,7 +131,7 @@ def image_size(checks, reference, label):
 def validate_cover_review(checks):
     """Required for cover-only delivery and G5–G7; old missing records do not pass."""
     from task_scope import cover_keys, validate_scope
-    validate_scope(checks)
+    validate_scope(checks, body=False)  # Body gates already check their own scope; covers are independent.
     requested = cover_keys(checks.data)
     checks.need(bool(requested), "covers stage requires requested cover outputs")
     from origin_guard import validate_cover_origins

@@ -55,6 +55,7 @@
         "file": "",
         "sha256": "",
         "role": "host",
+        "shot_id": "",
         "scene_observation": "",
         "visible": "",
         "phone_read": "",
@@ -103,6 +104,13 @@
       }
     ],
     "checks": {
+      "layered_environment": {
+        "shot_id": "",
+        "frame_sha256": "",
+        "layers": {},
+        "decision": "pending",
+        "observation": ""
+      },
       "mounting": {
         "decision": "pending",
         "observation": ""

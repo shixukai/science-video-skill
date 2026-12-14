@@ -141,6 +141,7 @@ class GatesRegression(unittest.TestCase):
   sample={'kind':'guarded_render_receipt','schema_version':1,'phase':'sample','result':'rendered_unreviewed','returncode':0,'preflight_errors':[],
    'shot_ids':['SH1'],'design_sha256':render_gate.design_context(self.d,['SH1']),'skill_tree_sha256':render_gate.skill_snapshot()['tree_sha256'],
    'started_at':'2025-12-31T00:00:01Z','completed_at':'2025-12-31T00:00:02Z','output':{k:animation['viewing'][k] for k in ('file','sha256')}}
+  sample['input_files']={r['file']: r['sha256'] for r in render_gate.downgrade_refs(self.d)}
   self.d['execution']['sample_receipt']=self.write('sample-receipt.json',sample)
   animation['style_comparison']={'status':'pass','baseline_sha256':self.ref('p.png')['sha256'],'sample_sha256':animation['viewing']['sha256'],'actually_compared':True,'observation':'synthetic comparison'}
   return render_gate.preflight(self.d,self.root,'full',['SH1'])
@@ -298,9 +299,9 @@ class GatesRegression(unittest.TestCase):
   voice=self.d['narration']
   voice.pop('reuse_record')
   if cloud:
-   self.d['design'].update(production_route='google_flow',cinematic_2d_background={
-    'use':False,'reason':'synthetic 2D test only','shot_scope':'SH1','treatment':'plain field',
-    'review':{'status':'pass','observation':'synthetic fixture only','frame':self.ref('p.png')}})
+   from environment_fixture import native_fixture
+   self.d['design']['production_route']='google_flow'
+   native_fixture(self.d,self.root)
   voice['execution']={'status':'confirmed','mode':'service','location':'https://speech.platform.bing.com/fixture',
                       'confirmation_reference':'synthetic test only; no request sent'}
   (self.root/'take.bin').write_bytes(b'synthetic raw take; not voice audio')

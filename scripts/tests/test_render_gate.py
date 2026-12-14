@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from topic_selection_fixture import attach_topic_selection_fixture
 import render_gate as gate
+from environment_fixture import native_fixture, grant
 from stage_checks import Checks, check_stage
 
 
@@ -82,6 +83,7 @@ shutil.copyfile('baseline.mp4',a.output)
         from origin_fixture import attach_origin_fixture
         attach_origin_fixture(self.data, self.root)
         attach_topic_selection_fixture(self.data)
+        native_fixture(self.data, self.root)
         self.save()
 
     def tearDown(self):
@@ -257,6 +259,7 @@ shutil.copyfile('baseline.mp4',a.output)
     def test_repair_can_resume_after_missing_design_is_fixed(self):
         self.data['shots'][0]['shotbook']['action']='TODO';self.assertEqual(self.run_sample('bad')[0],1)
         self.data['shots'][0]['shotbook']['action']='The synthetic object changes visible state.'
+        grant(self.data, self.root)
         self.assertEqual(self.run_sample('fixed')[0],0)
 
     def test_current_failure_allows_repair_sample_but_not_expansion(self):
@@ -418,6 +421,7 @@ shutil.copyfile('baseline.mp4',a.output)
 
     def test_sample_selection_cannot_silently_be_full_missing_shots(self):
         self.data['shots'].append({'id':'SH2','shotbook':{}})
+        grant(self.data, self.root)
         self.assertEqual(self.run_sample()[0],0)
         with patch('stage_checks.check_stage',return_value=[]):errors=gate.preflight(self.data,self.root,'full',['SH1'])
         self.assertTrue(any('every designed shot' in e for e in errors))

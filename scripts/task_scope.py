@@ -14,11 +14,12 @@ def cover_keys(data):
     return tuple(k for k in selected if isinstance(k, str) and k in ('cover_3_4', 'cover_4_3'))
 
 
-def validate_scope(checks):
+def validate_scope(checks, *, body=True):
     from episode_reference_guard import validate_project_references
     validate_project_references(checks)
-    from scene_context_guard import validate_scene_context
-    validate_scene_context(checks)
+    if body:
+        from scene_context_guard import validate_scene_context
+        validate_scene_context(checks)
     selected = scope(checks.data)
     checks.need(selected in ('video_only', 'release_package'), 'delivery_scope must be video_only or release_package')
     if 'requested_cover_keys' in checks.data:

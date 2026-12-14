@@ -129,9 +129,9 @@ class DeliveryEvidenceTests(unittest.TestCase):
         self.check_record_changes('master.json', 'concat.json')
 
     def cloud_voice(self):
-        self.f.d['design'].update(production_route='google_flow', cinematic_2d_background={
-            'use': False, 'reason': 'synthetic 2D test only', 'shot_scope': 'SH1', 'treatment': 'plain field',
-            'review': {'status': 'pass', 'observation': 'synthetic fixture only', 'frame': self.f.ref('p.png')}})
+        from environment_fixture import native_fixture
+        self.f.d['design']['production_route']='google_flow'
+        native_fixture(self.f.d, self.root)
         self.record['cloud_evidence'] = self.f.write('nested/voice/boundaries.json', {'job': 'synthetic'})
         self.voice['generation_record'] = self.f.write('nested/voice/generation.json', self.record)
 

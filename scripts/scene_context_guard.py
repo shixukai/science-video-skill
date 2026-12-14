@@ -33,7 +33,7 @@ def installed_subject(data):
 
 def background_required(data):
     design = obj(data.get("design"))
-    return bool(design.get("production_route") or installed_subject(data)
+    return bool(seq(data.get("shots")) or design.get("production_route") or installed_subject(data)
                 or "cinematic_2d_background" in design or has_3d_inputs(data))
 
 
@@ -98,15 +98,141 @@ def has_3d_inputs(data):
 def hybrid_choice(data):
     design = obj(data.get("design"))
     choice = obj(design.get("cinematic_2d_background"))
-    declared = bool(obj(choice.get("composite_shots")))
-    controlled = design.get("production_route") == "controlled_3d" or has_3d_inputs(data) or declared
-    return choice if controlled and choice.get("use") is True else None
+    return choice if choice.get("use") is True else None
+
+
+def environment_modes(data):
+    """A negative flag is an all-native alternative, never a release from the rule."""
+    choice = obj(obj(data.get("design")).get("cinematic_2d_background"))
+    rows = obj(choice.get("composite_shots"))
+    return {shot["id"]: ("native" if choice.get("use") is False else obj(rows.get(shot["id"])).get("mode"))
+            for shot in seq(data.get("shots")) if concrete(obj(shot).get("id"))}
+
+
+def downgrade_scope(data, shot_ids):
+    """Bind the requested alternative, not review bookkeeping or unrelated shots."""
+    design = obj(data.get("design"))
+    choice = obj(design.get("cinematic_2d_background"))
+    modes = environment_modes(data)
+    plan = obj(choice.get("composite_shots"))
+    shots = {s["id"]: s for s in seq(data.get("shots")) if concrete(obj(s).get("id"))}
+    scope = {key: choice.get(key) for key in ("use", "reason", "treatment", "visible_environment",
+                                               "source", "depth_and_occlusion")}
+    scope["scene_context"] = design.get("scene_context")
+    assets = {a["id"]: a for a in seq(data.get("assets")) if concrete(obj(a).get("id"))}
+    # Bind visible inputs and their transitive parents, including packed sidecars.
+    # A bystander shot that does not use these inputs is deliberately out of scope.
+    pending = [aid for aid in seq(design.get("render_asset_ids")) if concrete(aid)]
+    scope["shots"] = []
+    for sid in shot_ids:
+        book = obj(shots[sid].get("shotbook"))
+        visual = [aid for aid in seq(shots[sid].get("asset_ids")) if concrete(aid) and aid in assets
+                  and assets[aid].get("kind") in (*MODEL_KINDS, *PLATE_KINDS)]
+        pending.extend(visual)
+        scope["shots"].append([sid, modes[sid], plan.get(sid), visual,
+                               [book.get(k) for k in ("subject", "action", "framing", "camera_move", "start", "end")]])
+    versions = scope["sources"] = {}
+    while pending:
+        aid = pending.pop()
+        asset = assets.get(aid, {})
+        if aid in versions or asset.get("kind") not in (*MODEL_KINDS, *PLATE_KINDS):
+            continue
+        origin = obj(asset.get("origin"))
+        versions[aid] = [asset.get("kind"), asset.get("file"), asset.get("sha256"),
+                         origin.get("inputs"), origin.get("dependencies")]
+        pending.extend(i["asset_id"] for i in seq(origin.get("inputs")) if concrete(obj(i).get("asset_id")))
+    return dict(episode_id=data.get("episode_id"), route=design.get("production_route"),
+                shot_ids=shot_ids, modes=[modes[sid] for sid in shot_ids],
+                plan_sha256=hashlib.sha256(json.dumps(scope, sort_keys=True, ensure_ascii=False,
+                                                     separators=(",", ":")).encode()).hexdigest())
+
+
+def downgrade_refs(data):
+    return obj(obj(data.get("design")).get("cinematic_2d_background")).get("downgrades", [])
+
+
+def _unique_fields(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("ambiguous approval")
+    return dict(pairs)
+
+
+def validate_downgrades(checks, phase="stills", shot_ids=None):
+    """Private records of explicit consent. Structure cannot prove who spoke or what they meant."""
+    data = checks.data
+    modes = environment_modes(data)
+    required = {sid for sid, mode in modes.items() if mode != "layered"}
+    refs = downgrade_refs(data)
+    label = "environment downgrade"
+    checks.need(isinstance(refs, list), label + "s must be a list of private file/hash references")
+    levels = ("stills", "sample", "episode")
+    covered = set()
+    for ref in seq(refs):
+        try:
+            path = checks.evidence(ref, label)
+            if path is None:
+                continue
+            grant = obj(json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_fields))
+        except (OSError, RuntimeError, ValueError, RecursionError):
+            checks.need(False, label + " requires an unambiguous private JSON record")
+            continue
+        scope = obj(grant.get("scope"))
+        selected = scope.get("shot_ids")
+        if not checks.need(ids(selected) and selected and set(selected) <= required - covered,
+                           label + " needs exact non-overlapping affected shot IDs"):
+            continue
+        checks.need(concrete(data.get("episode_id")) and scope.get("route") in
+                    ("controlled_3d", "google_flow", "local_realistic") and scope == downgrade_scope(data, selected),
+                    label + " stale or different episode, route, shots or treatment")
+        fields = ("message_reference", "verbatim", "reason", "impact")
+        checks.need(set(grant) == {"role", "decision", "scope", "through", *fields}
+                    and grant.get("role") == "user" and grant.get("decision") == "allow_environment_downgrade"
+                    and all(observed(grant.get(field)) for field in fields),
+                    label + " requires an explicit creator decision, exact message, reason and impact")
+        limit = grant.get("through")
+        applicable = shot_ids is None or any(sid in shot_ids for sid in selected)
+        checks.need(limit in levels and (not applicable or levels.index(limit) >= levels.index(phase)),
+                    label + " not authorized through " + phase)
+        covered.update(selected)
+    checks.need(required == covered, label + " needs explicit user authorization for " +
+                ", ".join(sorted(required - covered)))
+
+
+CAMERAS = ("perspective_move", "locked", "rotation_only", "orthographic", "optical_only")
+
+
+def layer_notes(notes, plates):
+    return (isinstance(notes, dict) and set(notes) == set(plates)
+            and all(observed(n) for n in notes.values())
+            and len({n.strip().casefold() for n in notes.values()}) == len(plates))
+
+
+def validate_depth_plan(checks, row, prefix):
+    plates = row["plate_layers"]
+    depth = obj(row.get("depth_plan"))
+    checks.need(len(plates) >= 2 and layer_notes(depth.get("layers"), plates),
+                prefix + " needs at least two distinct environment layers with near-to-far roles")
+    checks.need(depth.get("camera") in CAMERAS and observed(depth.get("check")),
+                prefix + " needs camera-specific depth and occlusion checks")
+
+
+def validate_depth_review(checks, plan, row, label):
+    seen = obj(row.get("depth_review"))
+    plates = seq(plan.get("plate_layers"))
+    checks.need(seen.get("camera") in CAMERAS
+                and seen.get("camera") == obj(plan.get("depth_plan")).get("camera")
+                and ids(plates) and layer_notes(seen.get("layers"), plates)
+                and row.get("plate_layers") == plates,
+                label + " needs observed layers in planned depth order and the actual camera regime")
+    notes = [seen.get(key) for key in ("first", "worst", "last")]
+    checks.need(all(observed(n) for n in notes) and len({n.strip().casefold() for n in notes}) > 1,
+                label + " needs first, worst-case and last depth observations")
 
 
 def sources(row):
     """Direct visual asset ID, or packed object ID resolved through a scene path."""
     aliases = obj(row.get("asset_bindings"))
-    for name in ("model_objects", "plate_layers"):
+    for name in ("model_objects", "plate_layers", "subject_assets"):
         for ident in seq(row.get(name)):
             if isinstance(ident, str):
                 link = obj(aliases.get(ident))
@@ -170,7 +296,7 @@ def composite_plan_sha256(data, shot_ids):
     """Bind scoped hybrid plans to actual source files and versions, not just names."""
     plan = obj(obj(hybrid_choice(data)).get("composite_shots"))
     rows = {sid: obj(row) for sid, row in plan.items()
-            if sid in shot_ids and obj(row).get("mode") in HYBRID}
+            if sid in shot_ids and obj(row).get("mode") in (*HYBRID, "plate_only")}
     used = {aid for row in rows.values() for _, aid, _ in sources(row) if isinstance(aid, str)}
     versions = {a["id"]: [a.get("file"), a.get("sha256")] for a in seq(data.get("assets"))
                 if isinstance(a, dict) and isinstance(a.get("id"), str) and a["id"] in used}
@@ -232,8 +358,6 @@ def validate_input_roles(checks, plan, stage=None, shot_ids=None):
     data = checks.data
     design = obj(data.get("design"))
     shots = [obj(s) for s in seq(data.get("shots"))]
-    if not plan and not has_3d_inputs(data):
-        return
     assets = {a["id"]: a for a in seq(data.get("assets")) if isinstance(a, dict) and concrete(a.get("id"))}
     if not stage:
         used = {i for shot in shots for i in seq(shot.get("asset_ids")) if concrete(i)}
@@ -285,10 +409,11 @@ def validate_input_roles(checks, plan, stage=None, shot_ids=None):
                 checks.need(verified_models[aid],
                             f"{prefix} {aid} needs a traceable native 3D source (OBJ mesh or current geometry_import)"
                             " or a versioned procedural scene with evaluated geometry before rendering")
-            if kind in ("audio", "font") or not three_d(shot) and mode != "plate_only":
+            if kind in ("audio", "font") or not three_d(shot) and mode in (None, "native"):
                 continue
             if plan:
                 if ((aid in model_ids and kind in MODEL_KINDS)
+                        or (not three_d(shot) and aid in seq(row.get("subject_assets")) and kind in PLATE_KINDS)
                         or (mode in (*HYBRID, "plate_only") and aid in plate_ids and kind in PLATE_KINDS)):
                     continue
             elif model:
@@ -321,7 +446,14 @@ def validate_composite_plan(checks, choice):
         if not checks.need(ids(models) and ids(plates) and not set(models).intersection(plates),
                            prefix + " model_objects and plate_layers need unique stable IDs"):
             continue
+        subjects = row.get("subject_assets", [])
+        if not checks.need(ids(subjects) and not set(subjects).intersection(models + plates)
+                           and (not subjects or not three_d(shot) and mode in HYBRID),
+                           prefix + " subject_assets must identify distinct non-3D subjects, never the setting"):
+            continue
         if mode == "native":
+            checks.need(observed(row.get("visible_environment")) or observed(choice.get("visible_environment")),
+                        prefix + " native alternative requires visible_environment")
             checks.need(not plates and bool(models) == three_d(shot),
                         prefix + " native shot must not list visible image layers or omit its 3D model")
         else:
@@ -330,8 +462,18 @@ def validate_composite_plan(checks, choice):
                 checks.need(not models and plates and not three_d(shot) and realism.get("role") == "explanation",
                             prefix + " plate-only insert must be non-3D explanation with a visible plate and no models")
             else:
-                checks.need(three_d(shot) and models and plates,
-                            prefix + " visible hybrid shot needs a 3D shot with model and plate identities")
+                if three_d(shot):
+                    checks.need(models and plates, prefix + " visible hybrid shot needs a 3D shot with model and plate identities")
+                else:
+                    checks.need(not models and subjects and plates, prefix + " needs separate subject_assets and plate_layers")
+                    medium = realism.get("medium")
+                    if medium == "authentic_recording":
+                        checks.need(realism.get("source_asset_id") in subjects, prefix + " keep the recording as subject")
+                    if medium == "ai_realistic":
+                        checks.need(any(a.get("id") in subjects and a.get("kind") == "ai_generated" for a in assets),
+                                    prefix + " needs an identifiable generated subject")
+                if mode == "layered":
+                    validate_depth_plan(checks, row, prefix)
                 checks.need(concrete(row.get("shared_landmarks")), prefix + " needs concrete scale/camera landmarks")
             checks.need(concrete(row.get("editorial_function")),
                         prefix + " needs a concrete visible contribution to the question, action or result")
@@ -361,6 +503,15 @@ def validate_composite_plan(checks, choice):
             if location and not checks.need(all(concrete(p) for p in location[1:].split("/")),
                                             f"{prefix} {ident} requires a concrete scene path"):
                 continue
+            if ident in plates and mode == "layered":
+                asset = matches[0]
+                checks.need(not graphic_overlays(checks.data, shot, asset),
+                            prefix + " marker cannot double as environment layer")
+                if location:
+                    suffix = posixpath.splitext(str(asset.get("file", "")))[1].lower()
+                    checks.need(suffix in (".blend", ".psd", ".psb", ".kra", ".ora", ".xcf", ".exr",
+                                           ".usd", ".usda", ".usdc", ".usdz", ".glb", ".gltf", *SCENE_SUFFIXES),
+                                prefix + " flat media cannot be split by invented scene paths")
             keys = list(source_keys(checks, matches[0]))
             prior = set().union(*(mapped.get(k, ()) for k in keys))
             checks.need(location not in prior, prefix + " duplicate object/layer source")
@@ -407,10 +558,16 @@ def validate_composite_review(checks, stage, shot_ids, *, expanding=False):
     if choice is None:
         return
     expected = {sid: obj(plan[sid]) for sid in shot_ids if isinstance(sid, str) and sid in plan
-                and obj(plan[sid]).get("mode") in HYBRID}
+                and obj(plan[sid]).get("mode") in (*HYBRID, "plate_only")}
+    if stage == "G3" and expanding:
+        modes = [obj(r).get("mode") for r in plan.values()]
+        if any(mode in HYBRID for mode in modes):
+            checks.need(any(r.get("mode") in HYBRID for r in expected.values()),
+                        "cinematic 2D composite G3 expansion requires a reviewed hybrid shot")
+        if "layered" in modes:
+            checks.need(any(r.get("mode") == "layered" for r in expected.values()),
+                        "G3 expansion requires a reviewed layered environment")
     if not expected:
-        if stage == "G3" and expanding and any(obj(row).get("mode") in HYBRID for row in plan.values()):
-            checks.need(False, "cinematic 2D composite G3 expansion requires a reviewed hybrid shot")
         return
     parent = checks.record("visual_frames.animation" if stage == "G3" else "visual_frames")
     view = obj(parent.get("viewing"))
@@ -436,6 +593,11 @@ def validate_composite_review(checks, stage, shot_ids, *, expanding=False):
             got, planned = row.get(field), expected[sid].get(field)
             checks.need(ids(got) and ids(planned) and set(got) == set(planned),
                         f"{label} {sid} incomplete reviewed {field}")
+        if expected[sid].get("subject_assets"):
+            checks.need(row.get("subject_assets") == expected[sid]["subject_assets"],
+                        f"{label} {sid} missing observed subject_assets")
+        if expected[sid].get("mode") == "layered":
+            validate_depth_review(checks, expected[sid], row, f"{label} {sid}")
         checks.need(row.get("status") == "pass" and row.get("issues") == [],
                     f"{label} {sid} has unresolved mismatch")
         notes = obj(row.get("observations"))
@@ -448,7 +610,7 @@ def validate_composite_review(checks, stage, shot_ids, *, expanding=False):
     validate_cuts(checks, stage, parent, record, expected)
 
 
-def validate_background(checks, *, inspect_frames=False):
+def validate_background(checks, *, inspect_frames=False, phase="stills", shot_ids=None):
     """Location checks and cover art never stand in for the body background decision."""
     if not background_required(checks.data):
         return
@@ -462,24 +624,46 @@ def validate_background(checks, *, inspect_frames=False):
     for field in fields:
         checks.need(concrete(choice.get(field)), label + " requires " + field)
     if enabled is False:
-        checks.need(not obj(choice.get("composite_shots")), label + " disabled background conflicts with a composite shot plan")
+        checks.need(choice.get("composite_shots", {}) == {}, label + " disabled background conflicts with a composite shot plan")
+        checks.need(observed(choice.get("visible_environment")), label + " needs visible_environment for native footage")
+    validate_downgrades(checks, phase, shot_ids)
     if hybrid_choice(checks.data) is not None:
         validate_composite_plan(checks, choice)
     else:
         validate_input_roles(checks, {})
     if inspect_frames:
-        from cover_guard import image_size
-        review = background_review(checks.data)
-        image_size(checks, review.get("frame"), label + " reviewed frame")
-        checks.need(review.get("status") == "pass" and concrete(review.get("observation")),
-                    label + " needs its own visual review and observation")
+        validate_background_review(checks, shot_ids)
 
 
-def validate_scene_context(checks, *, inspect_frames=False):
+def validate_background_review(checks, shot_ids=None):
+    from cover_guard import image_size
+    if not background_required(checks.data):
+        return
+    label = "cinematic_2d_background"
+    review = background_review(checks.data)
+    image_size(checks, review.get("frame"), label + " reviewed frame")
+    modes = environment_modes(checks.data)
+    scoped = {sid for sid in modes if shot_ids is None or sid in shot_ids}
+    layered = {sid for sid in scoped if modes[sid] == "layered"}
+    sid = review.get("shot_id")
+    if layered:
+        if checks.need(concrete(sid) and sid in layered, label + " review needs a layered shot in scope"):
+            row = obj(obj(hybrid_choice(checks.data)).get("composite_shots"))[sid]
+            plates = seq(row.get("plate_layers"))
+            checks.need(ids(plates) and layer_notes(review.get("layers"), plates)
+                        and review.get("plan_sha256") == composite_plan_sha256(checks.data, [sid]),
+                        label + " actual representative layer observations and current plan binding required")
+    elif scoped != set(modes) or sid is not None:
+        checks.need(concrete(sid) and sid in scoped, label + " review needs an actual shot in scope")
+    checks.need(review.get("status") == "pass" and concrete(review.get("observation")),
+                label + " needs its own visual review and observation")
+
+
+def validate_scene_context(checks, *, inspect_frames=False, phase="stills", shot_ids=None):
     data = checks.data
     for error in dependency_id_errors(data):
         checks.need(False, error)
-    validate_background(checks, inspect_frames=inspect_frames)
+    validate_background(checks, inspect_frames=inspect_frames, phase=phase, shot_ids=shot_ids)
     design = obj(data.get("design"))
     hook = obj(obj(obj(data.get("topic_alignment")).get("opening")).get("hook"))
     context = obj(design.get("scene_context"))

@@ -180,14 +180,26 @@
     "keyframe_scales": {},
     "cinematic_2d_background": {
       "visible_environment": "",
-      "use": null,
+      "use": true,
       "reason": "",
       "treatment": "",
       "shot_scope": "",
       "source": "",
       "depth_and_occlusion": "",
-      "composite_shots": {},
-      "review": { "status": "pending", "frame": { "file": "", "sha256": "" }, "observation": "" }
+      "composite_shots": {
+        "SH1": {
+          "mode": "layered",
+          "model_objects": [],
+          "subject_assets": [],
+          "plate_layers": [],
+          "shared_landmarks": "",
+          "editorial_function": "",
+          "depth_plan": {"camera": "", "layers": {}, "check": ""}
+        }
+      },
+      "downgrades": [],
+      "review": { "status": "pending", "frame": { "file": "", "sha256": "" }, "observation": "",
+                  "shot_id": "", "layers": {}, "plan_sha256": "" }
     },
     "scene_context": {
       "setting": "",

@@ -45,7 +45,7 @@ class VisualGateTests(unittest.TestCase):
                        validation_resources=check_episode.validation_resources())
         return dict(g1_episode=src, g1_receipt=self.ref("g1.json", receipt))
 
-    def packet(self):
+    def packet(self, *, through="episode", layered=False, mixed=False, reviewed=None):
         blend = self.ref("test.blend")
         audit = self.ref("audit.json", dict(strict=True, strict_passed=True,
                         profile="high_poly_industrial_v1", blend=blend))
@@ -62,6 +62,26 @@ class VisualGateTests(unittest.TestCase):
                             support_and_drive="shaft and bracket", local_reveal="remove cowl", return_to_host="restore cowl"),
                          cinematic_2d_background=dict(use=False, reason="orbit requires parallax", shot_scope="all",
                             treatment="native set", visible_environment="wet pavement beside vehicle")))
+        from environment_fixture import grant
+        self.g1["episode_id"] = "synthetic-g1"
+        if layered:
+            (self.root / "arm.obj").write_text("v 0 0 0\nv 0 1 0\nv 1 0 0\nf 1 2 3\n")
+            self.g1["assets"] = [dict(id="arm", kind="model_3d", **self.ref("arm.obj")),
+                                 dict(id="near", kind="graphic", **self.picture(8)),
+                                 dict(id="far", kind="graphic", **self.picture(9))]
+            self.g1["shots"][0]["asset_ids"] = ["arm", "near", "far"]
+            layer = dict(mode="layered", model_objects=["arm"], plate_layers=["near", "far"],
+                         shared_landmarks="mounting point", editorial_function="anchor the arm",
+                         depth_plan=dict(camera="locked", check="arm crosses window",
+                                         layers={"near":"wheel stop", "far":"garage door"}))
+            self.g1["design"]["cinematic_2d_background"].update(
+                use=True, source="software fixture", treatment="separate passes",
+                depth_and_occlusion="arm in front of door", composite_shots={"s":layer})
+        if mixed:
+            self.g1["shots"].append(dict(id="n", modality="controlled_3d", asset_ids=["arm"]))
+            self.g1["design"]["cinematic_2d_background"]["composite_shots"]["n"] = dict(
+                mode="native", model_objects=["arm"], plate_layers=[])
+        grant(self.g1, self.root, through)
         plan = dict(blend=blend, audit=audit, cutaway=True, **self.g1_refs())
         for i, key in enumerate(("engineering", "look")):
             plan[key] = dict(self.picture(i), source="synthetic " + key, match="fixture " + key)
@@ -79,8 +99,13 @@ class VisualGateTests(unittest.TestCase):
         report = self.ref("compose.json", dict(files=dict(export=cover), typography=dict(palette="dark_terracotta")))
         checks = {k:dict(decision="pass", observation="inspected fixture " + k) for k in
                   "mounting motion_chain occlusion materials lighting muted_phone cover_read visible_environment host_continuity silent_causality wall_thickness section_continuity".split()}
+        reviewed = reviewed or ["s"]
+        if layered and "s" in reviewed:
+            frames[0]["shot_id"] = "s"
+            checks["layered_environment"] = dict(decision="pass", observation="fixture wheel stop ahead of door",
+                shot_id="s", frame_sha256=frames[0]["sha256"], layers={"near":"wheel stop visible", "far":"garage behind"})
         packet = dict(plan=design, stills=stills, cover_report=report, cover=cover, frames=frames,
-                      producer="fixture A", reviewer="fixture B", decision="pass", blockers=[], checks=checks, shot_ids=["s"])
+                      producer="fixture A", reviewer="fixture B", decision="pass", blockers=[], checks=checks, shot_ids=reviewed)
         (self.root / "reply.txt").write_text("synthetic approval", encoding="utf-8")
         packet["approval"] = self.ref("creator.json", dict(role="user", decision="approve_visuals",
                    review_sha256=gate.review_id(packet), message_reference="synthetic only", message_file=self.ref("reply.txt"), verbatim="synthetic approval"))
@@ -142,6 +167,46 @@ class VisualGateTests(unittest.TestCase):
                 argv = [cmd, "-s", "fixture", "--blend", str(self.scene), "--allow-proxy"] + options
                 self.assertEqual(colab_cli.main(argv), 2)
                 transport.assert_not_called()
+
+    def test_direct_sequence_cannot_spend_a_sample_only_approval(self):
+        packet = self.packet(through="sample")
+        self.assertEqual(gate.review(self.file), packet)
+        with self.assertRaisesRegex(ValueError, "not authorized through episode"):
+            gate.review(self.file, self.scene)
+
+    def test_layered_shot_needs_actual_layer_finding(self):
+        packet = self.packet(layered=True)
+        self.assertEqual(gate.review(self.file, self.scene), packet)
+        packet["checks"].pop("layered_environment")
+        self.ref("review.json", packet)
+        with self.assertRaisesRegex(KeyError, "layered_environment"):
+            gate.review(self.file, approved=False)
+
+    def test_direct_cli_cannot_use_partial_review_for_a_mixed_sequence(self):
+        args = ["blender-render", "-s", "fixture", "--blend", str(self.scene), "--frame-start", "1",
+                "--frame-end", "80", "--visual-review", str(self.file), "--output", str(self.root / "film.mp4")]
+        for ids in (["n"], ["s"], ["s", "n"]):
+            packet = self.packet(layered=True, mixed=True, reviewed=ids)
+            self.assertEqual(gate.review(self.file), packet)  # Individual review of that family is still valid.
+            with self.subTest(ids=ids), mock.patch.object(colab_cli, "resolve_transport",
+                    return_value={"available": False}) as tx, contextlib.redirect_stderr(io.StringIO()):
+                if len(ids) < 2:
+                    self.assertEqual(colab_cli.main(args), 2)
+                    tx.assert_not_called()
+                else:
+                    self.assertEqual(colab_cli.main(args), 1)
+                    tx.assert_called_once()
+
+    def test_layered_finding_must_identify_real_reviewed_frame_and_layers(self):
+        packet = self.packet(layered=True)
+        proof = packet["checks"]["layered_environment"]
+        for field, value in (("frame_sha256", "f"*64), ("shot_id", "other"), ("layers", {"far":"wall"})):
+            original = proof[field]
+            proof[field] = value
+            self.ref("review.json", packet)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "layered environment"):
+                gate.review(self.file, approved=False)
+            proof[field] = original
 
     def test_present_then_approve(self):
         packet = self.packet()

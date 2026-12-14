@@ -95,6 +95,10 @@ class CompositeExecutionTests(unittest.TestCase):
     def rebind(self):
         # Recreate all bindings, so a failure cannot be blamed on stale fixture hashes.
         d = self.d
+        from environment_fixture import grant
+        if "cinematic_2d_background" in d["design"]:
+            d["design"]["cinematic_2d_background"]["visible_environment"] = "synthetic workbench"
+            grant(d, self.root)
         final = d["qa"]["visual_frames"]
         for parent in (final["animation"], final):
             if "composite_review" in parent:

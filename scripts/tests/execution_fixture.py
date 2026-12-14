@@ -50,6 +50,8 @@ def attach_execution_fixture(data, root):
     data['execution']['entrypoint'] = ref(root, adapter.name)
     from origin_fixture import attach_origin_fixture
     attach_origin_fixture(data, root)
+    from environment_fixture import native_fixture
+    native_fixture(data, root)
     refresh_execution_fixture(data, root)
 
 
@@ -67,6 +69,7 @@ def refresh_execution_fixture(data, root):
               'skill_tree_sha256': lock['tree_sha256'], 'output': output,
               'started_at': '2025-12-31T00:00:01Z', 'completed_at': '2025-12-31T00:00:02Z',
               'fixture_only': 'FABRICATED SOFTWARE FIXTURE, NO REAL RENDER OR REVIEW'}
+    record["input_files"] = {r["file"]: r["sha256"] for r in gate.downgrade_refs(data)}
     name = 'synthetic-full-' + gate.digest(record) + '.json'
     (root / name).write_text(json.dumps(record))
     data['execution']['full_receipt'] = ref(root, name)

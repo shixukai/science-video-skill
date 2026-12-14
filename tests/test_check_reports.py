@@ -29,7 +29,10 @@ class CheckReportTests(unittest.TestCase):
         for name in ("episode.json", "topic-anchor.json"):
             shutil.copyfile(PROJECT / "examples/blue-sky" / name, self.root / name)
         self.packet = self.root / "episode.json"
-        data=json.loads(self.packet.read_text()); attach_topic_selection_fixture(data); self.packet.write_text(json.dumps(data))
+        from environment_fixture import native_fixture
+        data=json.loads(self.packet.read_text()); attach_topic_selection_fixture(data)
+        native_fixture(data, self.root)
+        self.packet.write_text(json.dumps(data))
         self.report = self.root / "plan-check.json"
 
     def tearDown(self):

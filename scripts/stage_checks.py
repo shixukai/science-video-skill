@@ -14,7 +14,7 @@ from task_scope import cover_keys, validate_scope
 from subject_motion import validate as validate_subject_motion
 from cover_guard import validate_cover_review
 from render_gate import check_baseline, validate_final_execution, validate_roughcut_execution, validate_sample_execution
-from scene_context_guard import concrete, dependency_id_errors, guarded_visual_sample, hybrid_choice, validate_composite_review
+from scene_context_guard import concrete, dependency_id_errors, guarded_visual_sample, validate_composite_review, validate_downgrades, validate_background_review
 from topic_selection_guard import validate_topic_selection
 from connection_guard import validate_connection_review
 from feedback_guard import validate_feedback
@@ -352,9 +352,11 @@ def context_sha256(data, gate):
  if data.get("workflow_version") not in (None,2):result["workflow_version"]=data.get("workflow_version")
  if gate=='G1':
   result['viewing_order']=[obj(shot).get('id') for shot in seq(data.get('shots'))]
-  choice=hybrid_choice(data)
-  if choice is not None:
-   result['hybrid_background_plan']={k:v for k,v in choice.items() if k!='review'}
+ if gate in ('G1','G2'):
+  choice=obj(obj(data.get('design')).get('cinematic_2d_background'))
+  if choice:
+   result['environment_plan']={k:v for k,v in choice.items() if k!='review'}
+   result['production_route']=obj(data.get('design')).get('production_route')
  # Freeze the media actually reviewed at each early audiovisual gate. Review
  # conclusions stay outside the digest so recording them cannot hash itself.
  if gate=='G2':
@@ -1164,6 +1166,13 @@ class Checks:
   action=self.record('visual_frames.animation').get('next_action')
   if n>=2:self.need(action in ('expand','repair_sample'),'G3 next_action must explicitly be expand or repair_sample')
   expanding=n>=3 or (n>=2 and action=='expand')
+  if n >= 1:
+   scoped = [obj(row).get('shot_id') for row in seq(self.record('visual_frames.animation').get('shot_intervals'))]
+   validate_downgrades(self, 'episode' if expanding else 'sample', scoped if n==2 and not expanding else None)
+   if n == 2:
+    validate_background_review(self, scoped)
+   elif n == 3:
+    validate_background_review(self)
   self.tool_applications(expanding,dependencies(self.data,True)[1] if n==2 else None);self.expansion_failures(expanding)
   feedback_start=len(self.errors)
   validate_feedback(self,target,expanding)

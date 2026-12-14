@@ -13,7 +13,7 @@ import sys
 
 from video_storage import LOCAL_CONFIG
 from episode_reference_guard import permission_refs, validate_project_references
-from scene_context_guard import (frame_refs, guarded_visual_sample, hybrid_choice, marker_asset_ids,
+from scene_context_guard import (downgrade_refs, frame_refs, guarded_visual_sample, hybrid_choice, marker_asset_ids,
                                  MODEL_KINDS, sources, three_d, validate_scene_context)
 
 LIMITS = "Records and execution checks do not prove actual viewing, taste, hearing, science or authorization. A rendered candidate remains unreviewed."
@@ -116,6 +116,7 @@ def input_snapshot(checks, shot_ids, phase=None):
     if phase in ("sample", "full"):
         for ref in seq(obj(data.get("execution")).get("visual_reviews")):
             refs.append((obj(ref), "3D visual review"))
+    refs += [(ref, "environment downgrade") for ref in seq(downgrade_refs(data))]
     required = input_asset_ids(data, shot_ids)
     assets = [obj(a) for a in seq(data.get("assets")) if obj(a).get("id") in required]
     ids = [a.get("id") for a in assets]
@@ -327,6 +328,11 @@ def validate_receipt(checks, reference, phase):
             if path is not None:
                 name = path.relative_to(checks.root).as_posix()
                 checks.need(inputs.get(name) == obj(ref).get("sha256"), "execution stale visual review " + name)
+    for ref in seq(downgrade_refs(checks.data)):
+        path = checks.evidence(ref, "environment downgrade")
+        if path is not None and path.is_relative_to(checks.root):
+            checks.need(inputs.get(path.relative_to(checks.root).as_posix()) == obj(ref).get("sha256"),
+                        "execution " + phase + " missing current environment downgrade")
     for aid, ref in composite_input_refs(checks.data, ids):
         path = checks.evidence(ref, "execution composite asset " + aid)
         if path is not None and checks.need(path.is_relative_to(checks.root),
@@ -371,7 +377,8 @@ def preflight(data, root, phase, shot_ids):
         output_target(data, c.need, "execution " + phase + " output")
     validate_topic_selection(c)
     validate_project_references(c)
-    validate_scene_context(c, inspect_frames=phase in ("sample", "full"))
+    validate_scene_context(c, inspect_frames=phase in ("sample", "full"),
+                           phase="episode" if phase == "full" else "sample", shot_ids=shot_ids)
     from label_permission_guard import validate_three_d_frame_text
     for item in seq(obj(data.get('presentation_text')).get('items')):
         validate_three_d_frame_text(c, obj(item), shot_ids)
@@ -405,7 +412,7 @@ def preflight(data, root, phase, shot_ids):
 
 def validate_final_execution(checks):
     """G5-G7 reuse their full playback records; keep three results separate."""
-    validate_scene_context(checks, inspect_frames=True)
+    validate_scene_context(checks, inspect_frames=True, phase="episode")
     from realism_guard import validate_realism
     validate_realism(checks, [obj(s).get('id') for s in seq(checks.data.get('shots'))], 'full')
     from origin_guard import validate_origin

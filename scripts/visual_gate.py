@@ -121,6 +121,19 @@ def review(path, blend=None, *, approved=True):
     plan_file = evidence(root, packet["plan"])
     design = plan(plan_file, blend)
     snapshot = read(evidence(plan_file.parent, design["g1_episode"]))
+    from scene_context_guard import environment_modes, ids, layer_notes, validate_downgrades
+    require(ids(packet["shot_ids"]) and packet["shot_ids"], "unique shot IDs required")
+    covered = set(packet["shot_ids"])
+    planned = {s["id"] for s in snapshot["shots"]}
+    require(covered <= planned, "review shots missing from G1")
+    layered = {sid for sid, mode in environment_modes(snapshot).items() if mode == "layered"}
+    if blend is not None:
+        # CLI frame numbers are not a verified shot boundary inside the packed scene.
+        require(covered == planned, "direct sequence requires review coverage of every G1 shot")
+        from stage_checks import Checks
+        checks = Checks(snapshot, plan_file.parent)
+        validate_downgrades(checks, "episode")
+        require(not checks.errors, " | ".join(checks.errors))
     receipt = read(evidence(root, packet["stills"]))
     job = receipt["blender_stills"]
     require(receipt["status"] == "completed" and receipt["dry_run"] is False
@@ -169,6 +182,16 @@ def review(path, blend=None, *, approved=True):
     require(packet["decision"] == "pass" and packet["blockers"] == [], "independent review blocked")
     checks = ["mounting", "motion_chain", "occlusion", "materials", "lighting", "muted_phone", "cover_read",
               "visible_environment", "host_continuity", "silent_causality"]
+    if covered & layered:
+        proof = packet["checks"]["layered_environment"]
+        sid = proof.get("shot_id")
+        require(isinstance(sid, str) and sid in covered & layered
+                and any(frame.get("shot_id") == sid and frame["sha256"] == proof.get("frame_sha256")
+                        for frame in frames), "layered environment needs an inspected proof frame from a covered shot")
+        rows = snapshot["design"]["cinematic_2d_background"]["composite_shots"]
+        require(layer_notes(proof.get("layers"), rows[sid]["plate_layers"]),
+                "layered environment requires distinct visible findings for each planned layer")
+        checks.append("layered_environment")
     if design["cutaway"]:
         checks += ["wall_thickness", "section_continuity"]
     for field in checks:
@@ -177,10 +200,6 @@ def review(path, blend=None, *, approved=True):
         value = note(result["observation"], field)
         require(value not in observations, "duplicate finding: " + field)
         observations.add(value)
-    require(isinstance(packet["shot_ids"], list) and packet["shot_ids"]
-            and all(isinstance(i, str) and i.strip() for i in packet["shot_ids"]), "shot IDs required")
-    require(set(packet["shot_ids"]) <= {s["id"] for s in snapshot["shots"]},
-            "review shots missing from G1")
     require(producer == snapshot["brief"]["roles"]["producer"], "G1 producer mismatch")
     if approved:
         approval = read(evidence(root, packet["approval"]))
@@ -203,9 +222,10 @@ INVALID = (OSError, ValueError, KeyError, TypeError, AttributeError, ImportError
 
 
 def episode(checks):
-    from scene_context_guard import has_3d_inputs, three_d
+    from scene_context_guard import has_3d_inputs, obj, three_d
     data = checks.data
-    if not has_3d_inputs(data) and data.get("route") != "controlled_3d":
+    if (not has_3d_inputs(data) and data.get("route") != "controlled_3d"
+            and not (data.get("shots") and obj(data.get("design")).get("production_route") == "controlled_3d")):
         return
     try:
         refs = data.get("execution", {}).get("visual_reviews")

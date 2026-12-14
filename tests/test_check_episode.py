@@ -6,8 +6,8 @@ from stage_fixture import upgrade, refresh, attach_topic_selection_fixture
 PROJECT=Path(__file__).resolve().parents[1]
 p=PROJECT/'scripts/check_episode.py'
 spec=importlib.util.spec_from_file_location('checks',p); mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
-plan=json.loads((PROJECT/'examples/blue-sky/episode.json').read_text())
-attach_topic_selection_fixture(plan)
+paper=json.loads((PROJECT/'examples/blue-sky/episode.json').read_text())
+attach_topic_selection_fixture(paper)
 count=0
 
 
@@ -21,7 +21,7 @@ class TopicAnchorDiagnosticsTests(unittest.TestCase):
      if value is None:
       if anchor.exists():anchor.unlink()
      else:anchor.write_text(value)
-     errors,_=mod.check(copy.deepcopy(plan),root,'plan')
+     errors,_=mod.check(copy.deepcopy(paper),root,'plan')
      self.assertTrue(errors)
      self.assertFalse(any('topic/scope change requires' in e for e in errors),errors)
 
@@ -40,6 +40,9 @@ class EpisodePacketRegressionTests(unittest.TestCase):
   with tempfile.TemporaryDirectory(prefix='science-video-checks-') as tmp:
    root=Path(tmp)
    (root/"topic-anchor.json").write_text((PROJECT/"examples/blue-sky/topic-anchor.json").read_text())
+   from environment_fixture import native_fixture, grant
+   plan=copy.deepcopy(paper)
+   native_fixture(plan, root)
    test('plan accepts pending capture honestly',plan,root,'plan')
    for kind,label in [('graphic','2D illustration'),('simulation','2D mechanism animation')]:
     x=copy.deepcopy(plan)
@@ -49,6 +52,7 @@ class EpisodePacketRegressionTests(unittest.TestCase):
       asset['rights']['evidence']='Planned original work; rights remain pending until created and checked'
     for shot in x['shots']:
      if 'A2' in shot['asset_ids']:shot['visual_note']=f'Planned original {label} explaining the real observation'
+    grant(x,root)
     test(f'accept {label} with a planned real-material anchor',x,root,'plan')
    x=copy.deepcopy(plan);x['sources'][0]['accessed_on']='not-a-date';test('reject malformed source date',x,root,'plan','source check date')
    x=copy.deepcopy(plan);x['assets'][0]['rights']['status']='cleared'
@@ -234,7 +238,9 @@ class EpisodePacketRegressionTests(unittest.TestCase):
    z=copy.deepcopy(x);z['qa']['visual_frames']['finesse']['motion']['criteria'][5].update(status='not_applicable',reason='No secondary movement is needed in this fixture');test('unneeded secondary motion does not block',z,root,'delivery')
    z=copy.deepcopy(x);z['qa']['visual_frames']['finesse']['media_sha256']='0'*64;test('finesse binds exact export',z,root,'delivery','final media binding')
    # Declared action methods require their actual execution details.
-   z=copy.deepcopy(plan);z['shots'][0]['shotbook']=copy.deepcopy(x['shots'][0]['shotbook']);book=z['shots'][0]['shotbook'];book['candidates'][0]['asset_id']=z['shots'][0]['asset_ids'][0];book['action_class']=['observation'];book['action_class_details']={'observation':{'learning_task':'compare the identified state','duration':0.8}};test('action details can support a pending plan',z,root,'plan')
+   z=copy.deepcopy(plan);z['shots'][0]['shotbook']=copy.deepcopy(x['shots'][0]['shotbook']);book=z['shots'][0]['shotbook'];book['candidates'][0]['asset_id']=z['shots'][0]['asset_ids'][0];book['action_class']=['observation'];book['action_class_details']={'observation':{'learning_task':'compare the identified state','duration':0.8}}
+   grant(z,root)
+   test('action details can support a pending plan',z,root,'plan')
    book['action_class_details']['observation']['learning_task']='';test('method name cannot replace expression task',z,root,'plan','observation.learning_task')
    z=copy.deepcopy(plan);z['shots'][0]['shotbook']=copy.deepcopy(x['shots'][0]['shotbook']);z['shots'][0]['shotbook']['action_class']=['unknown'];test('unrecognized action category rejected',z,root,'plan','invalid action_class')
    # Synthetic generation provenance binds script, actual revision and output.
@@ -262,7 +268,7 @@ class RelativePlanTests(unittest.TestCase):
   self.addCleanup(self.tmp.cleanup)
   self.root = Path(self.tmp.name)
   (self.root/'topic-anchor.json').write_text((PROJECT/'examples/blue-sky/topic-anchor.json').read_text())
-  self.data = copy.deepcopy(plan)
+  self.data = copy.deepcopy(paper)
   self.book = {
    'start':None, 'end':None, 'subject':'identified object',
    'action':'compare positions', 'framing':'same reference frame',
@@ -274,6 +280,8 @@ class RelativePlanTests(unittest.TestCase):
    'alternatives_note':'Original layers are planned; none have been rendered or viewed',
   }
   self.data['shots'][0]['shotbook'] = self.book
+  from environment_fixture import native_fixture
+  native_fixture(self.data,self.root)
 
  def errors(self, stage='plan'):
   return mod.check(self.data,self.root,stage)[0]

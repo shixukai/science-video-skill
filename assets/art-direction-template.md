@@ -10,7 +10,7 @@
 
 ## Independent background check
 
-- [ ] **是否使用电影感 2D 背景？ / Use a cinematic 2D background?** Yes / No. Reason and shot range ______. Visible source and treatment or alternative ______.
+- [ ] [Layered 2.5D environment](../references/visual-system.md#layered-environment): near/far setting IDs and roles, camera and occlusion test by shot, actual verification. Any exception: affected IDs and private user grant, limits and visible loss.
 - [ ] Inspect the actual frame at full and phone size. Check perspective, scale, light, occlusion, contact and focus. Check movement/parallax in the cut. Record evidence, observation, pass or repair ______. Cover art, a location name or depth of field alone cannot answer the question.
 
 ## 2. Visual Checks (Fill Applicable Items Only)

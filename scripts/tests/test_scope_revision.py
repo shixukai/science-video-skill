@@ -166,6 +166,15 @@ class OutputScopeTests(unittest.TestCase):
             else:
                 self.assertTrue(any('qa.mobile_preview' in e for e in errors))
 
+    def test_cover_only_does_not_require_rebuilding_legacy_body(self):
+        data = {"shots":[{"id":"legacy"}]}
+        review = attach_cover_fixture(data, self.root)
+        save_cover_fixture(data, self.root, review)
+        self.assertEqual(check_episode.check(data, self.root, "covers")[0], [])
+        checks = stage_checks.Checks(data, self.root)
+        task_scope.validate_scope(checks)
+        self.assertIn("cinematic_2d_background", str(checks.errors))
+
     def test_first_cover_reference_does_not_require_invented_prior_approval(self):
         data={};review=attach_cover_fixture(data,self.root)
         self.assertEqual(review['baseline']['kind'],'initial_style_reference')

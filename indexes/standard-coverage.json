@@ -197,13 +197,13 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "9f4997fe1b0684e9cef83ccc8be7ec15e3844fbcaef3552640e65dd5b0a5e267",
+      "sha256": "6d3319faa608bbc0dffb7df9e5b133fb70c4f6348b4a35903b8ea1f80b0853de",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
         "industrial-product-studio-material-standard",
         "current-baseline-and-references",
-        "cinematic-2d-background",
+        "layered-environment",
         "current-project-sources",
         "visual-anchors-of-the-approved-style",
         "from-visual-anchors-to-actual-assets",
@@ -511,7 +511,7 @@
     {
       "owner_id": "engineering",
       "file": "references/visual-gate.md",
-      "sha256": "05cd73b7e7e1478259f2d02f7218cfdaee151c87821bfee52cd9360dc21499eb",
+      "sha256": "51f15e0971ec70c3cbc7af378eca51f770cb54d0bdbce3702ece12163b24d70c",
       "anchors": [
         "mandatory-visual-review-for-mechanical-3d",
         "before-spending-gpu-time",
