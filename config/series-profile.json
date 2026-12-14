@@ -9,7 +9,7 @@
     "status": "active_editorial_focus",
     "preserves_user_commissioned_topics": true,
     "scope": "Default editorial positioning for unassigned topic discovery, framing and series identity; never overrides an explicit user-commissioned topic.",
-    "core_proposition": "Prefer an overlooked consequence people personally experience most days. Also consider engineering where a non-specialist immediately sees a familiar problem, can predict an outcome and can follow its cause. Both require a non-obvious interaction that changes the prediction.",
+    "core_proposition": "Prefer an overlooked consequence people personally experience most days. Also consider engineering where a non-specialist immediately sees a familiar problem, can predict an outcome and can follow its cause. Prefer a credible mistaken prediction that a visible comparison corrects and viewers can apply again.",
     "content_mix_guidance": {
       "primary_pillar": {
         "id": "everyday_objects_and_mechanisms",
@@ -28,7 +28,7 @@
       "engineering_pillar": {
         "id": "heavy_and_precision_engineering",
         "share_guidance": "credible alternative without a category quota",
-        "focus": "An infrequently encountered system can qualify through a widely recognizable situation. Show a visible discrepancy, one subject the viewer can track and the interaction that resolves it. Scale, beauty, a specialist fault or a generic analogy alone are insufficient."
+        "focus": "An infrequently encountered system can qualify through a widely recognizable situation. Show a visible discrepancy, one subject the viewer can track and the cause that resolves it. Scale, beauty, a specialist fault or a generic analogy alone are insufficient."
       }
     },
     "exclude_from_editorial_picks": [
@@ -416,8 +416,8 @@
         ]
       }
     ],
-    "question_framing": "Start with a recurring personal experience or a visually self-evident engineering problem. Change one real condition. Show where the obvious explanation fails and which interaction determines the result. Keep the same subject identifiable through the proof.",
-    "scope_discipline": "Keep one accessible question. For every open pitch or outline item require interacting mechanisms, distinct source-backed failures when each is absent, and a consequential prediction. Reject single-rule reveals, toy arithmetic, step lists and cosmetic variations before showing them. Never fill a quota."
+    "question_framing": "Start with a recurring personal experience or a visually self-evident engineering problem. Change one real condition. Show where the obvious explanation fails and which condition determines the result. Keep the same subject identifiable through the proof.",
+    "scope_discipline": "Keep one accessible question. For every open pitch or outline item require a consequential failed prediction and a visible correction. Accept one principle with an inspected contrast or interacting causes with distinct losses. Compare knowledge, question and demonstration separately. Reject predictable reveals, toy arithmetic, step lists and cosmetic variations before showing them. Never fill a quota."
   },
   "design": {
     "direction": "Visual-first science videos — never illustrated audiobooks or procedural toy-block schematics. Route strictly by physical morphology and commission: (A) hard-surface rigid mechanisms (valves, locks, ratchets, levers, gears, switches) use Controlled 3D (Blender + Colab Cycles) with verified high-poly CAD/glTF hosts and high-contrast dark-graphite industrial studio cutaways; (B) natural fluids, weather, and everyday real-life contrasts use Google Flow / Gemini API cloud realism (1080p) + clean 2D precision vector annotations; (C) invisible physical fields (acoustics, thermodynamics, phase change, EM) combine realistic host footage (Google Flow / local realism) with CG optical field layers (vork GPU particle-density/volumetric shaders or 2D precision wave/thermal overlays) — NEVER solid plastic tubes/noodles, egg-head mannequins, white soap-bar appliances, or cheap procedural checkerboard toy rooms. Series covers are decoupled from body brightness and locked strictly to the unified dark high-contrast baseline (dark_terracotta / dark_ocean_gold, upper-left luma <= 0.22).",

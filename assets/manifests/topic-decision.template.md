@@ -19,11 +19,11 @@
 - 大多数人平常就会遇到的具体现象、频率和独立依据（`daily_reach`）。不能只证明物件常见，或某一群人天天用。
 - 工程题也可以靠观众一眼看懂的处境入选。两种依据选一项，另一项留空（`null`）或省略。采用 `engineering_reach` 时，给出 `audience=general_public`、熟悉情境 `familiar_situation`、跟踪主体 `tracked_subject`、静音可见的差异 `visible_difference`、能证明原因的画面 `decisive_frame`，以及独立依据 `source` 和核对位置 `inspected_at`。
 - 日常使用或实际运行中的哪一个条件变化会让直觉猜错（`depth_review.everyday_change`）？只在刻意搭的实验里才有疑问的题淘汰。
-- 先说出第一层答案，指出它仍解释不了的结果，再用同一个问题里的因果关系和对照实验解开。第一层已经讲完的题淘汰。
+- 观众原本会怎么猜，看到哪个对照后会改变判断，下次能用在哪？一个原理就能讲清时，保留一条依赖，填写 contrast 的原始结果、改变条件后的结果、来源和位置。多个机制共同作用时，分别写清去掉各自会失去哪项预测。
 - 最强的划走理由及仍值得看的依据
 - 两种搜法、独立检索渠道、核对日期和访问局限
 - 两份独立近似内容的原始链接、已看位置、实际答案、画面证明和未解决的问题
-- 对照 JSON 模板填写 `editorial_screen`。只有核实没有重复结论后才填写 `same_payoff=false`。
+- 分别核实知识、问题、演示和结论是否重复。结论相同的，写清新演示如何区分原来无法判断的两种预测。仅换画风、标题或道具不通过。
 
 ## 1. 查重与竞品对照
 - **选题索引查重 (`topic_index.py check-duplicate`)**: `unchecked` | `clear` | `possible_overlap` | `remake_commissioned`

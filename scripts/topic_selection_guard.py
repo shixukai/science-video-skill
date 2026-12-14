@@ -268,9 +268,19 @@ def editorial_screen_errors(screen, question=None, *, title_subject=None):
         links = seq(review.get("dependencies"))
         claims = [obj(link).get(field) for link in links for field in ("mechanism", "loss_if_removed")]
         repeated = distinct([screen.get(k) for k in depth_fields]) | distinct([question])
-        if (len(links) < 2 or len(distinct(claims)) != len(claims)
+        contrast = review.get("contrast")
+        if len(links) == 1:
+            # One principle can teach a new prediction through a real controlled contrast.
+            pair = obj(contrast)
+            outcomes = [pair.get(k) for k in ("baseline", "changed")]
+            if (len(distinct(outcomes)) != 2 or not source_key(pair.get("source"))
+                    or not filled(pair.get("inspected_at"))):
+                errors.append("depth needs two indispensable mechanisms or one with an inspected contrast")
+        elif contrast is not None:
+            errors.append("use contrast with exactly one dependency")
+        if (not links or len(distinct(claims)) != len(claims)
                 or distinct(claims) & repeated):
-            errors.append("depth needs two distinct indispensable mechanisms and different losses if removed")
+            errors.append("depth needs indispensable mechanisms with distinct losses if removed")
         anchors = set()
         for i, link in enumerate(links, 1):
             key = source_key(obj(link).get("source"))
@@ -310,7 +320,21 @@ def editorial_screen_errors(screen, question=None, *, title_subject=None):
             if signature in evidence_descriptions:
                 errors.append(f"comparison {i} repeats the same evidence description; document each inspected work")
             evidence_descriptions.add(signature)
-        if item.get("same_payoff") is not False:
+        # Legacy records with a distinct payoff predate the three overlap axes.
+        axes = ("same_knowledge", "same_question", "same_demonstration")
+        overlap = [item.get(k) for k in axes]
+        if any(k in item for k in axes) or item.get("same_payoff") is True:
+            if not all(type(flag) is bool for flag in overlap):
+                errors.append(f"comparison {i} needs reviewed knowledge, question and demonstration overlap")
+            elif all(overlap):
+                errors.append(f"comparison {i} repeats knowledge, question and demonstration")
+        if item.get("same_payoff") is True and item.get("same_demonstration") is False:
+            # A known conclusion needs a test that distinguishes rival predictions.
+            proof = item.get("new_test")
+            if (not filled(proof) or not distinct([proof])
+                    or distinct([proof]) & distinct(compared + [question])):
+                errors.append(f"comparison {i} needs a discriminating new_test for a familiar conclusion")
+        elif item.get("same_payoff") is not False:
             errors.append(f"comparison {i} has a recycled or unverified payoff")
     if len(seen) < 2:
         errors.append("inspect at least two distinct closest or adjacent works before selection")

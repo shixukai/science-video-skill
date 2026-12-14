@@ -31,7 +31,7 @@
     "visible_test": "<one changed condition and observable contrast>",
     "first_explanation": "<shortest honest first answer>",
     "unresolved_result": "<observable result that this answer still fails to predict>",
-    "causal_link": "<verified missing interaction explaining that result>",
+    "causal_link": "<how the condition or interaction changes the outcome>",
     "single_reveal_sufficient": null,
     "independent_review": {
       "proposer_id": "<proposer_id>",
@@ -54,22 +54,23 @@
         "settles_question": null,
         "failed_prediction": "<failed_prediction>",
         "observation": "<observation>",
-        "interaction": "<interaction>"
+        "interaction": "<effect of the condition or interaction of causes>"
       }
     },
     "depth_review": {
       "question": "<same question as title and topic.current.question>",
       "everyday_change": "<real change in use or operation that defeats the intuitive prediction>",
       "disqualifiers": null,
+      "contrast": null,
       "dependencies": [
         {
-          "mechanism": "<first necessary physical or system interaction>",
+          "mechanism": "<principle or first necessary cause>",
           "loss_if_removed": "<distinct observable failure without this interaction>",
           "source": "<URL or evidence:ID>",
           "inspected_at": "<specific section, figure or timestamp>"
         },
         {
-          "mechanism": "<second necessary interaction affecting the same outcome>",
+          "mechanism": "<remove this row for one principle and fill contrast with baseline, changed, source, inspected_at>",
           "loss_if_removed": "<different observable failure with only the first interaction>",
           "source": "<URL or evidence:ID>",
           "inspected_at": "<specific supporting section, figure or timestamp>"
@@ -96,6 +97,10 @@
         "answer": "<actual causal answer>",
         "visible_proof": "<actual demonstration or absence>",
         "remaining_gap": "<specific unresolved prediction>",
+        "same_knowledge": null,
+        "same_question": null,
+        "same_demonstration": null,
+        "new_test": null,
         "same_payoff": null
       },
       {
@@ -104,6 +109,10 @@
         "answer": "<actual causal answer>",
         "visible_proof": "<actual demonstration or absence>",
         "remaining_gap": "<specific unresolved prediction>",
+        "same_knowledge": null,
+        "same_question": null,
+        "same_demonstration": null,
+        "new_test": null,
         "same_payoff": null
       }
     ],

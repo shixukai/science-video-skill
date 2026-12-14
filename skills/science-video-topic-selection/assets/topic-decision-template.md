@@ -12,7 +12,7 @@
 
 - Independent review (private). Record proposer ID, two distinct agent IDs, exact questions, original reply references and separate verdicts. Require both passes.
 - Title alone. Record scene, curiosity and swipe reason before sharing context.
-- Technical challenge. Copy the strongest sentence into first_explanation. If it answers the question, discard. Otherwise document the failed prediction, observation and interaction that explains it. See the JSON template for field names.
+- Technical challenge. Copy the strongest sentence into first_explanation. Reject if it explains and predicts both outcomes. Record how the condition affects the principle or how the causes interact in technical.interaction.
 
 Keep the evidence and rejected rivals internal. Bind the same `editorial_screen` object in the decision input and production selection card. Follow the field names in `science-video-production/assets/manifests/topic-decision.template.json`.
 
@@ -20,10 +20,10 @@ Keep the evidence and rejected rivals internal. Bind the same `editorial_screen`
 - **Public reach** — use just one route. For `editorial_screen.daily_reach`: `audience=general_public`, `frequency=daily|most_days`, `routine`, `basis`, independent `source` and `inspected_at`. Check the repeated effect, not product recognition or niche users' habits.
 - **Engineering alternative** — replace `daily_reach` with `engineering_reach` containing `audience=general_public`, `familiar_situation`, `tracked_subject`, `visible_difference` in the muted opening, `decisive_frame` that proves the interaction, independent `source` and `inspected_at` supporting general familiarity.
 - **Natural contrast** — `depth_review.everyday_change`: which change in everyday life or real operation makes the first prediction fail, without relying on a staged puzzle?
-- **Hard depth veto** — Applies to every proposed item even in a rough outline. Reveal the strongest simple explanation first. Remove artificial numbers, production spectacle and labels. If a single rule still predicts the result, reject it.
-- **Required depth evidence** — In `editorial_screen.depth_review`, copy the exact question, record `disqualifiers` (null until reviewed, [] only on a genuine pass) and list at least two interacting `dependencies`. Each requires `mechanism`, `loss_if_removed`, `source` and `inspected_at`. Use `causal_link` for the interaction. Distinguish two real failures, not two descriptions of one result. Require a successful `topic-outline` check before sharing.
+- **Depth** — Which plausible prediction fails, what can viewers see and what can they judge next time? Reject when the simple answer already predicts and explains both outcomes.
+- **Evidence** — Bind depth_review.question to the title. Keep disqualifiers null until reviewed, [] on pass. Each dependency needs mechanism, loss_if_removed, source and inspected_at. For one principle remove the second dependency and fill contrast (baseline, changed, source, inspected_at). For coupled causes leave contrast null and document distinct losses. Require topic-outline before sharing.
 - **New payoff** — a one-variable test and what someone can now judge differently
-- **Saturation check** — date, symptom and mechanism queries, surfaces and access limits. For the two closest independent works record a URL or evidence reference, inspected moment, actual answer, demonstration and remaining gap. Reject the same payoff even under a different title.
+- **Comparison** — Record date, queries, surfaces, limits and two independent works with inspected passages, answers, proof and gaps. Set same_knowledge, same_question, same_demonstration and same_payoff separately. A shared conclusion requires a different demonstration and a new_test that distinguishes rival predictions. Reject cosmetic variations and all three axes matching.
 - **Skeptical review** — the best objection to watching and evidence that resolves it
 - **Private comparison** — strongest rival, silent 0–2 s contrast, first 5–15 s payoff and selection reason before asset availability is considered
 

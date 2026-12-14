@@ -38,6 +38,43 @@ class TopicSelectionTests(unittest.TestCase):
     def rejected(self, phrase, refresh=True):
         errors = self.errors(refresh); self.assertTrue(any(phrase in e for e in errors), errors)
 
+    def test_one_principle_needs_verified_contrast_and_both_votes(self):
+        screen = self.card["editorial_screen"]
+        depth = screen["depth_review"]
+        depth["dependencies"].pop()
+        pair = dict(baseline="Synthetic steady travel", changed="Synthetic stall",
+                    source="evidence:trial", inspected_at="Trial A and B")
+        depth["contrast"] = pair
+        self.assertEqual(self.errors(), [])
+        for key in pair:
+            depth["contrast"] = dict(pair, **{key: None})
+            self.rejected("inspected contrast")
+        depth["contrast"] = dict(pair, changed=pair["baseline"])
+        self.rejected("inspected contrast")
+        depth["contrast"] = pair
+        screen["independent_review"]["technical"]["settles_question"] = True
+        self.rejected("strongest one-sentence")
+        screen["independent_review"]["technical"]["settles_question"] = False
+        screen["independent_review"]["audience"]["verdict"] = "reject"
+        self.rejected("independent audience")
+
+    def test_known_conclusion_requires_new_discriminating_demonstration(self):
+        row = self.card["editorial_screen"]["comparisons"][0]
+        row.update(same_knowledge=True, same_question=True, same_demonstration=False,
+                   same_payoff=True, new_test="Synthetic timing trial separates load from delay")
+        self.assertEqual(self.errors(), [])
+        for value in (None, row["visible_proof"], "<pending>"):
+            row["new_test"] = value
+            self.rejected("new_test")
+        row.update(same_demonstration=True, same_payoff=False)
+        self.rejected("repeats knowledge")
+        row.update(same_question=False, same_payoff=True)
+        self.rejected("recycled")
+        row.update(same_payoff=False, same_question=None)
+        self.rejected("needs reviewed")
+        row.update(same_question=False)
+        self.assertEqual(self.errors(), [])
+
     def test_independent_vetoes(self):
         screen = self.card["editorial_screen"]
         votes = screen.pop("independent_review")

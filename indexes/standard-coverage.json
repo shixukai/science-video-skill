@@ -7,7 +7,7 @@
     {
       "owner_id": "topic",
       "file": "references/topic-contract.md",
-      "sha256": "52aee4643af0c1d54a6847e00f91d6df024b25b7f7c49ca1784bd34cae419ae5",
+      "sha256": "bb49ca5e8d89126c6084dfab5bd0cc24ea70f8f99d9b72d95f2a2c106631e6ba",
       "anchors": [
         "preserve-the-original-topic-question-type-and-delivery-scope-during-local-revisions",
         "preserve-the-original-anchor",
