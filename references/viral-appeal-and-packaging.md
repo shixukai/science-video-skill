@@ -4,7 +4,7 @@ Use this page to design honest hooks, viewing promises, open-loop retention, and
 
 ## Carry topic appeal into production
 
-Carry forward the Topic Decision Card's two core hooks from [science-video-topic-selection](../skills/science-video-topic-selection/SKILL.src.md): **what viewers see that earns a stop**, and **what they can explain/judge afterward**. Preserve commissioned topics as-is and find their strongest honest entry.
+After selection, design what viewers see that earns a stop and what they can explain afterward. Preserve commissioned topics as-is.
 
 ## Design the package before the script
 
@@ -23,7 +23,7 @@ Before locking the G1 script, finalize:
 
 ## Read each Chinese title on its own
 
-Read the exact wording as a listener would hear it, without the picture, search keywords or production notes. Do this before proposing a question and after editing the title, cover or feed. Read a two-line question as one sentence. Treat the topic label as a caption outside that sentence.
+Read the exact wording as a listener would hear it, without the picture, search keywords or production notes. Do this when preparing production copy and after editing the title, cover or feed. Read a two-line question as one sentence. Treat the topic label as a caption outside that sentence.
 
 - Ask what the episode is about before checking who performs the action. Point to the everyday name of that object or phenomenon in the title itself. Carry `title_subject` from the topic decision to `topic.current.title_subject` and the final public copy. When the story is about a device, its components alone cannot identify the subject. Cover art, tags and category labels cannot supply missing words. A cover or feed may show the name once in its visible topic label.
 - Identify who performs each action, what moves and the visible outcome. Chinese can omit an obvious actor. Reject an object pressed into service as the operator, a missing destination or a verb that changes the event. If the listener has to reconstruct the intended sentence, rewrite it.

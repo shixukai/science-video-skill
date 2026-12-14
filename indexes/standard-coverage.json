@@ -7,7 +7,7 @@
     {
       "owner_id": "topic",
       "file": "references/topic-contract.md",
-      "sha256": "bb49ca5e8d89126c6084dfab5bd0cc24ea70f8f99d9b72d95f2a2c106631e6ba",
+      "sha256": "dc59f41834781f940525c9524823e1f1d7dff22453ef55981bc1d1d9f8de0c88",
       "anchors": [
         "preserve-the-original-topic-question-type-and-delivery-scope-during-local-revisions",
         "preserve-the-original-anchor",
@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "6e9031f5770a6ad92bdd7530e365b949aa8e483314c83c78578f5f350a0f784e",
+      "sha256": "43abcd40c6b1cb5c7eac79ed83a6ba20755c9fc04cbd8518bf81ef1dc70c8189",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "42294e8a69fba1357cdaa30fc8c6ef324d4800a48f6945904b23f0d604ec1892",
+      "sha256": "94d067270c0fbf0e36ca877dd8799568e91f16d0544bae1d5c8f9d6c683e1891",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",

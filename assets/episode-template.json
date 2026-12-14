@@ -58,20 +58,7 @@
     "topic_selection": {
       "topic": "",
       "mechanisms": [],
-      "audience_category": "ordinary_adults",
-      "selection_origin": "editorial",
-      "editorial_screen": null,
-      "duplicate_check": null,
-      "conflict_or_question": "",
-      "adult_relevance": "",
-      "knowledge_increment": "",
-      "source_ids": [],
-      "causal_visualization": "",
-      "feasibility": { "materials_and_rights_plan": "", "method": "", "constraints": "", "blocking_gaps": [] },
-      "interest_basis": "editorial_hypothesis",
-      "audience_evidence": [],
-      "disqualifiers": [],
-      "review": { "status": "pending", "reviewer": "", "reason": "", "context_sha256": "" }
+      "duplicate_check": null
     }
   },
   "topic_alignment": {

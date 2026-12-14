@@ -39,9 +39,8 @@ class CompanionSkillsContractTests(unittest.TestCase):
         topic_cfg = json.loads(
             (ROOT / "skills/science-video-topic-selection/config/topic-positioning.json").read_text(encoding="utf-8")
         )
-        for key in ("id", "preserves_user_commissioned_topics", "core_proposition",
-                    "exclude_from_editorial_picks", "content_mix_guidance", "question_framing", "scope_discipline"):
-            self.assertEqual(topic_cfg[key], series["editorial_positioning"][key], key)
+        self.assertEqual(topic_cfg, series["editorial_positioning"])
+        self.assertEqual(topic_cfg["selection_checks"], ["duplicate_check"])
 
     def test_publishing_profile_matches_series_operations(self):
         series = json.loads((ROOT / "config/series-profile.json").read_text(encoding="utf-8"))
@@ -75,11 +74,7 @@ class CompanionSkillsContractTests(unittest.TestCase):
         self.assertEqual(xhs["cover_aspect_ratio"], "4:3")
         self.assertIn("pinned comment (`置顶评论`)", pub_md)
         topic_md = (ROOT / "skills/science-video-topic-selection/SKILL.src.md").read_text(encoding="utf-8")
-        self.assertIn("everyday_pain_point", topic_md)
-        self.assertIn("overlooked_detail", topic_md)
-        self.assertIn("narrative_frame", topic_md)
-        self.assertIn("Audience pull check", topic_md)
-        self.assertIn("Title–cover division of labor", topic_md)
+        self.assertIn("Deduplication is the only selection criterion", topic_md)
         self.assertIn("Search findability & creative tags", pub_md)
         retro = (ROOT / "skills/science-video-publishing/references/platform-retrospective.md").read_text(encoding="utf-8")
         self.assertIn("Compare creative patterns across episodes", retro)
@@ -87,10 +82,6 @@ class CompanionSkillsContractTests(unittest.TestCase):
         self.assertIn("## Engineer the emotional payoff, aha frame and share triggers", viral)
         self.assertIn("Loop-friendly last frame", viral)
         self.assertIn("<= 3.5 s", viral)
-        # Story-mechanics coverage (format shell, trust cue, setups, share motive, viewer-path diagnosis)
-        for token in ("hook.format", "hook.trust_cue", "Viewer stake (why-ladder)", "Share motive & sharer line",
-                      "Never fabricate authority"):
-            self.assertIn(token, topic_md)
         for token in ("### Familiar format shell, unpredictable variable", "### Honest trust cue",
                       "### Pay off every setup; every shot adds information", "Share motive (social currency)"):
             self.assertIn(token, viral)
@@ -98,9 +89,7 @@ class CompanionSkillsContractTests(unittest.TestCase):
         self.assertIn("five-stage viewer path", retro)
         self.assertIn("sharer line", pub_md)
         card = (ROOT / "skills/science-video-topic-selection/assets/topic-decision-template.md").read_text(encoding="utf-8")
-        for token in ("Format shell (`hook.format`)", "Trust cue (`hook.trust_cue`)", "Share motive", "why-ladder",
-                      "Default Layered 2.5D"):
-            self.assertIn(token, card)
+        self.assertIn("duplicate_check", card)
         # Standardized 3-tier delivery, 4 dual-format manifests & mandatory native interactive Q&A
         self.assertIn("deliver_episode.py topic-manifest", topic_md)
         self.assertIn("review-pending/", topic_md)
@@ -119,7 +108,7 @@ class CompanionSkillsContractTests(unittest.TestCase):
         self.assertIn("allow_environment_downgrade", topic_md)
         self.assertNotIn("high-contrast dark industrial studio cutaways", topic_md.lower())
         card = (ROOT / "skills/science-video-topic-selection/assets/topic-decision-template.md").read_text(encoding="utf-8")
-        self.assertIn("Body Environment Plan (Default Layered 2.5D)", card)
+        self.assertNotIn("editorial_screen", card)
 
     def test_sync_install_check_and_backup_in_temp_home(self):
         with tempfile.TemporaryDirectory() as tmp:

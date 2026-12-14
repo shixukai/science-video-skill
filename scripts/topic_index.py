@@ -26,28 +26,6 @@ import sys
 from typing import Any
 
 
-def editorial_exclusion(*subject_fields: object) -> str | None:
-    """Match only the proposed subject, never analytics, prior feedback or rejected rivals."""
-    profile = Path(__file__).resolve().parents[1] / "config" / "series-profile.json"
-    rules = json.loads(profile.read_text(encoding="utf-8"))["editorial_positioning"]["exclude_from_editorial_picks"]
-    fields = [field.casefold() for field in subject_fields if isinstance(field, str)]
-    compact = ["".join(c for c in field if c.isalnum()) for field in fields]
-
-    def matches(term: str) -> bool:
-        if term.isascii():
-            pattern = r"(?<![a-z])" + r"[ _-]*".join(map(re.escape, term.split())) + r"s?(?![a-z])"
-            return any(re.search(pattern, field) for field in fields)
-        return any(term in field for field in compact)
-
-    for family in rules:
-        groups = family.get("all_groups")
-        if any(matches(term) for term in family.get("terms", [])) or (
-            groups and all(any(matches(term) for term in group) for group in groups)
-        ):
-            return family["id"]
-    return None
-
-
 TOPIC_INDEX_FILENAME = "已制作科普选题索引.md"
 LOCK_FILENAME = ".science-topic-index.lock"
 DEFAULT_CONFIG_REL = Path("config") / "video-storage.local.json"
@@ -800,7 +778,6 @@ def cmd_check_duplicate(args: argparse.Namespace) -> int:
     out = {
         "status": status_str,
         "duplicate": is_dup,
-        "editorial_exclusion": editorial_exclusion(cand_topic, cand_title, cand_slug, cand_mech),
         "candidate": {
             "topic": cand_topic,
             "title": cand_title,

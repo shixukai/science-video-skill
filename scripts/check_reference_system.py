@@ -144,16 +144,10 @@ def check(root):
         profile = read("config/series-profile.json")
         need(profile["schema_version"] == 1 and bool(re.fullmatch(r"\d+\.\d+\.\d+", str(profile.get("version", "")))), "unsupported profile schema/version")
         positioning = profile.get("editorial_positioning")
-        mix = positioning.get("content_mix_guidance") if isinstance(positioning, dict) else None
-        need(isinstance(positioning, dict)
-             and bool(str(positioning.get("id", "")).strip())
-             and positioning.get("preserves_user_commissioned_topics") is True
-             and isinstance(mix, dict)
-             and all(isinstance(mix.get(k), dict) and bool(str(mix[k].get("id", "")).strip()) and bool(str(mix[k].get("focus", "")).strip())
-                     for k in ("primary_pillar", "secondary_pillar"))
-             and isinstance(mix.get("deprioritized_editorial_defaults"), list)
-             and all(isinstance(item, str) and item.strip() for item in mix["deprioritized_editorial_defaults"]),
-             "editorial positioning must define primary/secondary pillars and preserve user-commissioned topics")
+        need(isinstance(positioning, dict) and positioning.get("id") == "dedup-only"
+             and positioning.get("selection_checks") == ["duplicate_check"]
+             and positioning.get("preserves_user_commissioned_topics") is True,
+             "dedup-only positioning must preserve user-commissioned topics")
         errors.extend(check_operations(profile.get("operations")))
         need(profile["medium"]["mechanism"] == "realistic_main_with_scoped_explanation", "current series requires realistic main footage with scoped explanation")
         need(profile["medium"]["real_anchor"] == "verified_authorized_user_capture_only", "real video anchor must be verified authorized user capture only")

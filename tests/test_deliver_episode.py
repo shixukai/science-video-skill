@@ -39,13 +39,13 @@ fixtures = _load("topic_selection_fixture", ROOT / "scripts/tests/topic_selectio
 
 
 class DeliverEpisodeTests(unittest.TestCase):
-    def test_ambiguous_title_stops_pitch_selection_and_late_override(self):
+    def test_wording_applies_only_to_public_copy(self):
         bad = "自行车换大盘，链条怎么有时要等一下才爬上去？"
         missing = "拨了变速杆，链条为什么有时不能马上挂上大齿盘？"
         good = "骑自行车换挡，链条为什么有时不能马上挂上大齿盘？"
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "topic.json"
-            for title, expected in ((bad, 2), (missing, 2), (good, 0)):
+            for title, expected in ((bad, 0), (missing, 0), (good, 0)):
                 row = {"topic": "自行车变速", "title": title,
                        "editorial_screen": fixtures.synthetic_editorial_screen(title),
                        "mechanisms": ["Synthetic shift"],
@@ -55,10 +55,6 @@ class DeliverEpisodeTests(unittest.TestCase):
                     src.write_text(json.dumps(data), encoding="utf-8")
                     code, result = _run_cli(command + ["--input-json", str(src)])
                     self.assertEqual(code, expected, result)
-                    if expected:
-                        self.assertIn("title wording", str(result))
-                        self.assertNotIn(title, str(result))
-                        self.assertFalse((Path(tmp) / "topic-decision.json").exists())
             decision = Path(tmp) / "topic-decision.json"
             self.assertEqual(json.loads(decision.read_text(encoding="utf-8"))["title_subject"], "自行车")
             master = Path(tmp) / "test.mp4"
@@ -75,7 +71,7 @@ class DeliverEpisodeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "input.json"
             cmd = ["topic-manifest", "--slug", "test-cabin", "--out-dir", tmp, "--input-json", str(src)]
-            for text, expected in (("进站后，车厢为什么会慢下来？", 2),
+            for text, expected in (("进站后，车厢为什么会慢下来？", 0),
                                    ("进站后，缆车为什么会慢下来？", 0)):
                 row = {"topic": "脱挂式客运索道进站减速", "title_subject": "缆车", "title": text,
                        "editorial_screen": fixtures.synthetic_editorial_screen(text),
@@ -84,8 +80,6 @@ class DeliverEpisodeTests(unittest.TestCase):
                 src.write_text(json.dumps(row), encoding="utf-8")
                 code, result = _run_cli(cmd)
                 self.assertEqual(code, expected, result)
-                if expected:
-                    self.assertIn("title_subject", str(result))
             decision = Path(tmp) / "topic-decision.json"
             self.assertEqual(json.loads(decision.read_text(encoding="utf-8"))["title_subject"], "缆车")
             self.assertIn("标题中要写明的对象**　缆车", (Path(tmp) / "topic-decision.md").read_text(encoding="utf-8"))
@@ -100,188 +94,26 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(copy["title_subject"], "缆车")
             self.assertEqual(copy["title"], text)
 
-    def test_open_topic_manifest_rejects_unsupported_or_recycled_pitch(self):
+    def test_dedup_only_for_previously_excluded_topics(self):
         with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp) / "input.json"
-            cmd = ["topic-manifest", "--slug", "synthetic-guard-test", "--out-dir", tmp,
-                   "--input-json", str(src)]
-            case = fixtures.synthetic_editorial_screen()
-            case["comparisons"][1]["same_payoff"] = True
-            simple = fixtures.synthetic_editorial_screen()
-            simple["single_reveal_sufficient"] = True
-            for item, reason in [
-                ({"topic":"普通物件"}, "editorial_screen required"),
-                ({"topic":"普通物件","editorial_screen":simple, "duplicate_check":{"index_exists":True,"index_count":9,"status":"clear"}}, "single-reveal"),
-                ({"topic":"普通物件","editorial_screen":fixtures.synthetic_editorial_screen()}, "series index unchecked"),
-                ({"topic":"普通物件","editorial_screen":case}, "recycled"),
-                ({"topic":"轴承","title":"最后一颗钢珠怎么进去"}, "excluded"),
-                ({"topic":"太空","title":"换个说法"}, "excluded"),
-                ({"topic":"进纸机构","title":"换个说法"}, "excluded"),
-            ]:
-                src.write_text(json.dumps(item), encoding="utf-8")
-                code, result = _run_cli(cmd)
-                self.assertEqual(code, 2)
-                self.assertIn(reason, result["message"])
-                self.assertFalse((Path(tmp) / "topic-decision.json").exists())
-            self.assertEqual(_run_cli(cmd+["--decision","reject"])[0], 0)
-            recorded = json.loads((Path(tmp)/"topic-decision.json").read_text(encoding="utf-8"))
-            self.assertEqual(recorded["duplicate_check"]["status"], "unchecked")
-
-
-    def test_batch_and_manifest_reject_shallow_even_with_a_complete_old_screen(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp) / "pitch.json"
-            batch = ["topic-outline","--input-json",str(src)]
-            single = ["topic-manifest","--slug","test-guard","--input-json",str(src),"--out-dir",tmp]
-            def row(question):
-                return {"topic":"一般物件","title":question,
-                        "editorial_screen":fixtures.synthetic_editorial_screen(question),
-                        "mechanisms":["Synthetic coupling"],
-                        "duplicate_check":fixtures.synthetic_series_check("一般物件",question,["Synthetic coupling"])}
-            good = row("Synthetic reviewed question")
-            src.write_text(json.dumps({"items":[good]}), encoding="utf-8")
-            self.assertEqual(_run_cli(batch)[0], 0)
-            old = row("Synthetic legacy question")
-            del old["editorial_screen"]["depth_review"]
-            thin = row("Another synthetic question")
-            thin["editorial_screen"]["depth_review"]["dependencies"].pop()
-            niche = row("Synthetic narrow question")
-            niche["editorial_screen"]["daily_reach"]["audience"] = "repair_technicians"
-            rare = row("Synthetic occasional question")
-            rare["editorial_screen"]["daily_reach"]["frequency"] = "occasional"
-            staged = row("Synthetic lab-only question")
-            del staged["editorial_screen"]["depth_review"]["everyday_change"]
-            disguised = row("Synthetic repackaged mechanism")
-            disguised["editorial_screen"]["depth_review"]["dependencies"][0]["mechanism"] = "单向啮合"
-            toy = row("装两袋坚果，为什么先凑够整整 100 克，反倒装不成了？")
-            for item, reason in ((old,"depth_review required"), (thin,"indispensable"),
-                                 (niche,"daily_reach"), (rare,"daily_reach"), (staged,"everyday_change"),
-                                 (disguised,"declined_ratchet_freewheel_family"),
-                                 (toy,"simple_two_bag_pairing")):
-                src.write_text(json.dumps({"items":[good,item]}), encoding="utf-8")
-                code, result = _run_cli(batch)
-                self.assertEqual(code, 2)
-                self.assertEqual([x["row"] for x in result["failed"]], [2])
-                self.assertIn(reason, str(result["failed"]))
-                self.assertNotIn(item["title"], str(result))
-                src.write_text(json.dumps(item),encoding="utf-8")
-                code, result = _run_cli(single)
-                self.assertEqual(code, 2)
-                self.assertIn(reason, result["message"])
-                self.assertFalse((Path(tmp)/"topic-decision.json").exists())
-            for rows in ([],[None],[good,good],[good,row("Renamed synthetic question")],
-                         [dict(good,decision="pending")],[dict(good,decision="user_commissioned")]):
-                src.write_text(json.dumps({"items":rows}), encoding="utf-8")
-                self.assertEqual(_run_cli(batch)[0], 2)
-
-    def test_wording_repair_requires_reviews_and_series_lookup_on_new_question(self):
-        # Synthetic votes test exact binding only, not what any reviewer actually saw.
-        old = "自行车换大盘，链条为什么有时不能马上挂上去？"
-        revised = "骑自行车换挡，链条为什么有时不能马上挂上大齿盘？"
-        topic = "自行车变速"
-        mechanisms = ["Synthetic shift"]
-        screen = fixtures.synthetic_editorial_screen(revised)
-        fresh_votes = screen["independent_review"]
-        for role in ("audience", "technical"):
-            fresh_votes[role]["agent_id"] = f"synthetic-fresh-{role}"
-            fresh_votes[role]["reply_ref"] = f"evidence:synthetic-fresh-{role}"
-        stale_votes = fixtures.synthetic_editorial_screen(old)["independent_review"]
-        stale_votes["audience"]["verdict"] = "reject"
-        screen["independent_review"] = stale_votes
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "private-outline.json"
-            topic_index.upsert_topic_index(Path(tmp), topic="Unrelated synthetic work")
-
-            def lookup(question):
-                with contextlib.redirect_stdout(io.StringIO()) as buf:
-                    rc = topic_index.main(["check-duplicate", "--archive-root", tmp, "--topic", topic,
-                                           "--title", question, "--mechanisms", ",".join(mechanisms)])
-                self.assertEqual(rc, 0, buf.getvalue())
-                return json.loads(buf.getvalue())
-
-            row = {"topic": topic, "title": revised, "mechanisms": mechanisms,
-                   "editorial_screen": screen, "duplicate_check": lookup(old)}
-
-            def check():
-                path.write_text(json.dumps({"items": [row]}), encoding="utf-8")
-                return _run_cli(["topic-outline", "--input-json", str(path)])
-
-            rc, result = check()
-            self.assertEqual(rc, 2)
-            self.assertIn("series lookup candidate title", str(result))
-            self.assertIn("independent audience approval", str(result))
-            self.assertIn("independent technical approval", str(result))
-            row["duplicate_check"] = lookup(revised)
-            screen["independent_review"]["audience"] = fresh_votes["audience"]
-            rc, result = check()
-            self.assertEqual(rc, 2)
-            self.assertIn("independent technical approval", str(result))
-            screen["independent_review"] = fresh_votes
-            self.assertEqual(check()[0], 0)
-
-    def test_outline_checks_only_the_submitted_survivor_without_waiving_any_veto(self):
-        def row(topic, title):
-            mechanisms = ["Synthetic " + topic]
-            return {"topic": topic, "title": title, "mechanisms": mechanisms,
-                    "editorial_screen": fixtures.synthetic_editorial_screen(title),
-                    "duplicate_check": fixtures.synthetic_series_check(topic, title, mechanisms)}
-
-        recycled = row("Synthetic A", "Synthetic overlap question")
-        recycled["editorial_screen"]["comparisons"][0]["same_payoff"] = True
-        answered = row("Synthetic B", "Synthetic resolved question")
-        answered["editorial_screen"]["independent_review"]["technical"]["settles_question"] = True
-        pending = row("Synthetic C", "Synthetic unread question")
-        pending["editorial_screen"]["comparisons"].pop()
-        ready = row("Synthetic D", "Synthetic fully checked question")
-
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "private-outline.json"
-
-            def check(*rows):
-                path.write_text(json.dumps({"items": rows}), encoding="utf-8")
-                return _run_cli(["topic-outline", "--input-json", str(path)])
-
-            rc, result = check(recycled, answered, pending, ready)
-            self.assertEqual(rc, 2)
-            self.assertEqual([failure["row"] for failure in result["failed"]], [1, 2, 3])
-            self.assertIn("recycled", str(result["failed"][0]))
-            self.assertIn("strongest one-sentence answer settles", str(result["failed"][1]))
-            self.assertIn("at least two distinct closest or adjacent works", str(result["failed"][2]))
-            for item in (recycled, answered, pending, ready):
-                self.assertNotIn(item["title"], str(result))
-            self.assertEqual(check(ready), (0, {"status": "checked", "checked": 1, "failed": []}))
-
-
-    def test_engineering_outline_and_decision_require_visible_evidence(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp) / "input.json"
-            screen = fixtures.synthetic_editorial_screen()
-            screen.pop("daily_reach")
-            reach = screen["engineering_reach"] = fixtures.synthetic_engineering_reach()
-            row = {"topic": "Synthetic transport device", "title": screen["depth_review"]["question"],
-                   "mechanisms": ["Synthetic guide"],
-                   "duplicate_check": fixtures.synthetic_series_check(
-                       "Synthetic transport device", screen["depth_review"]["question"], ["Synthetic guide"]),
-                   "hook_lab": {"first_visible_change": "10 s, guide separates from carrier"},
-                   "editorial_screen": screen}
-            for key in ("decisive_frame", "source", None):
-                with self.subTest(missing=key):
-                    screen["engineering_reach"] = {k: v for k, v in reach.items() if k != key}
-                    src.write_text(json.dumps({"items": [row]}), encoding="utf-8")
-                    self.assertEqual(_run_cli(["topic-outline", "--input-json", str(src)])[0], 2 if key else 0)
-                    src.write_text(json.dumps(row), encoding="utf-8")
-                    code, msg = _run_cli(["topic-manifest", "--input-json", str(src),
-                                          "--out-dir", tmp, "--slug", "synthetic-transport"])
-                    self.assertEqual(code, 2 if key else 0, msg)
-                    if key:
-                        self.assertFalse((Path(tmp) / "topic-decision.json").exists())
-            manifest = json.loads(Path(msg["json_file"]).read_text(encoding="utf-8"))
-            self.assertEqual(manifest["editorial_lane"], "heavy_and_precision_engineering")
-            self.assertEqual(manifest["editorial_screen"]["engineering_reach"], reach)
-            notes = Path(msg["md_file"]).read_text(encoding="utf-8")
-            for expected in (reach["tracked_subject"], reach["decisive_frame"], screen["unresolved_result"],
-                             row["hook_lab"]["first_visible_change"]):
-                self.assertIn(expected, notes)
+            topic_index.upsert_topic_index(Path(tmp), topic="Unrelated entry", slug="prior")
+            rows = []
+            for title in ("打印机", "天文学", "棘轮扳手"):
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(topic_index.main(["check-duplicate", "--archive-root", tmp,
+                                                      "--topic", title, "--title", title]), 0)
+                rows.append(dict(topic=title, title=title, duplicate_check=json.loads(out.getvalue())))
+            src = Path(tmp) / "list.json"
+            def check(items):
+                src.write_text(json.dumps({"items": items}), encoding="utf-8")
+                return _run_cli(["topic-outline", "--input-json", str(src)])
+            self.assertEqual(check(rows)[0], 0)
+            self.assertIn("Repeated outline question", str(check(rows + rows[:1])))
+            src.write_text(json.dumps(rows[0]), encoding="utf-8")
+            self.assertEqual(_run_cli(["topic-manifest", "--slug", "printer", "--out-dir", tmp,
+                                       "--input-json", str(src)])[0], 0)
+            rows[0]["duplicate_check"].update(status="duplicate", duplicate=True)
+            self.assertIn("existing episode", str(check(rows)))
 
     def test_series_lookup_round_trip_binds_outline_manifest_and_cli_overrides(self):
         with tempfile.TemporaryDirectory() as tmp:

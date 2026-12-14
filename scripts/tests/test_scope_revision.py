@@ -241,9 +241,9 @@ class UserTopicTests(unittest.TestCase):
         self.f.card['audience_category']='beginner_students'
         self.assertEqual(self.f.errors(),[])
 
-    def test_user_scope_never_exempts_unsupported_scientific_hook(self):
+    def test_hook_review_is_outside_selection(self):
         self.f.card['disqualifiers']=['unsupported_hook']
-        self.assertTrue(self.f.errors())
+        self.assertEqual(self.f.errors(), [])
 
     def test_user_origin_flag_without_original_request_is_insufficient(self):
         self.f.card.pop('user_request_evidence')

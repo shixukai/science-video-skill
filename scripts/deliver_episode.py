@@ -61,7 +61,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import topic_index  # noqa: E402
 from title_wording import title_subject_for, title_wording_issue
-from topic_selection_guard import editorial_screen_errors, editorial_subject_fields, meaningful, series_check_issue
+from topic_selection_guard import meaningful, series_check_issue
 
 SCHEMA_VERSION = 1
 TIER_NAMES = ("review-pending", "release-candidate", "archive")
@@ -634,10 +634,6 @@ def _list_clean_files(directory: Path | None, exts: set[str] | None = None) -> l
 # ---------------------------------------------------------------------------
 
 def render_topic_decision_md(manifest: dict[str, Any]) -> str:
-    screen = manifest.get("editorial_screen")
-    screen = screen if isinstance(screen, dict) else {}
-    engineering = screen.get("engineering_reach")
-    engineering = engineering if isinstance(engineering, dict) else {}
     pull = manifest.get("audience_pull") or {}
     hook = manifest.get("hook_lab") or {}
     fmt = hook.get("format") or {}
@@ -663,23 +659,6 @@ def render_topic_decision_md(manifest: dict[str, Any]) -> str:
         f"- **最强竞品与差异**: {manifest.get('closest_comparison', '')}",
         "",
         *([
-            "## 生活场景与新意核查",
-            "",
-            f"- {screen.get('everyday_incident', '')}（{screen.get('incident_source', '')}）",
-            *([
-                f"- 大众熟悉的情境　{engineering.get('familiar_situation', '')}",
-                f"- 全程跟踪　{engineering.get('tracked_subject', '')}",
-                f"- 静音可见的差异　{engineering.get('visible_difference', '')}",
-                f"- 决定结果的画面　{engineering.get('decisive_frame', '')}",
-            ] if engineering else []),
-            f"- 观众原先可能以为{screen.get('expected_result', '')}",
-            *([f"- 初步解释　{screen['first_explanation']}"] if screen.get('first_explanation') else []),
-            *([f"- 还解释不了　{screen['unresolved_result']}"] if screen.get('unresolved_result') else []),
-            f"- 验证方法　{screen.get('visible_test', '')}",
-            f"- 看完能判断什么　{screen.get('new_judgment', '')}",
-            f"- 同题检索范围　{screen.get('checked_on', '')}　{screen.get('coverage_limits', '')}",
-            "",
-        ] if screen else []),
         "## 2. 观众拉力与转发设计",
         f"- **生活半径**: {pull.get('relevance_radius', '')}",
         f"- **三层为什么（Viewer Stake）**: {pull.get('viewer_stake_ladder', '')}",
@@ -690,6 +669,8 @@ def render_topic_decision_md(manifest: dict[str, Any]) -> str:
         f"- **分享动机与转发原话**: `{pull.get('share_motive', '')}` — {pull.get('sharer_line', '')}",
         f"- **搜索词**: {', '.join(pull.get('search_words') or [])}",
         "",
+        ] if pull else []),
+        *([
         "## 3. 科学依据、叙事框架与 0–5 s Hook Lab",
         f"- **一手依据 (`S1..Sn`)**: {', '.join(manifest.get('primary_sources') or [])}",
         f"- **叙事框架 (`narrative_frame`)**: `{manifest.get('narrative_frame', '')}`",
@@ -701,6 +682,7 @@ def render_topic_decision_md(manifest: dict[str, Any]) -> str:
         *([f"- 首个可验证的变化　{hook['first_visible_change']}"] if hook.get('first_visible_change') else []),
         f"- **置顶评论互动引子（不放视频尾部）**: {manifest.get('engagement_seed', '')}",
         "",
+        ] if hook or manifest.get("primary_sources") or manifest.get("narrative_frame") or manifest.get("engagement_seed") else []),
     ]
     return "\n".join(lines)
 
@@ -1741,20 +1723,7 @@ def _pitch_errors(item: dict[str, Any]) -> list[str]:
     mechanisms = item.get("mechanisms", [])
     if not isinstance(mechanisms, list) or not all(isinstance(x, str) for x in mechanisms):
         return ["Expected a list of mechanisms"]
-    screen = item.get("editorial_screen")
     question = item.get("title")
-    if not meaningful(item.get("topic")) or item["topic"].strip().startswith("<"):
-        errors.append("An editorial pitch needs its real subject")
-    if not meaningful(question) or question.strip().startswith("<"):
-        errors.append("An editorial pitch needs its actual question")
-    exclusion = topic_index.editorial_exclusion(
-        item.get("topic"), question, item.get("slug"), *mechanisms,
-        *editorial_subject_fields(screen)
-    )
-    if exclusion:
-        errors.append(f"Creator excluded this automatic topic ({exclusion}). Choose a different question.")
-    subject = title_subject_for(item.get("topic"), item.get("title_subject"))
-    errors.extend(editorial_screen_errors(screen, question, title_subject=subject))
     issue = series_check_issue(item.get("duplicate_check"), topic=item.get("topic"),
                                question=question, mechanisms=mechanisms)
     if issue:
@@ -1770,10 +1739,9 @@ def cmd_topic_outline(args: argparse.Namespace) -> int:
         return 2
     failed = []
     seen = set()
-    reviewed = set()
     for i, item in enumerate(rows, 1):
-        if not isinstance(item, dict) or item.get("decision", "select") != "select":
-            issues = ["Only reviewed editorial questions can enter an outline"]
+        if not isinstance(item, dict):
+            issues = ["Expected a topic object"]
         else:
             issues = _pitch_errors(item)
             title = item.get("title")
@@ -1782,13 +1750,6 @@ def cmd_topic_outline(args: argparse.Namespace) -> int:
                 if key in seen:
                     issues.append("Repeated outline question")
                 seen.add(key)
-            if not issues:
-                links = item["editorial_screen"]["depth_review"]["dependencies"]
-                proof = frozenset("".join(c for c in link[field].casefold() if c.isalnum())
-                                  for link in links for field in ("mechanism", "loss_if_removed"))
-                if proof in reviewed:
-                    issues.append("Reused depth evidence under a different title")
-                reviewed.add(proof)
         if issues:
             failed.append({"row": i, "issues": issues})
     print(json.dumps({"status": "blocked" if failed else "checked", "checked": len(rows),
@@ -1818,40 +1779,24 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
             "title": args.title or base_data.get("title") or "",
             "title_subject": title_subject_for(args.topic or base_data.get("topic"), base_data.get("title_subject")),
             "mechanisms": mechs_arg or base_mechs,
-            "editorial_lane": args.lane or base_data.get("editorial_lane") or (
-                "heavy_and_precision_engineering" if isinstance(base_data.get("editorial_screen"), dict)
-                and base_data["editorial_screen"].get("engineering_reach") is not None
-                else "everyday_objects_and_mechanisms"),
-            "recommended_route": args.route or base_data.get("recommended_route") or "controlled_3d",
+            "editorial_lane": args.lane or base_data.get("editorial_lane") or "",
+            "recommended_route": args.route or base_data.get("recommended_route") or "",
             "collection": args.collection or base_data.get("collection") or "",
             "one_sentence_answer": args.answer or base_data.get("one_sentence_answer") or "",
             "closest_comparison": base_data.get("closest_comparison") or "",
             "duplicate_check": base_data.get("duplicate_check") or {"status": "unchecked", "note": ""},
             "primary_sources": base_data.get("primary_sources") or [],
-            "narrative_frame": args.narrative_frame or base_data.get("narrative_frame") or "everyday_problem_solving",
-            "audience_pull": base_data.get("audience_pull") or {
-                "relevance_radius": "",
-                "viewer_stake_ladder": "",
-                "timing_window": "none",
-                "dominant_emotion": "",
-                "aha_frame": "",
-                "retell_line": "",
-                "share_motive": "",
-                "sharer_line": "",
-                "search_words": [],
-            },
-            "hook_lab": base_data.get("hook_lab") or {
-                "pattern": "",
-                "format": {"id": "", "familiar_shell": "", "unpredictable_variable": ""},
-                "trust_cue": "",
-                "host_relation": "standalone",
-                "first_frame": "",
-                "first_line": "",
-                "viewing_promise": "",
-            },
-            "editorial_screen": base_data.get("editorial_screen"),
+            "narrative_frame": args.narrative_frame or base_data.get("narrative_frame") or "",
+            "audience_pull": base_data.get("audience_pull"),
+            "hook_lab": base_data.get("hook_lab"),
             "engagement_seed": base_data.get("engagement_seed") or "",
         }
+        # Optional production notes are included only when supplied.
+        for field in ("audience_pull", "hook_lab", "engagement_seed", "primary_sources",
+                      "closest_comparison", "one_sentence_answer", "narrative_frame",
+                      "recommended_route", "editorial_lane", "collection"):
+            if not manifest.get(field):
+                manifest.pop(field, None)
         if manifest["decision"] not in ("select", "reject", "revise", "pending", "user_commissioned"):
             raise ValueError("Unsupported topic decision")
         if manifest["decision"] == "select":
@@ -1859,9 +1804,6 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
             if issues:
                 raise ValueError("Open topic not selected. " + " / ".join(issues))
         elif manifest["decision"] == "user_commissioned":
-            if issue := title_wording_issue(manifest["title"], title_subject=manifest["title_subject"]):
-                raise ValueError(issue)
-            # An open pilot cannot acquire a depth exemption through a CLI flag.
             from stage_checks import Checks
             proof = base_data.get("user_request_evidence")
             ref = base_data.get("user_request_reference")
