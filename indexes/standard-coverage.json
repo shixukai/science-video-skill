@@ -523,7 +523,7 @@
     {
       "owner_id": "tools",
       "file": "references/tool-routing.md",
-      "sha256": "f680cc37b96914f6352902fdfed031f7fe14fa38bdcda960ce17a0e06473dabb",
+      "sha256": "7b1cb9723480191cd91080b50ae1db12fd15f09ebce0b7d3a9695cd98ee4ddd1",
       "anchors": [
         "invoke-tools-by-production-scenario",
         "lock-the-primary-tool-by-final-film-style",
