@@ -242,6 +242,10 @@
           {
             "id": "transport-people-goods",
             "title": "电梯、扶梯与货物输送"
+          },
+          {
+            "id": "transport-military-vehicles",
+            "title": "军用飞机与地面车辆"
           }
         ]
       },
