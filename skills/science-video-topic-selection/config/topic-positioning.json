@@ -248,7 +248,7 @@
     },
     {
       "id": "declined_rail_angle",
-      "scope": "Retire the railway wheelset turning puzzle.",
+      "scope": "Retire the rail-wheelset turning explanation, not railway alignment, tunnelling or train spacing. Require rail context, a wheelset mechanism and a turning outcome.",
       "all_groups": [
         [
           "火车",
@@ -257,21 +257,91 @@
           "列车",
           "铁轨",
           "铁路",
+          "轨道车辆",
+          "train",
           "train wheel",
-          "railway"
+          "railway",
+          "railroad",
+          "rail vehicle",
+          "rail wheel",
+          "wheelset",
+          "wheel set",
+          "地铁",
+          "有轨电车",
+          "subway",
+          "metro"
+        ],
+        [
+          "轮对",
+          "轮轨接触",
+          "两侧车轮",
+          "列车车轮",
+          "锥形车轮",
+          "轮径差",
+          "车轮轮缘",
+          "车轮踏面",
+          "踏面",
+          "外轮",
+          "外侧车轮",
+          "滚动半径",
+          "等效锥度",
+          "train wheel",
+          "rail wheel",
+          "wheelset",
+          "wheel set",
+          "wheel tread",
+          "railway wheel",
+          "railroad wheel",
+          "conical wheel",
+          "fixed axle",
+          "solid axle",
+          "rolling radius",
+          "rolling radii",
+          "wheel conicity",
+          "effective conicity",
+          "outer wheel",
+          "火车车轮",
+          "车轮锥度",
+          "锥形轮",
+          "tapered wheel",
+          "wheels of a train"
         ],
         [
           "转弯",
           "过弯",
           "拐弯",
-          "外轮",
-          "外侧车轮",
-          "滚动半径",
-          "踏面",
+          "弯道",
+          "曲线",
           "curve",
-          "turning"
+          "curving",
+          "turning",
+          "cornering",
+          "turn",
+          "外轮多走",
+          "外侧车轮多走",
+          "外轮走得更远",
+          "outer wheel travels farther",
+          "outer wheel travels further"
         ]
-      ]
+      ],
+      "term_context_exceptions": {
+        "train": [
+          "gear train",
+          "drive train",
+          "power train",
+          "valve train",
+          "train of gears"
+        ],
+        "外轮": [
+          "外轮廓"
+        ],
+        "轮对": [
+          "车轮对地",
+          "车轮对路",
+          "车轮对道路",
+          "齿轮对"
+        ]
+      }
     },
     {
       "id": "declined_cart_groove_angle",
