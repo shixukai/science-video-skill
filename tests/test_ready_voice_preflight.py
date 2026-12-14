@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import test_workflow_gate_efficiency as fixture
+from environment_fixture import grant
 from voice_gate_fixture import attach_segmented_voice, probe
 
 
@@ -81,10 +82,15 @@ class ReadyVoicePreflightTests(unittest.TestCase):
         voice["generation_record"] = self.fx.write("generation.json", generated)
         return voice, generated
 
+    def use_local_route(self):
+        # This changes the environment scope, not the synthetic voice record under test.
+        self.packet["design"]["production_route"] = "local_realistic"
+        grant(self.packet, self.fx.root)
+
     def test_local_clone_is_bound_to_the_speaker_on_both_routes(self):
         voice, generated = self.local_clone()
         self.all_gates()
-        self.packet["design"].pop("production_route")
+        self.use_local_route()
         self.all_gates()
         generated["voice"]["speaker"] = "different"
         voice["generation_record"] = self.fx.write("generation.json", generated)
@@ -96,7 +102,7 @@ class ReadyVoicePreflightTests(unittest.TestCase):
         original = job.read_bytes()
         job.write_bytes(b"stale synthetic job")
         self.all_gates("cloud generation evidence")
-        self.packet["design"].pop("production_route")
+        self.use_local_route()
         job.write_bytes(original)
         self.fx.stack.enter_context(patch("subprocess.run", side_effect=probe))
         attach_segmented_voice(self.fx, voice, dict(generated, voice_override={}))

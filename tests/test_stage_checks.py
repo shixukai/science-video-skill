@@ -2,6 +2,7 @@
 import copy,json,subprocess,tempfile,unittest
 from pathlib import Path
 from stage_fixture import gates,upgrade,refresh
+from environment_fixture import grant
 class CanonicalStageTests(unittest.TestCase):
  @classmethod
  def setUpClass(c):
@@ -163,6 +164,7 @@ class CanonicalStageTests(unittest.TestCase):
   asset=copy.deepcopy(s.d['assets'][0]);asset.update(id='UNUSED_AI',kind='ai_generated');s.d['assets'].append(asset);refresh(s.d);s.assertEqual(s.errors(),[])
  def test_optional_user_capture_inventory_need_not_be_used(s):
   for shot in s.d['shots']:shot['asset_ids']=[i for i in shot['asset_ids'] if i!='A1']
+  grant(s.d,s.root)  # Synthetic approval must match the changed visible inputs.
   refresh(s.d);s.assertEqual(s.errors(),[])
  def test_used_real_anchor_needs_viewing(s):s.d['assets'][0]['observation']['viewing_reference']='';refresh(s.d);s.rejects('source footage viewing required')
  def test_used_real_anchor_needs_interval(s):s.d['assets'][0]['observation']['source_interval']=[];refresh(s.d);s.rejects('actual footage interval required')
@@ -519,6 +521,7 @@ class CoverageStageTests(unittest.TestCase):
   asset=copy.deepcopy(s.d['assets'][0]);asset.update(id='UNUSED_AI',kind='ai_generated');s.d['assets'].append(asset);refresh(s.d);s.assertEqual(s.errors(),[])
  def test_optional_user_capture_inventory_need_not_be_used(s):
   for shot in s.d['shots']:shot['asset_ids']=[i for i in shot['asset_ids'] if i!='A1']
+  grant(s.d,s.root)  # Synthetic approval must match the changed visible inputs.
   refresh(s.d);s.assertEqual(s.errors(),[])
  def test_used_real_anchor_needs_viewing(s):s.d['assets'][0]['observation']['viewing_reference']='';refresh(s.d);s.rejects('source footage viewing required')
  def test_used_real_anchor_needs_interval(s):s.d['assets'][0]['observation']['source_interval']=[];refresh(s.d);s.rejects('actual footage interval required')
