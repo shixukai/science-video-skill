@@ -179,6 +179,7 @@
     "color_spaces": { "source": "", "working": "", "output": "" },
     "keyframe_scales": {},
     "cinematic_2d_background": {
+      "visible_environment": "",
       "use": null,
       "reason": "",
       "treatment": "",

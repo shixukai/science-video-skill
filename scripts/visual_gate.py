@@ -50,9 +50,50 @@ def picture(path, hd=False):
         return hashlib.sha256(im.convert("RGB").tobytes()).hexdigest()
 
 
+def g1_scene(root, data):
+    """Validate a frozen planning snapshot before either live GPU entry point."""
+    from check_episode import check, validation_resources
+    from scene_context_guard import validate_scene_context
+    from stage_checks import Checks
+
+    require(isinstance(data.get("g1_episode"), dict) and isinstance(data.get("g1_receipt"), dict),
+            "missing g1_episode / g1_receipt: validate the scene and background at G1 before rendering")
+    source = evidence(root, data["g1_episode"])
+    snapshot = read(source)
+    receipt = read(evidence(root, data["g1_receipt"]))
+    require(receipt.get("kind") == "local_check_receipt" and receipt.get("schema_version") == 1
+            and receipt.get("stage") == "G1" and receipt.get("result") == "local_checks_pass"
+            and receipt.get("exit_code") == 0 and receipt.get("errors") == []
+            and receipt["episode"]["sha256"] == data["g1_episode"]["sha256"]
+            and receipt.get("validation_resources") == validation_resources(),
+            "failed, stale or mismatched G1 receipt")
+    design = snapshot.get("design", {})
+    require(design.get("production_route") == "controlled_3d", "G1 must declare controlled_3d")
+    checks = Checks(snapshot, source.parent)
+    validate_scene_context(checks)
+    require(not checks.errors, "G1 scene: " + " | ".join(checks.errors))
+    bg = design["cinematic_2d_background"]
+    if bg["use"] is False:
+        note(bg.get("visible_environment"), "visible_environment for native 3D instead of a 2D plate")
+    errors, _ = check(snapshot, source.parent, "G1")
+    require(not errors, "G1 recheck: " + " | ".join(errors[:8]))
+    require(digest(source) == data["g1_episode"]["sha256"], "G1 snapshot changed during validation")
+    return snapshot
+
+
+def scene_identity(data):
+    design = data.get("design", {})
+    bg = dict(design.get("cinematic_2d_background", {}))
+    bg.pop("review", None)
+    hook = data.get("topic_alignment", {}).get("opening", {}).get("hook", {})
+    return (design.get("production_route"), design.get("scene_context"), bg,
+            tuple(hook.get(key) for key in ("host_relation", "host_system", "whole_to_part_bridge")))
+
+
 def plan(path, blend=None):
     data = read(path)
     root = path.parent
+    g1_scene(root, data)
     actual = evidence(root, data["blend"])
     require(actual.suffix.lower() == ".blend" and (blend is None or actual == blend.resolve()),
             "review must match the packed Blender input")
@@ -79,6 +120,7 @@ def review(path, blend=None, *, approved=True):
     packet = read(path)
     plan_file = evidence(root, packet["plan"])
     design = plan(plan_file, blend)
+    snapshot = read(evidence(plan_file.parent, design["g1_episode"]))
     receipt = read(evidence(root, packet["stills"]))
     job = receipt["blender_stills"]
     require(receipt["status"] == "completed" and receipt["dry_run"] is False
@@ -106,7 +148,7 @@ def review(path, blend=None, *, approved=True):
         require(role in ("host", "mechanism", "result", "detail") and role not in roles, "invalid or repeated role")
         roles.add(role)
         require(frame["decision"] == "pass" and frame["defects"] == [], role + " has unresolved defects")
-        for field in ("visible", "phone_read", "reference_comparison"):
+        for field in ("visible", "phone_read", "reference_comparison", "scene_observation"):
             value = note(frame[field], role + "." + field)
             require(value not in observations, "copied observation: " + field)
             observations.add(value)
@@ -125,7 +167,8 @@ def review(path, blend=None, *, approved=True):
                 for x in (reviewer, producer)) and reviewer.strip().casefold() != producer.strip().casefold(),
             "named independent reviewer required")
     require(packet["decision"] == "pass" and packet["blockers"] == [], "independent review blocked")
-    checks = ["mounting", "motion_chain", "occlusion", "materials", "lighting", "muted_phone", "cover_read"]
+    checks = ["mounting", "motion_chain", "occlusion", "materials", "lighting", "muted_phone", "cover_read",
+              "visible_environment", "host_continuity", "silent_causality"]
     if design["cutaway"]:
         checks += ["wall_thickness", "section_continuity"]
     for field in checks:
@@ -136,6 +179,9 @@ def review(path, blend=None, *, approved=True):
         observations.add(value)
     require(isinstance(packet["shot_ids"], list) and packet["shot_ids"]
             and all(isinstance(i, str) and i.strip() for i in packet["shot_ids"]), "shot IDs required")
+    require(set(packet["shot_ids"]) <= {s["id"] for s in snapshot["shots"]},
+            "review shots missing from G1")
+    require(producer == snapshot["brief"]["roles"]["producer"], "G1 producer mismatch")
     if approved:
         approval = read(evidence(root, packet["approval"]))
         require(approval["decision"] == "approve_visuals" and approval["role"] == "user"
@@ -169,6 +215,9 @@ def episode(checks):
             path = checks.evidence(ref, "visual review")
             if path:
                 packet = review(path)
+                planned = evidence(path.parent, packet["plan"])
+                snapshot = read(evidence(planned.parent, read(planned)["g1_episode"]))
+                require(scene_identity(snapshot) == scene_identity(data), "scene or background changed since G1")
                 require(packet["producer"] == data["brief"]["roles"]["producer"], "producer identity mismatch")
                 ids = packet["shot_ids"]
                 require(isinstance(ids, list) and ids, "identify reviewed shots")

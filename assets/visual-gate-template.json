@@ -1,5 +1,7 @@
 {
   "plan.json": {
+    "g1_episode": {"file": "episode-g1.json", "sha256": ""},
+    "g1_receipt": {"file": "g1-check.json", "sha256": ""},
     "blend": {
       "file": "",
       "sha256": ""
@@ -53,6 +55,7 @@
         "file": "",
         "sha256": "",
         "role": "host",
+        "scene_observation": "",
         "visible": "",
         "phone_read": "",
         "reference_comparison": "",
@@ -63,6 +66,7 @@
         "file": "",
         "sha256": "",
         "role": "mechanism",
+        "scene_observation": "",
         "visible": "",
         "phone_read": "",
         "reference_comparison": "",
@@ -79,6 +83,7 @@
         "file": "",
         "sha256": "",
         "role": "result",
+        "scene_observation": "",
         "visible": "",
         "phone_read": "",
         "reference_comparison": "",
@@ -89,6 +94,7 @@
         "file": "",
         "sha256": "",
         "role": "detail",
+        "scene_observation": "",
         "visible": "",
         "phone_read": "",
         "reference_comparison": "",
@@ -117,6 +123,9 @@
         "decision": "pending",
         "observation": ""
       },
+      "visible_environment": {"decision": "", "observation": ""},
+      "host_continuity": {"decision": "", "observation": ""},
+      "silent_causality": {"decision": "", "observation": ""},
       "muted_phone": {
         "decision": "pending",
         "observation": ""

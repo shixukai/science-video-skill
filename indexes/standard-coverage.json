@@ -197,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "eed257b1e21841f0267671ee134fd0bfb24b3d049f996a17349bae1f0c6b23c8",
+      "sha256": "9f4997fe1b0684e9cef83ccc8be7ec15e3844fbcaef3552640e65dd5b0a5e267",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
@@ -511,7 +511,7 @@
     {
       "owner_id": "engineering",
       "file": "references/visual-gate.md",
-      "sha256": "53fd0c0c70ffe3301294d01498a8a9259190e163c270b0f73322fa2514d567cd",
+      "sha256": "05cd73b7e7e1478259f2d02f7218cfdaee151c87821bfee52cd9360dc21499eb",
       "anchors": [
         "mandatory-visual-review-for-mechanical-3d",
         "before-spending-gpu-time",

@@ -37,18 +37,39 @@ class VisualGateTests(unittest.TestCase):
         im.save(self.root / f"{i}.png")
         return self.ref(f"{i}.png")
 
+    def g1_refs(self):
+        import check_episode
+        src = self.ref("episode-g1.json", self.g1)
+        receipt = dict(kind="local_check_receipt", schema_version=1, stage="G1", exit_code=0,
+                       result="local_checks_pass", errors=[], episode=src,
+                       validation_resources=check_episode.validation_resources())
+        return dict(g1_episode=src, g1_receipt=self.ref("g1.json", receipt))
+
     def packet(self):
         blend = self.ref("test.blend")
         audit = self.ref("audit.json", dict(strict=True, strict_passed=True,
                         profile="high_poly_industrial_v1", blend=blend))
-        plan = dict(blend=blend, audit=audit, cutaway=True)
+        import check_episode
+        recheck = mock.patch.object(check_episode, "check", return_value=([], []))
+        self.recheck = recheck.start()
+        self.addCleanup(recheck.stop)
+        self.g1 = dict(brief=dict(roles=dict(producer="fixture A")),
+                       shots=[dict(id="s", modality="controlled_3d")],
+                       topic_alignment=dict(opening=dict(hook=dict(host_relation="part_of_host",
+                           host_system="fixture vehicle", whole_to_part_bridge="track arm to mount"))),
+                       design=dict(production_route="controlled_3d",
+                         scene_context=dict(setting="driveway", activity="wiping", why_here="rain shower",
+                            support_and_drive="shaft and bracket", local_reveal="remove cowl", return_to_host="restore cowl"),
+                         cinematic_2d_background=dict(use=False, reason="orbit requires parallax", shot_scope="all",
+                            treatment="native set", visible_environment="wet pavement beside vehicle")))
+        plan = dict(blend=blend, audit=audit, cutaway=True, **self.g1_refs())
         for i, key in enumerate(("engineering", "look")):
             plan[key] = dict(self.picture(i), source="synthetic " + key, match="fixture " + key)
         for key in ("mounting", "motion_chain", "material_targets", "audit_changes"):
             plan[key] = "fixture " + key
         design = self.ref("plan.json", plan)
         frames = [dict(self.picture(i+2), role=r, decision="pass", defects=[], visible=r+" visible",
-                       phone_read=r+" reduced", reference_comparison=r+" reference")
+                       scene_observation=r+" driveway", phone_read=r+" reduced", reference_comparison=r+" reference")
                   for i, r in enumerate(("host", "mechanism", "result"))]
         frames[1]["landmarks"] = dict(drive=[80, 50], joint=[140, 80], output=[330, 80], host=[120, 70])
         job = dict(width=1920, height=1080, proxy_mode=False, visual_plan_sha256=design["sha256"])
@@ -57,7 +78,7 @@ class VisualGateTests(unittest.TestCase):
         cover = self.picture(6)
         report = self.ref("compose.json", dict(files=dict(export=cover), typography=dict(palette="dark_terracotta")))
         checks = {k:dict(decision="pass", observation="inspected fixture " + k) for k in
-                  "mounting motion_chain occlusion materials lighting muted_phone cover_read wall_thickness section_continuity".split()}
+                  "mounting motion_chain occlusion materials lighting muted_phone cover_read visible_environment host_continuity silent_causality wall_thickness section_continuity".split()}
         packet = dict(plan=design, stills=stills, cover_report=report, cover=cover, frames=frames,
                       producer="fixture A", reviewer="fixture B", decision="pass", blockers=[], checks=checks, shot_ids=["s"])
         (self.root / "reply.txt").write_text("synthetic approval", encoding="utf-8")
@@ -65,6 +86,53 @@ class VisualGateTests(unittest.TestCase):
                    review_sha256=gate.review_id(packet), message_reference="synthetic only", message_file=self.ref("reply.txt"), verbatim="synthetic approval"))
         self.ref("review.json", packet)
         return packet
+
+    def test_reject_before_gpu(self):
+        self.packet()
+        src = self.root / "plan.json"
+        plan = gate.read(src)
+        args = ["blender-stills", "-s", "test", "--blend", str(self.scene), "--frames", "1",
+                "--visual-plan", str(src), "--out-dir", str(self.root)]
+        original = json.dumps(self.g1)
+        for field in ("missing_g1", "background", "visible_environment", "local_reveal",
+                      "bad_stage", "bad_hash", "failed_recheck"):
+            self.g1 = json.loads(original)
+            design = self.g1["design"]
+            if field == "background":
+                design.pop("cinematic_2d_background")
+            elif field == "visible_environment":
+                design["cinematic_2d_background"].pop(field)
+            elif field == "local_reveal":
+                design["scene_context"].pop(field)
+            plan.update(self.g1_refs())
+            if field == "missing_g1":
+                plan.pop("g1_episode")
+            if field in ("bad_stage", "bad_hash"):
+                receipt = gate.read(self.root / "g1.json")
+                if field == "bad_stage":
+                    receipt["stage"] = "G2"
+                else:
+                    receipt["episode"]["sha256"] = "0" * 64
+                plan["g1_receipt"] = self.ref("g1.json", receipt)
+            if field == "failed_recheck":
+                self.recheck.return_value = (["failed G1"], [])
+            self.ref("plan.json", plan)
+            with self.subTest(field=field), mock.patch.object(colab_cli, "resolve_transport") as tx, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(colab_cli.main(args), 2)
+                tx.assert_not_called()
+
+    def test_scene_findings_required(self):
+        packet = self.packet()
+        for key in ("visible_environment", "host_continuity", "silent_causality"):
+            item = packet["checks"].pop(key)
+            self.ref("review.json", packet)
+            with self.assertRaises(gate.INVALID):
+                gate.review(self.file, approved=False)
+            packet["checks"][key] = item
+        packet["frames"][0]["scene_observation"] = ""
+        self.ref("review.json", packet)
+        with self.assertRaisesRegex(ValueError, "scene_observation"):
+            gate.review(self.file, approved=False)
 
     def test_cli_fails_before_transport(self):
         for cmd, options in [("blender-stills", ["--out-dir", str(self.root), "--frames", "1"]),
@@ -104,7 +172,7 @@ class VisualGateTests(unittest.TestCase):
         self.ref("review.json", packet)
         with self.assertRaisesRegex(ValueError, "sign-off"):
             gate.review(self.file)
-        for file in ("test.blend", "2.png", "6.png", "stills.json", "audit.json"):
+        for file in ("episode-g1.json", "g1.json", "test.blend", "2.png", "6.png", "stills.json", "audit.json"):
             target = self.root / file
             original = target.read_bytes()
             target.write_bytes(b"changed")
@@ -162,7 +230,8 @@ class VisualGateTests(unittest.TestCase):
         gate.episode(c)
         self.assertTrue(c.errors)
         self.packet()
-        data.update(brief=dict(roles=dict(producer="fixture A")), execution=dict(visual_reviews=[self.ref("review.json")]))
+        data.update(self.g1)
+        data.update(execution=dict(visual_reviews=[self.ref("review.json")]))
         c = Checks(data, self.root)
         gate.episode(c)
         self.assertEqual(c.errors, [])

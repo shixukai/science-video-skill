@@ -14,6 +14,8 @@ Industrial products and hardware use clean industrial studio lighting: broad sof
 
 ### Cinematic 2D background
 
+For controlled 3D, first plan a cinematic 2D setting that contributes useful spatial context. Prefer native scenery when a plate would compromise parallax, occlusion, the physical explanation or the brief. A negative decision requires a specific exception reason and `design.cinematic_2d_background.visible_environment` describing the surroundings the viewer can actually see. A dark cover or a world light alone cannot supply the setting. Keep the default decision explicit and never prefill a pass.
+
 Check **是否使用电影感 2D 背景？** separately at G1. Record `design.cinematic_2d_background.use` as a JSON boolean. A blank decision is incomplete. Always give `reason`, `shot_scope` and `treatment`. Choose from the subject's real operating conditions, independently of the cover palette and whether the host is assembled correctly. Resolve this from the brief without requesting an extra approval.
 
 - **Yes** when a visible image layer supplies the setting. Describe the method accurately, such as a flat plate, layered matte painting or a spherical panorama visible in camera. Distinguish a panoramic world projection from a flat overlay. Specify the independently authorized `source`, shot coverage and `depth_and_occlusion` plan. Keep foreground supports, moving hardware and causal interfaces spatially grounded. For mixed shots, describe which views use the background and what replaces it elsewhere.
