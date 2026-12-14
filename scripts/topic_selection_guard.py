@@ -218,6 +218,32 @@ def editorial_screen_errors(screen, question=None, *, title_subject=None):
     support = source_key(reach.get("source"))
     if not support or support == source_key(screen.get("incident_source")) or not filled(reach.get("inspected_at")):
         errors.append(reach_key + " needs an inspected source independent of the single incident")
+    # Structural checks only. Compare the original replies separately.
+    if distinct([question]) == {"自动扶梯到了出口两级台阶怎么就齐平了"}:
+        errors.append("retired automatic pitch: a single motion already explains the result")
+    votes = obj(screen.get("independent_review"))
+    audience, technical = (obj(votes.get(role)) for role in ("audience", "technical"))
+    ids = [votes.get("proposer_id"), audience.get("agent_id"), technical.get("agent_id")]
+    if not all(filled(x) for x in ids) or len({x.strip().casefold() for x in ids}) != 3:
+        errors.append("independent review requires distinct proposer, audience and technical agents")
+    refs = [v.get("reply_ref") for v in (audience, technical)]
+    if not all(filled(x) and x.startswith("evidence:") and filled(x[9:]) for x in refs) or len(distinct(refs)) != 2:
+        errors.append("independent review needs two separate evidence: reply references")
+    for role, vote, fields in (
+        ("audience", audience, ("scene", "curiosity", "swipe_reason")),
+        ("technical", technical, ("strongest_answer", "failed_prediction", "observation", "interaction")),
+    ):
+        if vote.get("question") != question or vote.get("verdict") != "pass":
+            errors.append(f"independent {role} approval required for this exact question")
+        claims = distinct([vote.get(field) for field in fields])
+        if len(claims) != len(fields) or "" in claims or claims & distinct([question]):
+            errors.append(f"independent {role} review needs separate " + ", ".join(fields))
+    if audience.get("title_only") is not True:
+        errors.append("audience review must see the title alone")
+    if technical.get("settles_question") is not False:
+        errors.append("strongest one-sentence answer settles the question or was not tested")
+    if technical.get("strongest_answer") != screen.get("first_explanation"):
+        errors.append("first_explanation must match the independent strongest answer")
     if screen.get("single_reveal_sufficient") is not False:
         errors.append("single-reveal or unreviewed explanation cannot qualify")
     depth_fields = ("first_explanation", "unresolved_result", "causal_link", "new_judgment")

@@ -38,6 +38,39 @@ class TopicSelectionTests(unittest.TestCase):
     def rejected(self, phrase, refresh=True):
         errors = self.errors(refresh); self.assertTrue(any(phrase in e for e in errors), errors)
 
+    def test_independent_vetoes(self):
+        screen = self.card["editorial_screen"]
+        votes = screen.pop("independent_review")
+        self.rejected("independent review")
+        for role, key, value, error in [
+            ("audience", "agent_id", votes["proposer_id"], "distinct proposer"),
+            ("technical", "agent_id", votes["audience"]["agent_id"], "distinct proposer"),
+            ("technical", "reply_ref", votes["audience"]["reply_ref"], "reply references"),
+            ("audience", "title_only", False, "title alone"),
+            ("audience", "verdict", "reject", "audience approval"),
+            ("technical", "verdict", "reject", "technical approval"),
+            ("technical", "question", "Earlier title", "exact question"),
+            ("technical", "interaction", "", "interaction"),
+            ("technical", "strongest_answer", "Weaker answer", "first_explanation"),
+        ]:
+            with self.subTest(role=role, key=key):
+                screen["independent_review"] = copy.deepcopy(votes)
+                screen["independent_review"][role][key] = value
+                self.rejected(error)
+
+    def test_escalator_one_sentence_veto_even_with_two_passes(self):
+        from topic_selection_guard import editorial_screen_errors
+        from topic_selection_fixture import synthetic_editorial_screen
+        title = "自动扶梯到了出口，两级台阶怎么就齐平了？"
+        screen = synthetic_editorial_screen(title)
+        review = screen["independent_review"]["technical"]
+        review["strongest_answer"] = screen["first_explanation"] = "前一级已经走平，后一级继续上升，直到追平。"
+        review["settles_question"] = True
+        errors = editorial_screen_errors(screen, title, title_subject="自动扶梯")
+        self.assertIn("strongest one-sentence answer settles the question or was not tested", errors)
+        review["settles_question"] = False
+        self.assertTrue(any("retired automatic pitch" in e for e in editorial_screen_errors(screen, title)))
+
     def overlap_check(self):
         """Exercise real index and unindexed-folder warnings, not invented match labels."""
         topic_index.upsert_topic_index(self.root, topic="Prior subject", mechanisms=self.card["mechanisms"][0])
@@ -228,11 +261,15 @@ class TopicSelectionTests(unittest.TestCase):
                          "电梯按了关门键，门怎么还没关？"):
             with self.subTest(question=question):
                 current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = question
+                for vote in ("audience", "technical"):
+                    self.card["editorial_screen"]["independent_review"][vote]["question"] = question
                 self.rejected("title wording")
         for question in ("给自行车换大盘需要拆链条吗？", "骑自行车换挡时，链条为什么会响？",
                          "电梯门为什么又开了？", "按了关门键，电梯门为什么没马上关上？",
                          "缆车进站后为什么会慢下来？"):
             current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = question
+            for vote in ("audience", "technical"):
+                self.card["editorial_screen"]["independent_review"][vote]["question"] = question
             self.card["duplicate_check"]["candidate"]["title"] = question
             self.assertEqual(self.errors(), [], question)
         for obj in (current, self.data):
@@ -247,12 +284,16 @@ class TopicSelectionTests(unittest.TestCase):
                             ("换挡时，自行车链条为什么会响？", True),
                             ("换挡时，链条为什么会响？", False)):
             current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = text
+            for vote in ("audience", "technical"):
+                self.card["editorial_screen"]["independent_review"][vote]["question"] = text
             self.card["duplicate_check"]["candidate"]["title"] = text
             if valid:
                 self.assertEqual(self.errors(), [])
             else:
                 self.rejected("title_subject")
         current["question"] = self.card["editorial_screen"]["depth_review"]["question"] = "自行车链条为什么会响？"
+        for vote in ("audience", "technical"):
+            self.card["editorial_screen"]["independent_review"][vote]["question"] = "自行车链条为什么会响？"
         self.card["duplicate_check"]["candidate"]["title"] = current["question"]
         self.data["title"] = "链条为什么会响？"
         self.rejected("title_subject")
@@ -272,6 +313,8 @@ class TopicSelectionTests(unittest.TestCase):
     def test_exclusion_does_not_scan_reasons_or_block_unrelated_words(self):
         self.data['topic']['current']['question'] = 'How fast can a sprinter run?'
         self.card['editorial_screen']['depth_review']['question'] = self.data['topic']['current']['question']
+        for vote in ("audience", "technical"):
+            self.card["editorial_screen"]["independent_review"][vote]["question"] = self.data['topic']['current']['question']
         self.card['duplicate_check']['candidate']['title'] = self.data['topic']['current']['question']
         self.card['alternatives'][0]['not_selected_reason'] = 'Creator ruled out printers.'
         self.card['alternatives'][0]['not_selected_reason'] += ' 棘轮和推车也已排除。'
@@ -467,6 +510,8 @@ class TopicSelectionTests(unittest.TestCase):
             with self.subTest(question=question):
                 here['question'] = question
                 self.card['editorial_screen']['depth_review']['question'] = question
+                for vote in ("audience", "technical"):
+                    self.card["editorial_screen"]["independent_review"][vote]["question"] = question
                 self.card['duplicate_check']['candidate']['title'] = question
                 self.assertEqual(self.errors(), [])
 

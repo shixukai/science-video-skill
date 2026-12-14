@@ -33,6 +33,30 @@
     "unresolved_result": "<observable result that this answer still fails to predict>",
     "causal_link": "<verified missing interaction explaining that result>",
     "single_reveal_sufficient": null,
+    "independent_review": {
+      "proposer_id": "<proposer_id>",
+      "audience": {
+        "agent_id": "<agent_id>",
+        "reply_ref": "<evidence:original-agent-reply-id>",
+        "question": "<exact title>",
+        "verdict": null,
+        "title_only": null,
+        "scene": "<scene>",
+        "curiosity": "<curiosity>",
+        "swipe_reason": "<swipe_reason>"
+      },
+      "technical": {
+        "agent_id": "<agent_id>",
+        "reply_ref": "<evidence:original-agent-reply-id>",
+        "question": "<exact title>",
+        "verdict": null,
+        "strongest_answer": "<verbatim first_explanation>",
+        "settles_question": null,
+        "failed_prediction": "<failed_prediction>",
+        "observation": "<observation>",
+        "interaction": "<interaction>"
+      }
+    },
     "depth_review": {
       "question": "<same question as title and topic.current.question>",
       "everyday_change": "<real change in use or operation that defeats the intuitive prediction>",

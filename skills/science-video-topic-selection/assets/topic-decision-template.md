@@ -10,6 +10,10 @@
 
 ## 1a. Private editorial screen for every open pitch or pilot
 
+- Independent review (private). Record proposer ID, two distinct agent IDs, exact questions, original reply references and separate verdicts. Require both passes.
+- Title alone. Record scene, curiosity and swipe reason before sharing context.
+- Technical challenge. Copy the strongest sentence into first_explanation. If it answers the question, discard. Otherwise document the failed prediction, observation and interaction that explains it. See the JSON template for field names.
+
 Keep the evidence and rejected rivals internal. Bind the same `editorial_screen` object in the decision input and production selection card. Follow the field names in `science-video-production/assets/manifests/topic-decision.template.json`.
 
 - **Observation** — a specific lived incident or real engineering situation, its traceable source and what the person plausibly expected

@@ -5,6 +5,8 @@ description: Plan, produce, review or repair science videos, covers and 3D asset
 
 # Science Video Production (v2.5)
 
+**Before any assistant pitch**, follow the [two independent vetoes](skills/science-video-topic-selection/SKILL.src.md#independent-vetoes-before-any-assistant-pitch). Require separate fresh audience and technical agents, the strongest one-sentence answer test and both approvals. Never self-certify.
+
 **Stop before G1.** Verify [the creator's topic confirmation](skills/science-video-topic-selection/SKILL.src.md#creator-confirmation-before-production) on every route, including direct requests, pilots and resumes. Without it, stop at the researched proposal. Do not prepare the episode packet, start production or delegate it.
 
 **Colab preflight for controlled 3D.** Default to a visible cinematic 2D setting when it supports the action. For native 3D instead, justify the exception and record the visible environment. Lighting alone cannot establish the setting. Before GPU stills, freeze the episode at G1, pass the complete G1 checker and bind both files to the [visual plan](references/visual-gate.md). Require independent review of the actual setting, host continuity and silent cause and effect before presenting any sample. A mesh audit alone never permits presentation.
