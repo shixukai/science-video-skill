@@ -5,7 +5,7 @@ description: Research, compare, and select science-video topics, titles, cover c
 
 # Science Video Topic Selection
 
-**Reject a weak audience entry or a shallow explanation.** Apply section 0 to every assistant-proposed question before the user sees it, including progress messages, a single suggestion, outlines, tables, draft files, topic pools and alternative titles. Research privately. Offer at most one question unless several are requested. Show fewer or none when necessary. Neither a draft label nor a request for a list lowers the bar. Never fill a list with near misses. Every assistant pitch must clear the [independent audience and technical vetoes](references/editorial-screen.md#independent-vetoes-before-any-assistant-pitch).
+**Reject a weak audience entry or a shallow explanation.** Apply section 0 to every assistant-proposed question before the user sees it, including progress messages, a single suggestion, outlines, tables, draft files, topic pools and alternative titles. Research privately. Offer at most one question unless several are requested. Show fewer or none when necessary. Neither a draft label nor a request for a list lowers the bar. Never fill a list with near misses.
 
 **If the user has already commissioned a specific topic or question:** preserve its scope and original request. Apply the wording check to any title you write, along with science, feasibility, and angle checks. Hook Lab comes only after confirmation. Lane and novelty do not veto a commission.
 
@@ -25,6 +25,10 @@ description: Research, compare, and select science-video topics, titles, cover c
 - Keep discovery, rivals, lists, retries and delegated work inside that leaf. Classify by the one outcome the question promises to explain, not by an object, location, or search tag. If scope is ambiguous or no leaf fits, pause to clarify. Do not invent a category or reject the topic itself for a routing mismatch. No qualifying result means no pitch, not automatic fallback. Cross-domain facts may support this claim. Search the **whole series** for duplicates without category filters; preserve full receipts privately. Hits are evidence, not new candidates.
 
 Read [question, science and visible proof](references/question-and-proof.md) for this run. For open discovery first run the series access check in the [editorial screen](references/editorial-screen.md), before mining situations, and complete that screen before proposing anything. Its two audience-reach paths are evidence choices, not categories. Use the selected standard to substantiate the existing `visible_test` and `new_judgment`; never use it to waive a common gate.
+
+### Independent vetoes before any assistant pitch
+
+Every assistant pitch must clear the [independent audience and technical vetoes](references/editorial-screen.md#independent-vetoes-before-any-assistant-pitch). Category selection is not topic approval.
 
 ### Creator confirmation before production
 
