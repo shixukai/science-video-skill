@@ -93,6 +93,79 @@ class TopicSelectionAcceptance(unittest.TestCase):
                 self.assertIn(reason, str(output))
                 self.assertNotIn(self.title, str(output))
 
+    def test_rail_wheel_exclusion_in_both_cli_paths(self):
+        self.seed()
+        rows = [
+            ("civil-tunnels", "铁路隧道", "铁路隧道拐弯时混凝土管片怎么拼？",
+             ["管片拼装方向", "隧道外轮廓"], False),
+            ("civil-tunnels", "Railway tunnel", "Railway tunnel curve from identical rings",
+             ["lining ring orientation", "alignment"], False),
+            ("civil-tunnels", "铁路盾构机", "铁路盾构机怎么拐弯？",
+             ["盾体相对设计线", "盾体外轮廓"], False),
+            ("transport-rail-rope", "Railway tunnel", "Train spacing after the curve",
+             ["same clock", "entry and exit spacing"], False),
+            ("transport-rail-rope", "铁路隧道", "列车如何在这里过弯？",
+             ["轮对", "滚动半径"], True),
+            ("transport-rail-rope", "Railway tunnel", "Train turning inside the tunnel",
+             ["effective rolling radii"], True),
+            ("transport-rail-rope", "轮对", "轮对如何过弯？", ["轮轨接触"], True),
+            ("transport-rail-rope", "火车", "火车的两侧车轮装在同一根轴上，为什么还能转弯？",
+             ["锥形车轮", "左右轮径差"], True),
+            ("transport-rail-rope", "Railway", "How do railway wheels follow a curve on a fixed axle?",
+             ["conical wheels", "different diameters"], True),
+            ("transport-road", "Road vehicle", "Road vehicle cornering",
+             ["rolling radius", "wheel tread"], False),
+            ("transport-rail-rope", "火车", "火车车轮为什么能拐弯？",
+             ["车轮锥度", "同轴同速"], True),
+            ("transport-rail-rope", "train", "Why do the wheels of a train turn on a curve?",
+             ["axle", "tapered wheels"], True),
+            ("transport-rail-rope", "火车", "火车外轮多走的路是从哪里来的？",
+             ["同轴"], True),
+            ("transport-road", "road vehicle", "How does a road vehicle turn a corner?",
+             ["gear train", "outer wheel"], False),
+            ("mobility-grip", "自行车", "自行车过弯时，车轮对地面的力如何变化？",
+             ["接触力"], False),
+            ("civil-tunnels", "Railway tunnel", "Railway tunnel curve during excavation",
+             ["cutter wheel", "alignment"], False),
+        ]
+        for n, (leaf, self.topic, self.title, self.mechanisms, veto) in enumerate(rows):
+            with self.subTest(title=self.title):
+                self.round = self.work / f"rail-case-{n}"
+                self.round.mkdir()
+                self.assertEqual(self.cli(ROUTER, "load", self.round, leaf).returncode, 0)
+                code, receipt = self.receipt()
+                self.assertEqual((code, receipt["status"]), (0, "clear"))
+                self.assertIs(receipt["duplicate"], False)
+                self.assertEqual(receipt["editorial_exclusion"],
+                                 "declined_rail_angle" if veto else None)
+                row = self.row(receipt)
+                row["category_id"] = leaf
+                route, outline, report = self.check_outline(row)
+                self.assertEqual((route, outline), (0, 2 if veto else 0), report)
+                if veto:
+                    self.assertIn("Creator excluded this automatic topic (declined_rail_angle)", str(report))
+                    # The outline enforces the exclusion independently of the receipt.
+                    row["duplicate_check"]["editorial_exclusion"] = None
+                    _, outline, report = self.check_outline(row)
+                    self.assertEqual(outline, 2, report)
+                    self.assertIn("Creator excluded this automatic topic (declined_rail_angle)", str(report))
+
+    def test_outline_does_not_let_ambiguous_title_hide_wheelset_mechanism(self):
+        self.seed()
+        self.topic, self.title, self.mechanisms = "Railway tunnel", "Railway tunnel curve", ["geometry"]
+        self.assertEqual(self.cli(ROUTER, "load", self.round, "transport-rail-rope").returncode, 0)
+        _, receipt = self.receipt()
+        self.assertIsNone(receipt["editorial_exclusion"])
+        row = self.row(receipt)
+        row["category_id"] = "transport-rail-rope"
+        screen = row["editorial_screen"]
+        screen["comparisons"][0]["answer"] = "Unrelated prior article about wheelsets"
+        self.assertEqual(self.check_outline(row)[:2], (0, 0))
+        screen["depth_review"]["dependencies"][0]["mechanism"] = "Effective rolling radii"
+        _, outline, report = self.check_outline(row)
+        self.assertEqual(outline, 2, report)
+        self.assertIn("Creator excluded this automatic topic (declined_rail_angle)", str(report))
+
     def test_status_ok_without_coverage_is_not_clear(self):
         code, status = self.index("status")
         self.assertEqual((code, status["status"]), (0, "ok"))

@@ -33,16 +33,32 @@ def editorial_exclusion(*subject_fields: object) -> str | None:
     fields = [field.casefold() for field in subject_fields if isinstance(field, str)]
     compact = ["".join(c for c in field if c.isalnum()) for field in fields]
 
-    def matches(term: str) -> bool:
+    def phrase_pattern(term: str) -> str:
+        return r"(?<![a-z])" + r"[ _-]*".join(map(re.escape, term.split())) + r"s?(?![a-z])"
+
+    def matches(term: str, exceptions: dict[str, list[str]]) -> bool:
+        # Ignore this alias inside an unrelated phrase, not the whole field.
+        ignored = exceptions.get(term, ())
         if term.isascii():
-            pattern = r"(?<![a-z])" + r"[ _-]*".join(map(re.escape, term.split())) + r"s?(?![a-z])"
-            return any(re.search(pattern, field) for field in fields)
-        return any(term in field for field in compact)
+            pattern = phrase_pattern(term)
+            for field in fields:
+                for phrase in ignored:
+                    field = re.sub(phrase_pattern(phrase), " ", field)
+                if re.search(pattern, field):
+                    return True
+            return False
+        for field in compact:
+            for phrase in ignored:
+                field = field.replace(phrase, " ")
+            if term in field:
+                return True
+        return False
 
     for family in rules:
         groups = family.get("all_groups")
-        if any(matches(term) for term in family.get("terms", [])) or (
-            groups and all(any(matches(term) for term in group) for group in groups)
+        exceptions = family.get("term_context_exceptions", {})
+        if any(matches(term, exceptions) for term in family.get("terms", [])) or (
+            groups and all(any(matches(term, exceptions) for term in group) for group in groups)
         ):
             return family["id"]
     return None
