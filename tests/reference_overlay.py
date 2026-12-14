@@ -30,7 +30,8 @@ class ReferenceOverlay:
             return original["read_bytes"](path)
 
         def read_text(path, encoding=None, errors=None):
-            return read_bytes(path).decode(encoding or "utf-8", errors or "strict")
+            text = read_bytes(path).decode(encoding or "utf-8", errors or "strict")
+            return text.replace("\r\n", "\n").replace("\r", "\n")
 
         def write_bytes(path, data):
             changes[key(path)] = bytes(data)

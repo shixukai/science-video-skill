@@ -98,7 +98,8 @@ class CompanionSkillsContractTests(unittest.TestCase):
         self.assertIn("five-stage viewer path", retro)
         self.assertIn("sharer line", pub_md)
         card = (ROOT / "skills/science-video-topic-selection/assets/topic-decision-template.md").read_text(encoding="utf-8")
-        for token in ("Format shell (`hook.format`)", "Trust cue (`hook.trust_cue`)", "Share motive", "why-ladder"):
+        for token in ("Format shell (`hook.format`)", "Trust cue (`hook.trust_cue`)", "Share motive", "why-ladder",
+                      "Default Layered 2.5D"):
             self.assertIn(token, card)
         # Standardized 3-tier delivery, 4 dual-format manifests & mandatory native interactive Q&A
         self.assertIn("deliver_episode.py topic-manifest", topic_md)
@@ -111,6 +112,14 @@ class CompanionSkillsContractTests(unittest.TestCase):
         for token in ("review-pending", "release-candidate", "archive", "ask_question", "topic-decision.json",
                       "delivery-manifest.json", "publish-manifest.json", "archive-manifest.json"):
             self.assertIn(token, delivery_doc)
+
+    def test_topic_selection_enforces_layered_2_5d_body_default(self):
+        topic_md = (ROOT / "skills/science-video-topic-selection/SKILL.src.md").read_text(encoding="utf-8")
+        self.assertIn("layered 2.5d environment", topic_md.lower())
+        self.assertIn("allow_environment_downgrade", topic_md)
+        self.assertNotIn("high-contrast dark industrial studio cutaways", topic_md.lower())
+        card = (ROOT / "skills/science-video-topic-selection/assets/topic-decision-template.md").read_text(encoding="utf-8")
+        self.assertIn("Body Environment Plan (Default Layered 2.5D)", card)
 
     def test_sync_install_check_and_backup_in_temp_home(self):
         with tempfile.TemporaryDirectory() as tmp:

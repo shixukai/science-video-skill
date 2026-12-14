@@ -639,7 +639,7 @@ class ColabCliTests(unittest.TestCase):
         )
         self.assertIn("extreme_blind_macro_lens", warning_codes)
 
-        # Clean real-world or dark-studio cutaway scene with 45 mm lens passes strictly
+        # Clean layered 2.5D or user-approved focused cutaway scene with 45 mm lens passes strictly
         clean = dict(
             stats,
             fake_backdrop_objects=[],

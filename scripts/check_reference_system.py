@@ -252,6 +252,10 @@ def check(root):
         need("black_allowed" not in str(lms.get("background_value", "")).lower()
              and "zero_flat_void_backdrops" in str(lms.get("background_value", "")).lower(),
              "lighting_material_standard.background_value must enforce real-world environments and ban flat void backdrops")
+        bg_val = str(lms.get("background_value", "")).lower()
+        need("layered_2_5d_environments" in bg_val
+             and "dark_industrial_studio_cutaways" not in bg_val,
+             "lighting_material_standard.background_value must enforce layered 2.5D environments and ban standalone studio cutaway defaults")
         td_route = profile.get("video_generation", {}).get("style_routing", {}).get("three_d_animation", {})
         colab_3d = td_route.get("colab_3d_default", {})
         colab_geo = colab_3d.get("geometry_standards", {}) if isinstance(colab_3d, dict) else {}
@@ -454,6 +458,51 @@ def check(root):
              and policy["quality"]["finesse"]["no_average_override"] is True, "L3 independent dimension target required")
         need(set(policy["listening"]["required_environments"]) == {"headphones", "phone_speaker"}, "dual listening environments required")
         need(policy["defaults"]["semantic_sync_warning_ms"] == 150, "semantic warning starting point changed")
+        stale_studio_phrases = (
+            "high-contrast dark-graphite industrial studio cutaways",
+            "dark-graphite industrial studio set",
+            "dark-graphite industrial studio staging",
+            "high-contrast dark industrial studio cutaways",
+        )
+        layered_docs = (
+            "SKILL.md",
+            "references/visual-system.md",
+            "references/engineering-blender.md",
+            "references/animation-scene-design.md",
+            "references/tool-routing.md",
+            "references/quality-acceptance.md",
+            "skills/science-video-topic-selection/SKILL.src.md",
+            "skills/science-video-topic-selection/assets/topic-decision-template.md",
+            "config/series-profile.json",
+            "agents/video_researcher.toml",
+            "agents/video_visual_artist.toml",
+            "agents/video_animator.toml",
+            "agents/video_producer_windows.toml",
+            "agents/video_reviewer.toml",
+        )
+        for rel_doc in layered_docs:
+            doc_path = root / rel_doc
+            if doc_path.is_file():
+                doc_lower = doc_path.read_text(encoding="utf-8").lower()
+                for stale_phrase in stale_studio_phrases:
+                    need(stale_phrase not in doc_lower,
+                         f"{rel_doc} must not reintroduce standalone studio cutaway default: {stale_phrase}")
+        for required_layered in (
+            "SKILL.md",
+            "references/visual-system.md",
+            "references/engineering-blender.md",
+            "references/animation-scene-design.md",
+            "skills/science-video-topic-selection/SKILL.src.md",
+            "agents/video_researcher.toml",
+            "agents/video_visual_artist.toml",
+            "agents/video_animator.toml",
+            "agents/video_producer_windows.toml",
+            "agents/video_reviewer.toml",
+        ):
+            req_path = root / required_layered
+            if req_path.is_file():
+                need("layered 2.5d" in req_path.read_text(encoding="utf-8").lower(),
+                     f"{required_layered} must enforce layered 2.5D environments as the body-shot default")
         registry = read("indexes/standard-coverage.json")
         from rebuild_standard_index import build as build_navigation
         need(registry == build_navigation(root), "stale/incomplete chapter navigation; review changes then run rebuild_standard_index.py")

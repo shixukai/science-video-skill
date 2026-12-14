@@ -183,8 +183,11 @@ class VisualGateTests(unittest.TestCase):
             gate.review(self.file, approved=False)
 
     def test_direct_cli_cannot_use_partial_review_for_a_mixed_sequence(self):
+        from tests_story_fixture import fixture
+        story = str(fixture(self.root / "story.txt"))
         args = ["blender-render", "-s", "fixture", "--blend", str(self.scene), "--frame-start", "1",
-                "--frame-end", "80", "--visual-review", str(self.file), "--output", str(self.root / "film.mp4")]
+                "--frame-end", "80", "--visual-review", str(self.file), "--story-script", story,
+                "--output", str(self.root / "film.mp4")]
         for ids in (["n"], ["s"], ["s", "n"]):
             packet = self.packet(layered=True, mixed=True, reviewed=ids)
             self.assertEqual(gate.review(self.file), packet)  # Individual review of that family is still valid.
@@ -246,11 +249,13 @@ class VisualGateTests(unittest.TestCase):
             target.write_bytes(original)
 
     def test_end_to_end_offline_cli_before_transport(self):
+        from tests_story_fixture import fixture
+        story = str(fixture(self.root / "story.txt"))
         packet = self.packet()
         for name, opts in [
-            ("blender-stills", ["--visual-plan", str(self.root / "plan.json"),
+            ("blender-stills", ["--visual-plan", str(self.root / "plan.json"), "--story-script", story,
                                 "--out-dir", str(self.root), "--frames", "1,7,42"]),
-            ("blender-render", ["--visual-review", str(self.file), "--frame-start", "1",
+            ("blender-render", ["--visual-review", str(self.file), "--story-script", story, "--frame-start", "1",
                                 "--frame-end", "40", "--output", str(self.root / "test.mp4")])
         ]:
             with self.subTest(cmd=name), mock.patch.object(colab_cli, "resolve_transport",

@@ -344,7 +344,7 @@ if body_rows:
     min_body_tris = min(r["triangles"] for r in body_rows)
     min_body_diag = min(r["bbox_diag"] for r in body_rows)
     min_body_diag_ratio = round(min_body_diag / frame0_bbox_diag, 4) if frame0_bbox_diag > 1e-6 else 1.0
-    # Allow focused dark-studio mechanical cutaways (>= 15,000 tris) while still catching empty void collapses (< 10,000 tris)
+    # Allow layered 2.5D or user-approved focused cutaway scenes (>= 15,000 tris) while still catching empty void collapses (< 10,000 tris)
     env_vanished = bool(
         total_tris >= 20000
         and frame0_bbox_diag >= 0.5

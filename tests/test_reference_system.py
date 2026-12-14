@@ -483,6 +483,24 @@ class ReferenceSystemTests(unittest.TestCase):
         rd = (self.root / "references/realistic-direction.md").read_text(encoding="utf-8")
         self.assertIn("dampening modifiers", rd)
 
+    def test_layered_2_5d_environment_default_cannot_revert_to_studio_cutaway(self):
+        self.edit(
+            "config/series-profile.json",
+            lambda d: d["design"]["lighting_material_standard"].update(
+                background_value="real_world_host_anchor_plus_high_contrast_dark_industrial_studio_cutaways; zero_flat_void_backdrops"
+            ),
+        )
+        self.errors("layered 2.5D environments")
+
+    def test_docs_and_topic_selection_cannot_revert_to_standalone_studio_cutaways(self):
+        p_topic = self.root / "skills/science-video-topic-selection/SKILL.src.md"
+        p_topic.write_text(p_topic.read_text(encoding="utf-8") + "\nFallback: dark-graphite industrial studio set\n", encoding="utf-8")
+        self.errors("standalone studio cutaway default")
+
+        p_bl = self.root / "references/engineering-blender.md"
+        p_bl.write_text(p_bl.read_text(encoding="utf-8").replace("layered 2.5D", "single flat plane").replace("Layered 2.5D", "Single flat plane"), encoding="utf-8")
+        self.errors("enforce layered 2.5D environments")
+
 
 if __name__ == "__main__":
     unittest.main()

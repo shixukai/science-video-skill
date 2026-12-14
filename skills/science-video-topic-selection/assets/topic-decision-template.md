@@ -50,6 +50,7 @@ Keep the evidence and rejected rivals internal. Bind the same `editorial_screen`
 ## 3. Primary Science & Visual Proof
 - **Primary Sources (`S1..Sn`)** (exact passage/condition/unit & limits):
 - **Core Visible Proof (Picture Replaces Prose) & Physics-Morphology Route** (`controlled_3d` for Type-A rigid mechanics ONLY | `google_flow` + 2D/CG optical field layers for Type-B fluids/weather/everyday realism & Type-C acoustics/thermodynamics/EM | `local_realistic`): how each physical mechanism is proven visually without procedural Blender toy blocks, egg-head mannequins, or solid plastic wave/airflow noodles
+- **Body Environment Plan (Default Layered 2.5D)**: planned near/far setting layers distinct from the subject across body shots (covers remain decoupled on the unified dark series baseline; any non-layered/studio exception requires explicit creator downgrade approval)
 - **Narrative Frame (`narrative_frame`)**: `everyday_problem_solving` | `verified_historical_incident` | `what_if_counterfactual` | `direct_mechanism_discovery` (concrete scenario/problem arc + planned ~15–25 s breathing-point micro-climaxes)
 - **Safety / Feasibility Flags** (keep human skin intact, avoid graphic gore or unproducible precision shots):
 
