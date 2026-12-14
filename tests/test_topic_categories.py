@@ -53,7 +53,7 @@ class TopicCategoryTests(unittest.TestCase):
                          [(g["id"], g["title"]) for g in collections])
         self.assertEqual([len(g["leaves"]) for g in groups], [6, 6, 4, 5])
         self.assertEqual([sum(len(n["children"]) for n in g["leaves"]) for g in groups],
-                         [28, 28, 24, 27])
+                         [28, 29, 24, 27])
         routes = router.routes()
         for group in groups:
             for branch in group["leaves"]:
@@ -104,6 +104,21 @@ class TopicCategoryTests(unittest.TestCase):
                      ("peak_engineering", CIVIL), ("peak_engineering", CIVIL_GROUP, MOTION), ("earth_and_cosmos", "astronomy-space")):
             self.cli("choices", *path, ok=False)
         self.assertEqual(list(self.run_dir.iterdir()), [])
+
+    def test_military_vehicle_leaf_stays_in_transport_and_loads_alone(self):
+        leaf = "transport-military-vehicles"
+        path = ("peak_engineering", "transport-systems")
+        menu = json.loads(self.cli("choices", *path))
+        self.assertIn(
+            {"id": leaf, "label": "军用飞机与地面车辆", "leaf": True},
+            menu["options"],
+        )
+        self.assertEqual(json.loads(self.cli("choices", *path, leaf))["leaf_id"], leaf)
+        self.cli("choices", "peak_engineering", MOTION_GROUP, leaf, ok=False)
+        body = self.cli("load", self.run_dir, leaf)
+        self.assertEqual(body, (STANDARDS / f"{leaf}.md").read_text(encoding="utf-8"))
+        self.assertIn("non-operational", body)
+        self.cli("load", self.run_dir, "transport-road", ok=False)
 
     def test_every_open_leaf_is_reachable_without_reading_any_standard(self):
         seen = set()
