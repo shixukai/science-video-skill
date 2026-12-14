@@ -466,7 +466,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "433abe41f9497cd05635a4bf395c9e932d5f41317988dbd7ada2e47f0d850b00",
+      "sha256": "566558c03db7f80ed699f88bf0a2e6ff236f51f65d7f861f11d2858bf9e3a5fa",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft-v20",
         "five-iron-laws-of-controlled-3d-zero-exceptions",
@@ -492,7 +492,7 @@
     {
       "owner_id": "engineering",
       "file": "references/blender-execution.md",
-      "sha256": "aa25d63646868246d834a59fbacabfe3b5334bf37005ddac92f0976ab585a3b1",
+      "sha256": "ffb01d7e8b85aa633f1228af3df8223e5ca14376fa07bbedf5717d0ddb7afc94",
       "anchors": [
         "reusable-blender-sequence-execution",
         "prepare-one-job-per-shot-or-coherent-scene",
@@ -506,6 +506,17 @@
         "integrity-validation-without-repeated-visual-review",
         "rendering-cost-and-scheduling",
         "resilient-colab-execution-chunked-transfer-and-frame-exact-patch-splicing"
+      ]
+    },
+    {
+      "owner_id": "engineering",
+      "file": "references/visual-gate.md",
+      "sha256": "53fd0c0c70ffe3301294d01498a8a9259190e163c270b0f73322fa2514d567cd",
+      "anchors": [
+        "mandatory-visual-review-for-mechanical-3d",
+        "before-spending-gpu-time",
+        "independent-review-before-presentation",
+        "approval-and-invalidation"
       ]
     },
     {

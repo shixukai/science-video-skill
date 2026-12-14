@@ -307,6 +307,7 @@
     "entrypoint": { "file": "", "sha256": "" },
     "roughcut_receipt": { "file": "", "sha256": "" },
     "sample_receipt": { "file": "", "sha256": "" },
+    "visual_reviews": [],
     "full_receipt": { "file": "", "sha256": "" }
   },
   "deliverables": {

@@ -37,6 +37,8 @@ import tempfile
 import time
 from typing import Any
 
+import visual_gate
+
 SOURCE_ID = "google-colab-cli"
 SUPPORTED_GPUS = ("T4", "L4", "G4", "A100", "H100")
 NON_RT_DATACENTER_GPUS = {"A100", "H100", "T4"}
@@ -2119,6 +2121,18 @@ def cmd_blender_stills(args: argparse.Namespace, *, runner=subprocess.run) -> in
         print(f"Input error: Receipt file already exists (use a new receipt filename): {receipt_path}", file=sys.stderr)
         return 2
 
+    visual_hash = None
+    if not args.dry_run:
+        try:
+            visual_gate.require(args.visual_plan, "--visual-plan required before GPU allocation")
+            visual_gate.require(len(frame_items) <= 8, "sparse stills only, maximum eight diagnostic frames")
+            visual_path = Path(args.visual_plan).resolve()
+            visual_gate.plan(visual_path, blend_path)
+            visual_hash = sha256_file(visual_path)
+        except visual_gate.INVALID as exc:
+            print(f"Visual evidence rejected: {exc}", file=sys.stderr)
+            return 2
+
     info = resolve_transport(
         transport=args.transport,
         colab_bin=args.colab_bin,
@@ -2182,6 +2196,7 @@ def cmd_blender_stills(args: argparse.Namespace, *, runner=subprocess.run) -> in
                 extra_meta={
                     "blender_stills": {
                         "blend": str(blend_path),
+                        "visual_plan_sha256": visual_hash,
                         "out_dir": str(out_dir),
                         "frames": [[stem, fnum] for stem, fnum in frame_items],
                         "width": args.width,
@@ -2248,6 +2263,17 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
         print(f"Input error: Receipt file already exists (use a new receipt filename): {receipt_path}", file=sys.stderr)
         return 2
 
+    visual_hash = None
+    if not args.dry_run:
+        try:
+            visual_gate.require(args.visual_review, "--visual-review required before GPU allocation")
+            visual_path = Path(args.visual_review).resolve()
+            visual_gate.review(visual_path, blend_path)
+            visual_hash = sha256_file(visual_path)
+        except visual_gate.INVALID as exc:
+            print(f"Visual evidence rejected: {exc}", file=sys.stderr)
+            return 2
+
     info = resolve_transport(
         transport=args.transport,
         colab_bin=args.colab_bin,
@@ -2310,6 +2336,7 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
                 extra_meta={
                     "blender_render": {
                         "blend": str(blend_path),
+                        "visual_review_sha256": visual_hash,
                         "modeling_profile": modeling_profile,
                         "min_scene_triangles": args.min_scene_triangles,
                         "strict_modeling_audit": bool(args.strict_modeling_audit),
@@ -2407,6 +2434,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st = sub.add_parser("blender-stills", help="Headless packed-.blend Cycles GPU render of selected lookdev stills + tar download + teardown")
     p_st.add_argument("-s", "--session", required=True, help="Explicit unique session name")
     p_st.add_argument("--blend", required=True, help="Self-contained packed .blend file to upload")
+    p_st.add_argument("--visual-plan", help="Required for live jobs. See references/visual-gate.md")
     p_st.add_argument("--frames", required=True, help="Comma-separated frame ints or label:frame pairs (e.g. '16,84,200' or 'hook:16,shatter:84')")
     p_st.add_argument("--out-dir", required=True, help="Local destination directory for unpacked PNG stills")
     p_st.add_argument("--gpu", default="A100", help="Colab GPU accelerator (T4, L4, G4, A100, H100)")
@@ -2430,6 +2458,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bl = sub.add_parser("blender-render", help="Headless packed-.blend Cycles GPU render + on-VM MP4 encode + teardown")
     p_bl.add_argument("-s", "--session", required=True, help="Explicit unique session name")
     p_bl.add_argument("--blend", required=True, help="Self-contained packed .blend file to upload")
+    p_bl.add_argument("--visual-review", help="Required for live jobs. See references/visual-gate.md")
     p_bl.add_argument("--frame-start", type=int, required=True, help="First native Blender frame (inclusive)")
     p_bl.add_argument("--frame-end", type=int, required=True, help="Last native Blender frame (inclusive)")
     p_bl.add_argument("--output", required=True, help="Local destination .mp4 path")

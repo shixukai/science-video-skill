@@ -1,5 +1,7 @@
 # 3D Animation Production: High-Poly Industrial Blender & Visual-First Craft (v2.0)
 
+Apply the [mandatory visual gate](visual-gate.md) to Blender work. Live stills require `--visual-plan`. Live sequences require `--visual-review`.
+
 3D science videos use **Blender** strictly for **Type-A hard-surface rigid mechanical assemblies** (locks, valves, ratchets, levers, gears, switches, springs, CAD cutaways) or agent-selected **[`vork`](tool-routing.md#vork-execution)** (for invisible fields, waves, Slang GPU particle/volumetric simulations, or custom optical shaders). **Do NOT hand-code natural fluids, weather, acoustic waves, heat streams, humans, or consumer-appliance exteriors out of procedural Blender primitives** — route Type-B fluid/weather/real-life topics and Type-C everyday/human host footage to [`google_flow`](google-flow-production.md). **ALL Blender Cycles rendering—lookdev stills, preflight boards, hook samples, and full sequences—defaults strictly to Google Colab GPU** (`scripts/colab_cli.py`); local Blender is restricted to headless `.blend` authoring, physics baking, and `audit-blend --strict`.
 
 ## Five Iron Laws of Controlled 3D (Zero Exceptions)

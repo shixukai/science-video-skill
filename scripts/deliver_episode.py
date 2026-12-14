@@ -1935,6 +1935,13 @@ def cmd_stage(args: argparse.Namespace) -> int:
             raise FileExistsError(f"Destination already exists (pass --replace to overwrite): {dest_dir}")
 
         episodes = [Path(path).resolve() for path in args.episode_json]
+        from visual_gate import episode as visual_evidence
+        from stage_checks import Checks
+        for packet in episodes:
+            check = Checks(_read_optional_json(packet), packet.parent)
+            visual_evidence(check)
+            if check.errors:
+                raise ValueError(" / ".join(check.errors))
         ep_json = episodes[0] if episodes else None
         td_json = Path(args.topic_decision).resolve() if args.topic_decision else None
         meta = _extract_episode_meta(ep_json, td_json)

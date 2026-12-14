@@ -50,6 +50,8 @@ Maintained in one Git tree via `scripts/sync_companion_skills.py`:
 
 ## Visual-first work order
 
+**Mechanical 3D hard stop.** Follow [mandatory visual evidence](references/visual-gate.md) before spending on stills, presenting work or launching animation. Require reference-backed design, an independent full-size and phone review of real frames and the creator's explicit approval. Any toy-like, unsupported, clipped, hidden or unreadable mechanism fails. A technical audit never certifies appearance.
+
 Before trimming a hook or synthesizing any narration, [check what a listener hears at each pause](references/voice-reference.md#check-the-meaning-at-each-pause). Keep the action and its subject clear even without the title or picture. Apply this to the whole script, its callbacks and caption breaks. Shorten filler first.
 
 Before showing a topic or locking copy, [read each Chinese title on its own](references/viral-appeal-and-packaging.md#read-each-chinese-title-on-its-own). Name the focal object or phenomenon in the title itself. Keep the host explicit when showing one of its parts. Reject wording that gives a person's action to the equipment or obscures what changed. Preserve natural syntax and the actual observation when shortening.
@@ -123,7 +125,7 @@ Use [brief-template.md](assets/brief-template.md), [episode-template.json](asset
     python -X utf8 scripts/topic_index.py status
     python -X utf8 scripts/topic_index.py index-add --topic <topic> --title <title> --slug <slug> --status <status>
     python -X utf8 scripts/colab_cli.py audit-blend --blend <packed.blend> --shards 2 --strict --report <new-audit.json>
-    python -X utf8 scripts/colab_cli.py blender-stills -s <session> --blend <packed.blend> --frames <spec> --out-dir <stills-dir> --receipt <new-stills.json>
+    python -X utf8 scripts/colab_cli.py blender-stills -s <session> --blend <packed.blend> --visual-plan plan.json --frames <spec> --out-dir <stills-dir> --receipt <new-stills.json>
     python -X utf8 scripts/build_visual_review.py beat-board --stills-dir <preflight-stills-dir> --captions <captions.srt> --fps 30 --output <new-beat-board-dir>
     python -X utf8 scripts/render_gate.py lock <absolute-episode-directory>/skill-lock.json
     python -X utf8 scripts/render_gate.py run <episode.json> --phase roughcut|sample|full --shot-ids SH1,SH2 --output <out.mp4> --receipt <new-receipt.json>

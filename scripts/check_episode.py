@@ -698,6 +698,7 @@ VALIDATION_RESOURCE_PATHS = (
     "scripts/presentation_checks.py",
     "scripts/realism_guard.py",
     "scripts/render_gate.py",
+    "scripts/visual_gate.py",
     "scripts/scene_context_guard.py",
     "scripts/stage_checks.py",
     "scripts/subject_motion.py",

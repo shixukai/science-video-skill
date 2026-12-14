@@ -1,5 +1,7 @@
 # Reusable Blender sequence execution
 
+Apply the [mandatory visual gate](visual-gate.md) to Blender work. Live stills require `--visual-plan`. Live sequences require `--visual-review`.
+
 For **ALL 3D Blender Cycles rendering**—including hero lookdev stills, preflight contact sheets, hook samples, continuous sequences, and final renders—**default strictly to Google Colab GPU (`colab_first`)** via [`scripts/colab_cli.py`](tool-routing.md#colab-cli-and-remote-gpu-integration) (`blender-stills` / `blender-render`) whenever Colab preflight passes and cloud execution is authorized; restrict local Blender to fast headless `.blend` authoring/baking and `audit-blend` screening, and use the local `scripts/blender_batch.py` runner below ONLY for explicit local-only commissions or automatic local fallback when Colab is unavailable/unauthenticated. Execution does not approve science, appearance, narration or delivery. Assemble audiovisual roughcuts/samples/finals through the existing [phase entry](production-checkpoints.md#start-lock-and-actual-rendering-entry). Existing task-specific launch requirements still apply; the generic runner is not a replacement for a required bounded executor or an unresolved task.
 
 ## Prepare one job per shot or coherent scene

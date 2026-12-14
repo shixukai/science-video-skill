@@ -1,0 +1,153 @@
+{
+  "plan.json": {
+    "blend": {
+      "file": "",
+      "sha256": ""
+    },
+    "audit": {
+      "file": "",
+      "sha256": ""
+    },
+    "engineering": {
+      "file": "",
+      "sha256": "",
+      "source": "",
+      "match": ""
+    },
+    "look": {
+      "file": "",
+      "sha256": "",
+      "source": "",
+      "match": ""
+    },
+    "cutaway": null,
+    "mounting": "",
+    "motion_chain": "",
+    "material_targets": "",
+    "audit_changes": ""
+  },
+  "review.json": {
+    "plan": {
+      "file": "",
+      "sha256": ""
+    },
+    "stills": {
+      "file": "",
+      "sha256": ""
+    },
+    "cover": {
+      "file": "",
+      "sha256": ""
+    },
+    "cover_report": {
+      "file": "",
+      "sha256": ""
+    },
+    "shot_ids": [],
+    "producer": "",
+    "reviewer": "",
+    "decision": "pending",
+    "blockers": [],
+    "frames": [
+      {
+        "file": "",
+        "sha256": "",
+        "role": "host",
+        "visible": "",
+        "phone_read": "",
+        "reference_comparison": "",
+        "decision": "pending",
+        "defects": []
+      },
+      {
+        "file": "",
+        "sha256": "",
+        "role": "mechanism",
+        "visible": "",
+        "phone_read": "",
+        "reference_comparison": "",
+        "decision": "pending",
+        "defects": [],
+        "landmarks": {
+          "drive": [],
+          "joint": [],
+          "output": [],
+          "host": []
+        }
+      },
+      {
+        "file": "",
+        "sha256": "",
+        "role": "result",
+        "visible": "",
+        "phone_read": "",
+        "reference_comparison": "",
+        "decision": "pending",
+        "defects": []
+      },
+      {
+        "file": "",
+        "sha256": "",
+        "role": "detail",
+        "visible": "",
+        "phone_read": "",
+        "reference_comparison": "",
+        "decision": "pending",
+        "defects": []
+      }
+    ],
+    "checks": {
+      "mounting": {
+        "decision": "pending",
+        "observation": ""
+      },
+      "motion_chain": {
+        "decision": "pending",
+        "observation": ""
+      },
+      "occlusion": {
+        "decision": "pending",
+        "observation": ""
+      },
+      "materials": {
+        "decision": "pending",
+        "observation": ""
+      },
+      "lighting": {
+        "decision": "pending",
+        "observation": ""
+      },
+      "muted_phone": {
+        "decision": "pending",
+        "observation": ""
+      },
+      "cover_read": {
+        "decision": "pending",
+        "observation": ""
+      },
+      "wall_thickness": {
+        "decision": "pending",
+        "observation": ""
+      },
+      "section_continuity": {
+        "decision": "pending",
+        "observation": ""
+      }
+    },
+    "approval": {
+      "file": "",
+      "sha256": ""
+    }
+  },
+  "approval.json": {
+    "role": "user",
+    "decision": "pending",
+    "review_sha256": "",
+    "message_reference": "",
+    "message_file": {
+      "file": "",
+      "sha256": ""
+    },
+    "verbatim": ""
+  }
+}

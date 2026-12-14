@@ -280,7 +280,11 @@ class ColabCliTests(unittest.TestCase):
                 "--output", str(out_mp4),
                 "--receipt", str(receipt),
             ])
-            rc = colab_cli.cmd_blender_render(args, runner=fake_run)
+            # Transport test only. The visual gate has separate integration tests.
+            args.visual_review = str(blend)
+            with mock.patch.object(colab_cli.visual_gate, "review") as gate:
+                rc = colab_cli.cmd_blender_render(args, runner=fake_run)
+                gate.assert_called_once_with(blend.resolve(), blend.resolve())
 
         self.assertEqual(rc, 0)
         self.assertTrue(out_mp4.is_file())

@@ -113,6 +113,9 @@ def input_asset_ids(data, shot_ids):
 def input_snapshot(checks, shot_ids, phase=None):
     """Declared actual dependencies only, not every unused candidate in the library."""
     data = checks.data; refs = []
+    if phase in ("sample", "full"):
+        for ref in seq(obj(data.get("execution")).get("visual_reviews")):
+            refs.append((obj(ref), "3D visual review"))
     required = input_asset_ids(data, shot_ids)
     assets = [obj(a) for a in seq(data.get("assets")) if obj(a).get("id") in required]
     ids = [a.get("id") for a in assets]
@@ -318,6 +321,12 @@ def validate_receipt(checks, reference, phase):
     checks.need(bool(start and end and locked and locked <= start <= end), "execution lock and design receipt must precede actual rendering; do not backfill history")
     checks.evidence(r.get("output"), "execution " + phase + " actual output")
     inputs = obj(r.get("input_files"))
+    if phase in ("sample", "full"):
+        for ref in seq(obj(checks.data.get("execution")).get("visual_reviews")):
+            path = checks.evidence(ref, "3D visual review")
+            if path is not None:
+                name = path.relative_to(checks.root).as_posix()
+                checks.need(inputs.get(name) == obj(ref).get("sha256"), "execution stale visual review " + name)
     for aid, ref in composite_input_refs(checks.data, ids):
         path = checks.evidence(ref, "execution composite asset " + aid)
         if path is not None and checks.need(path.is_relative_to(checks.root),
@@ -354,7 +363,9 @@ def preflight(data, root, phase, shot_ids):
     from stage_checks import Checks, check_stage, output_target, validate_ready_voice_source
     c = Checks(data, root)
     c.need(phase in ("roughcut", "sample", "full"), "execution phase must be roughcut, sample or full")
-    if phase == "sample":  # Roughcut and full already enter check_stage below.
+    if phase == "sample":
+        from visual_gate import episode as visual_evidence
+        visual_evidence(c)
         validate_ready_voice_source(c)
     if phase in ("sample", "full"):
         output_target(data, c.need, "execution " + phase + " output")

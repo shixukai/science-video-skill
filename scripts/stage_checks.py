@@ -1147,6 +1147,9 @@ class Checks:
    self.need(not(item.get('status')=='open' and item.get('scope') in ('whole_episode','series_style','segment')),
              'known visual failure blocks expansion; repair and re-review before extending')
  def run(self,target,policy):
+  if target in GATES[2:]:
+   from visual_gate import episode as visual_evidence
+   visual_evidence(self)
   validate_scope(self)
   validate_topic_selection(self)
   voice_duration=validate_ready_voice_source(self)

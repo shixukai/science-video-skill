@@ -207,7 +207,8 @@
         "pre-render-captioned-beat-board-review"
       ],
       "supporting_files": [
-        "references/blender-execution.md"
+        "references/blender-execution.md",
+        "references/visual-gate.md"
       ]
     },
     {
