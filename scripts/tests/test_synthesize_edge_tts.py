@@ -49,6 +49,8 @@ class SynthesizeEdgeTtsTests(unittest.TestCase):
 
         script = self.root / "script.zh.txt"
         script.write_text("山坡的斜石上，稳稳停着几颗方方正正的粪粒。袋熊末端只是柔软圆环。\n", encoding="utf-8")
+        from tests_story_fixture import fixture
+        fixture(script)
         out_wav = self.root / "voice.zh.wav"
         rec_json = self.root / "voice.zh.generation.json"
         srt_out = self.root / "captions.zh.srt"
@@ -83,6 +85,8 @@ class SynthesizeEdgeTtsTests(unittest.TestCase):
     def test_refuses_silent_chinese_fallback_and_allows_english_without_override(self) -> None:
         script_zh = self.root / "script_guard.zh.txt"
         script_zh.write_text("测试中文旁白。\n", encoding="utf-8")
+        from tests_story_fixture import fixture
+        fixture(script_zh)
         out_zh = self.root / "voice_guard.zh.wav"
         rec_zh = self.root / "voice_guard.zh.json"
 
@@ -109,6 +113,8 @@ class SynthesizeEdgeTtsTests(unittest.TestCase):
 
         script_en = self.root / "script_ok.en.txt"
         script_en.write_text("Testing English voiceover.\n", encoding="utf-8")
+        from tests_story_fixture import fixture
+        fixture(script_en)
         out_en = self.root / "voice_ok.en.wav"
         rec_en = self.root / "voice_ok.en.json"
 

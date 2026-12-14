@@ -736,6 +736,14 @@ def synthesize_indextts2(
     if issue:
         raise SynthesisError(issue)
 
+    if __package__:
+        from .story_gate import require
+    else:
+        from story_gate import require
+    try:
+        require(text_file, raw_bytes)
+    except ValueError as exc:
+        raise SynthesisError(str(exc)) from exc
     paragraphs = [p.strip() for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
     if not paragraphs:
         raise SynthesisError("No speakable paragraphs found in input narration script.")

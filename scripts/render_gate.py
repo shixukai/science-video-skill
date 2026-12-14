@@ -368,6 +368,16 @@ from topic_selection_guard import validate_topic_selection, selection_context_sh
 def preflight(data, root, phase, shot_ids):
     from stage_checks import Checks, check_stage, output_target, validate_ready_voice_source
     c = Checks(data, root)
+    from story_gate import require
+    narration = obj(data.get("narration"))
+    try:
+        script = (Path(root) / str(narration.get("script_file") or "")).resolve()
+        if not script.is_relative_to(Path(root).resolve()):
+            raise ValueError("STORY BLOCKED: script outside episode")
+        digest = require(script)
+        c.need(digest == narration.get("script_sha256"), "STORY BLOCKED: episode script hash mismatch")
+    except ValueError as exc:
+        c.errors.append(str(exc))
     c.need(phase in ("roughcut", "sample", "full"), "execution phase must be roughcut, sample or full")
     if phase == "sample":
         from visual_gate import episode as visual_evidence

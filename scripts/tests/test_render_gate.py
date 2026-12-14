@@ -84,6 +84,9 @@ shutil.copyfile('baseline.mp4',a.output)
         attach_origin_fixture(self.data, self.root)
         attach_topic_selection_fixture(self.data)
         native_fixture(self.data, self.root)
+        from tests_story_fixture import fixture
+        story = fixture(self.root / 'story.txt')
+        self.data.setdefault('narration', {}).update(script_file=story.name, script_sha256=gate.file_hash(story))
         self.save()
 
     def tearDown(self):

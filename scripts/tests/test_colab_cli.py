@@ -162,6 +162,8 @@ class ColabCliTests(unittest.TestCase):
                 "--env", "API_SECRET=never_write_this_value",
                 "--receipt", str(receipt_path),
             ])
+            from tests_story_fixture import fixture
+            args.story_script = fixture(script.parent/"story.txt")
             rc = colab_cli.cmd_run_ephemeral(args, runner=fake_run)
 
         self.assertEqual(rc, 1)
@@ -282,6 +284,8 @@ class ColabCliTests(unittest.TestCase):
             ])
             # Transport test only. The visual gate has separate integration tests.
             args.visual_review = str(blend)
+            from tests_story_fixture import fixture
+            args.story_script = fixture(blend.parent/'story.txt')
             with mock.patch.object(colab_cli.visual_gate, "review") as gate:
                 rc = colab_cli.cmd_blender_render(args, runner=fake_run)
                 gate.assert_called_once_with(blend.resolve(), blend.resolve())

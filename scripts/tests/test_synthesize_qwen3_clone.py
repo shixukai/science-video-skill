@@ -58,6 +58,8 @@ class SynthesizeQwen3CloneTests(unittest.TestCase):
             encoding="utf-8",
             newline="\n",
         )
+        from tests_story_fixture import fixture
+        fixture(self.script)
         self.out_wav = self.root / "ep" / "raw-voice.wav"
         self.rec_json = self.root / "ep" / "raw-voice.generation.json"
         self.srt_out = self.root / "ep" / "captions.zh.srt"

@@ -664,6 +664,8 @@ def cmd_upload(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int
 
 
 def cmd_video(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
+    from story_gate import check
+    check(args)
     receipt_path = _ensure_new_output_path(args.receipt, "receipt")
     aspect_ratio = args.aspect_ratio or DEFAULT_VIDEO_ASPECT_RATIO
     if aspect_ratio not in ALLOWED_VIDEO_ASPECT_RATIOS:
@@ -925,6 +927,8 @@ def cmd_resume(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int
 
 
 def cmd_image(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
+    from story_gate import check
+    check(args)
     receipt_path = _ensure_new_output_path(args.receipt, "receipt")
     aspect_ratio = args.aspect_ratio or DEFAULT_IMAGE_ASPECT_RATIO
     if aspect_ratio not in ALLOWED_IMAGE_ASPECT_RATIOS:
@@ -1123,6 +1127,10 @@ def cmd_tts(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
     inline_text = " ".join(args.text or []).strip()
     if not script_file and not inline_text:
         raise ValueError("Provide --script-file or text arguments for tts")
+    if not args.dry_run:
+        from story_gate import require
+        require(script_file or getattr(args, "story_script", None),
+                None if script_file else inline_text.encode("utf8"))
 
     bin_info = resolve_binary(args.binary)
     if not bin_info["available"]:
@@ -1278,6 +1286,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_vid.add_argument("--shot-id", help="Episode shot ID (e.g. SH01) recorded in ledger/receipt.")
     p_vid.add_argument("--ledger", help="Disk-backed JSON prompt ledger path (updated before and after submission).")
     p_vid.add_argument("--receipt", help="Write JSON receipt to a new file path (refuses overwrite).")
+    p_vid.add_argument("--story-script", help="Full independently reviewed narration")
     p_vid.add_argument("--dry-run", action="store_true", help="Validate and preview HTTP request offline without network/spend.")
     p_vid.add_argument("--skip-probe", action="store_true", help="Skip ffprobe verification on generated clip.")
 
@@ -1309,6 +1318,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_img.add_argument("--shot-id", help="Episode shot/cover ID for ledger tracking.")
     p_img.add_argument("--ledger", help="Disk-backed JSON prompt ledger path to update.")
     p_img.add_argument("--receipt", help="Write JSON image receipt to a new file path (refuses overwrite).")
+    p_img.add_argument("--story-script", help="Full independently reviewed narration")
     p_img.add_argument("--dry-run", action="store_true", help="Validate and preview HTTP request offline.")
 
     p_mus = sub.add_parser("music", help="Generate an optional ducked BGM stem via `gemini-api music`.")
@@ -1332,6 +1342,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tts.add_argument("--episode-dir", help="Optional episode root directory for relative cloud_evidence paths.")
     p_tts.add_argument("--out", help="Output WAV path or directory.")
     p_tts.add_argument("--receipt", help="Write check_episode.py-compatible generation record JSON (refuses overwrite).")
+    p_tts.add_argument("--story-script", help="Full independently reviewed narration")
     p_tts.add_argument("--dry-run", action="store_true", help="Validate and preview HTTP request offline.")
     p_tts.add_argument("--skip-probe", action="store_true", help="Skip ffprobe inspection.")
 

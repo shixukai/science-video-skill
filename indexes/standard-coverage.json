@@ -331,7 +331,7 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "be854ddb5b6315e79eb66dd47896496b0b580e51f9789e0b82bd553b093496a4",
+      "sha256": "611e7388ec7a3879d2f209046b97d92c3bc3dceae114190b431b9999e87aa24f",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",

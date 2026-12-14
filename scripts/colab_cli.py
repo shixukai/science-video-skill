@@ -1729,6 +1729,13 @@ def cmd_run_ephemeral(args: argparse.Namespace, *, runner=subprocess.run) -> int
         print(f"Input error: {exc}", file=sys.stderr)
         return 2
 
+    try:
+        from story_gate import check
+        check(args)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+
     info = resolve_transport(
         transport=args.transport,
         colab_bin=args.colab_bin,
@@ -2133,6 +2140,13 @@ def cmd_blender_stills(args: argparse.Namespace, *, runner=subprocess.run) -> in
             print(f"Visual evidence rejected: {exc}", file=sys.stderr)
             return 2
 
+    try:
+        from story_gate import check
+        check(args)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+
     info = resolve_transport(
         transport=args.transport,
         colab_bin=args.colab_bin,
@@ -2273,6 +2287,13 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
         except visual_gate.INVALID as exc:
             print(f"Visual evidence rejected: {exc}", file=sys.stderr)
             return 2
+
+    try:
+        from story_gate import check
+        check(args)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
 
     info = resolve_transport(
         transport=args.transport,
@@ -2429,6 +2450,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--dry-run", action="store_true", help="Validate inputs, compute hashes and print command plan without calling colab")
     p_run.add_argument("--receipt", help="Write hash-bound JSON execution receipt to a new file")
     p_run.add_argument("--overwrite-receipt", action="store_true", help="Allow overwriting an existing receipt file")
+    p_run.add_argument("--story-script", help="Full narration with adjacent independent review")
     p_run.set_defaults(func=cmd_run_ephemeral)
 
     p_st = sub.add_parser("blender-stills", help="Headless packed-.blend Cycles GPU render of selected lookdev stills + tar download + teardown")
@@ -2453,6 +2475,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--dry-run", action="store_true", help="Validate inputs and print plan without allocating a Colab VM")
     p_st.add_argument("--receipt", help="Write hash-bound JSON execution receipt to a new file")
     p_st.add_argument("--overwrite-receipt", action="store_true", help="Allow overwriting an existing receipt file")
+    p_st.add_argument("--story-script", help="Full narration with adjacent independent review")
     p_st.set_defaults(func=cmd_blender_stills)
 
     p_bl = sub.add_parser("blender-render", help="Headless packed-.blend Cycles GPU render + on-VM MP4 encode + teardown")
@@ -2483,6 +2506,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bl.add_argument("--dry-run", action="store_true", help="Validate inputs and print plan without allocating a Colab VM")
     p_bl.add_argument("--receipt", help="Write hash-bound JSON execution receipt to a new file")
     p_bl.add_argument("--overwrite-receipt", action="store_true", help="Allow overwriting an existing receipt file")
+    p_bl.add_argument("--story-script", help="Full narration with adjacent independent review")
     p_bl.set_defaults(func=cmd_blender_render)
 
     return ap

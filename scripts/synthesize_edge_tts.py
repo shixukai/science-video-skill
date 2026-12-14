@@ -258,6 +258,11 @@ def synthesize_edge(
         issue = narration_wording_issue(text)
         if issue:
             raise ValueError(issue)
+    if __package__:
+        from .story_gate import require
+    else:
+        from story_gate import require
+    require(text_file, raw_bytes)
     eff_voice = voice or (defaults["en_speaker"] if is_en else defaults["speaker"])
     eff_rate = rate if rate is not None else defaults["rate"]
     eff_pitch = pitch if pitch is not None else defaults["pitch"]

@@ -53,6 +53,8 @@ class GeminiApiCliTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
+        from tests_story_fixture import fixture
+        self.story = fixture(self.tmp / "story.txt")
         self.fake_bin = self.tmp / "gemini-api"
         self.fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
 
@@ -139,7 +141,7 @@ class GeminiApiCliTests(unittest.TestCase):
     def test_video_blocks_720p_without_allow_proxy_and_supports_dry_run_body_merge(self) -> None:
         err_buf = io.StringIO()
         with mock.patch("sys.stderr", err_buf):
-            rc = gemini_api_cli.main(["--binary", str(self.fake_bin), "video", "steam rising", "--resolution", "720p"])
+            rc = gemini_api_cli.main(["--binary", str(self.fake_bin), "video", "--story-script", str(self.story), "steam rising", "--resolution", "720p"])
         self.assertEqual(rc, 2)
         self.assertIn(">= 1080p", err_buf.getvalue())
 
@@ -155,7 +157,7 @@ class GeminiApiCliTests(unittest.TestCase):
                 [
                     "--binary",
                     str(self.fake_bin),
-                    "video",
+                    "video", "--story-script", str(self.story),
                     "Glass valve opening under heat. Audio: soft glass tap.",
                     "--duration",
                     "8s",
@@ -188,7 +190,7 @@ class GeminiApiCliTests(unittest.TestCase):
                 [
                     "--binary",
                     str(self.fake_bin),
-                    "video",
+                    "video", "--story-script", str(self.story),
                     "Glass valve",
                     "--body",
                     '{"store": false}',
@@ -240,7 +242,7 @@ class GeminiApiCliTests(unittest.TestCase):
                 [
                     "--binary",
                     str(self.fake_bin),
-                    "video",
+                    "video", "--story-script", str(self.story),
                     "High-speed steam valve snap. Audio: crisp metallic click.",
                     "-i",
                     str(large_img),
@@ -289,7 +291,7 @@ class GeminiApiCliTests(unittest.TestCase):
         buf = io.StringIO()
         with mock.patch("sys.stdout", buf):
             rc = gemini_api_cli.main(
-                ["--binary", str(self.fake_bin), "video", "Water boiling", "--out", str(out_mp4), "--receipt", str(receipt)],
+                ["--binary", str(self.fake_bin), "video", "--story-script", str(self.story), "Water boiling", "--out", str(out_mp4), "--receipt", str(receipt)],
                 runner=fake_run,
             )
         self.assertEqual(rc, 1)
@@ -301,7 +303,7 @@ class GeminiApiCliTests(unittest.TestCase):
         err_buf = io.StringIO()
         with mock.patch("sys.stderr", err_buf):
             rc2 = gemini_api_cli.main(
-                ["--binary", str(self.fake_bin), "video", "Water boiling", "--dry-run", "--receipt", str(receipt)],
+                ["--binary", str(self.fake_bin), "video", "--story-script", str(self.story), "Water boiling", "--dry-run", "--receipt", str(receipt)],
                 runner=fake_run,
             )
         self.assertEqual(rc2, 2)
@@ -322,7 +324,7 @@ class GeminiApiCliTests(unittest.TestCase):
                 [
                     "--binary",
                     str(self.fake_bin),
-                    "video",
+                    "video", "--story-script", str(self.story),
                     "Spring latch snapping",
                     "--async",
                     "--shot-id",
@@ -387,7 +389,7 @@ class GeminiApiCliTests(unittest.TestCase):
                 [
                     "--binary",
                     str(self.fake_bin),
-                    "image",
+                    "image", "--story-script", str(self.story),
                     "Macro studio shot of safety hammer hitting tempered bus window, clean upper left sky, no text",
                     "--aspect-ratio",
                     "3:4",
@@ -422,6 +424,8 @@ class GeminiApiCliTests(unittest.TestCase):
         script_txt = self.tmp / "script.en.txt"
         script_txt.write_text("Heat expands the trapped vapor smoothly.\n", encoding="utf-8")
         out_wav = self.tmp / "narration.en.wav"
+        from tests_story_fixture import fixture
+        fixture(script_txt)
         rec_tts = self.tmp / "tts_en_gen.json"
 
         def fake_tts(cmd, **_kwargs):

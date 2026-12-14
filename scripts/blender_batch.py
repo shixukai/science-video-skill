@@ -1120,12 +1120,16 @@ def main(argv=None):
     prepare_parser.add_argument("spec"); prepare_parser.add_argument("job")
     for name in ("run", "worker"):
         p = sub.add_parser(name); p.add_argument("job"); p.add_argument("--resume", action="store_true")
+        p.add_argument("--story-script", required=True)
         p.add_argument("--frames")
         if name == "run": p.add_argument("--blender", required=True)
     args = parser.parse_args(argv)
     if args.command == "prepare":
         result = prepare(args.spec, args.job)
         print(json.dumps({"job": str(Path(args.job).resolve()), "signature": result["signature"]})); return 0
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from story_gate import require
+    require(args.story_script)
     job = read(args.job); verify(job)
     if args.command == "worker":
         print(json.dumps(execute(job, BlenderRenderer(), args.resume, args.frames))); return 0
@@ -1133,6 +1137,7 @@ def main(argv=None):
         raise ValueError("Launch executable differs from the prepared job; prepare a new version")
     command = [str(Path(args.blender).resolve()), "--background", "--factory-startup", "--disable-autoexec",
                "--python-exit-code", "1", "--python", str(Path(__file__).resolve()), "--", "worker", str(Path(args.job).resolve())]
+    command.extend(["--story-script", str(Path(args.story_script).resolve())])
     if args.resume: command.append("--resume")
     if args.frames: command.extend(("--frames", args.frames))
     return subprocess.run(command, check=False).returncode

@@ -56,6 +56,8 @@ Maintained in one Git tree via `scripts/sync_companion_skills.py`:
 
 **Mechanical 3D hard stop.** Follow [mandatory visual evidence](references/visual-gate.md) before spending on stills, presenting work or launching animation. Require reference-backed design, an independent full-size and phone review of real frames and the creator's explicit approval. Any toy-like, unsupported, clipped, hidden or unreadable mechanism fails. A technical audit never certifies appearance.
 
+**STOP before TTS or any render, including stills and hook tests.** An independent reviewer must [pass the complete narrative in order](references/voice-reference.md#check-the-meaning-at-each-pause) using only information already spoken. Require `python scripts/story_gate.py verify PATH` on the exact full script before production. Missing, rejected, incomplete or stale evidence blocks every route. Rewrite and re-review before proceeding. This takes precedence over visual-first scheduling.
+
 Before trimming a hook or synthesizing any narration, [check what a listener hears at each pause](references/voice-reference.md#check-the-meaning-at-each-pause). Keep the action and its subject clear even without the title or picture. Apply this to the whole script, its callbacks and caption breaks. Shorten filler first.
 
 Before showing a topic or locking copy, [read each Chinese title on its own](references/viral-appeal-and-packaging.md#read-each-chinese-title-on-its-own). Name the focal object or phenomenon in the title itself. Keep the host explicit when showing one of its parts. Reject wording that gives a person's action to the equipment or obscures what changed. Preserve natural syntax and the actual observation when shortening.
