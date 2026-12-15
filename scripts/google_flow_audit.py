@@ -870,13 +870,15 @@ def _check_speech_and_holds(
                 }
             )
 
+    ai_reasons = []
+    for words in (script_source_text, "\n".join(str(cue.get("text", "")) for cue in cues)):
+        if issue := narration_wording_issue(words):
+            reason = issue.partition(":")[0]
+            if reason not in ai_reasons:
+                ai_reasons.append(reason)
     if isinstance(script_source_text, str) and script_source_text.strip():
-        ai_reasons = []
         raw_sents = [s.strip() for s in re.split(r"[。！？!?]+", script_source_text) if s.strip()]
         if edition == "zh":
-            if narration_wording_issue(script_source_text) or narration_wording_issue("\n".join(
-                    str(cue.get("text", "")) for cue in cues)):
-                ai_reasons.append("ambiguous_spoken_action")
             if PROMPT_COLON_RE.search(script_source_text):
                 ai_reasons.append("prompt_header_colon")
             if CLICKBAIT_HOOK_RE.search(script_source_text):
@@ -932,14 +934,8 @@ def _check_speech_and_holds(
         blocks = [b.strip() for b in re.split(r"\r?\n\s*\r?\n", script_source_text) if b.strip()]
         if len(blocks) >= 8 and sum(1 for b in blocks if len(b) <= 95) / len(blocks) >= 0.7:
             ai_reasons.append(f"per_shot_paragraph_splitting:{len(blocks)}_blocks")
-        if ai_reasons:
-            flags.append(
-                {
-                    "code": "script_ai_tone_markers",
-                    "edition": edition,
-                    "reasons": ai_reasons,
-                }
-            )
+    if ai_reasons:
+        flags.append({"code": "script_ai_tone_markers", "edition": edition, "reasons": ai_reasons})
 
     _check_world_continuity(episode, edition, flags)
     _check_flow_origin_purity(episode, edition, flags)

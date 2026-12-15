@@ -25,7 +25,7 @@ Set `shotbook.realism.observation_level` before prompting and mark register swit
 | Verified capture (`naked_eye`/`instrument`, `authentic_recording`) | Real user footage with honest crop/speed/grade | Only speed/processing changes (“这段放慢了四倍。”) | Cut generated shots in as capture |
 | Reconstruction (`naked_eye`) | Physically plausible real-time scale | Episode disclosure; name recreations of named events | Present recreation as archive record |
 | Instrument view (`instrument`) | Real instrument markers (see below) | Name tool/speed once (“放慢约三十倍” / “热像仪里越亮越热”) | Impossible depth/color/lighting |
-| Model (`not_observable`) | Non-photographic overlay, clean non-graphic 3D cutaway anchored to host, or explicit exception | “示意一下” / “如果我们能看见水分子……” | Photoreal glossy atoms/fields, or industrial parts standing in for organs |
+| Model (`not_observable`) | Non-photographic overlay, clean non-graphic 3D cutaway anchored to host, or explicit exception | “如果我们能看见水分子……” | Photoreal glossy atoms/fields, or industrial parts standing in for organs |
 
 **Instrument look markers:** high-speed (bright hard light, zero motion blur); time-lapse (locked camera, sweeping shadows); macro (razor-thin focus falloff); optical microscope (flat field, thin plane, real stains); SEM (grayscale, huge depth of field, zero bokeh); thermal (low res, surface emission — glass opaque, steel reflective); Schlieren (uniform field, refractive silhouette, no depth).
 
@@ -60,7 +60,7 @@ Preserve fact-card colors (flames, indicators, spectra, tissues) through grade a
 
 ### Speak the register without slowing the film
 
-Tuck the register cue into an already informative sentence once (“这一下只用了不到十分之一秒——我们把它放慢了大约三十倍。” / “分子看不见，这里先示意一下它们怎么排队。”) rather than burning a beat on a disclaimer.
+Tuck the register cue into an already informative sentence once (“这一下只用了不到十分之一秒——我们把它放慢了大约三十倍。” / “如果能看见水分子，你会发现冰里的分子之间留着空隙。”) rather than adding a [production disclaimer](voice-reference.md#explain-the-effect-not-the-production).
 
 ## Accessibility: make the unfamiliar feel already known
 

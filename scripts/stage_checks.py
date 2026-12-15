@@ -20,7 +20,7 @@ from connection_guard import validate_connection_review
 from feedback_guard import validate_feedback
 from opening_alignment_guard import check_opening_plan, validate_opening_review
 from opening_hook import validate_opening_hook
-from narration_wording import narration_wording_issue
+from narration_wording import narration_wording_issue, production_disclaimer_issue
 from presentation_checks import validate_text_plan, validate_text_review, validate_voice_continuity
 
 def review_identity_errors(qa):
@@ -195,7 +195,10 @@ def _ready_voice_path(checks,narration):
   checks.need(False,str(exc))
   return
  try:
-  checks.voice_evidence({'file':narration.get('script_file'),'sha256':narration.get('script_sha256')},'narration script')
+  script=checks.voice_evidence({'file':narration.get('script_file'),'sha256':narration.get('script_sha256')},'narration script')
+  if script:
+   issue=production_disclaimer_issue(script.read_text(encoding='utf-8-sig'))
+   if issue:checks.need(False,'narration script '+issue)
   before=len(checks.errors)
   path=checks.voice_evidence(audio,'source narration')
   if len(checks.errors)==before:return path
@@ -232,7 +235,13 @@ def _validate_voice_provenance(checks,narration,audio_path):
  if issue:
   checks.errors.append(issue)
   return
- if source=='reuse':return
+ if source=='reuse':
+  # A historical audio hash alone cannot authorize reuse with a revised script.
+  script=narration.get('script_sha256')
+  checks.need(isinstance(script,str) and bool(re.fullmatch(r'[0-9a-f]{64}',script))
+              and narration['reuse_record'].get('script_sha256')==script,
+              'narration: accepted reuse must bind the exact current script_sha256 and audio')
+  return
  if source=='generation_manifest':
   errors=check_voice_segments(narration,checks.root,cloud=cloud,cloud_language=language)
   checks.errors.extend(errors)

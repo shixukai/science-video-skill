@@ -3,7 +3,7 @@ import re
 import html
 import unicodedata
 from task_scope import cover_keys
-from narration_wording import narration_wording_issue
+from narration_wording import narration_wording_issue, production_disclaimer_issue
 from pathlib import Path
 from subject_motion import text as meaningful
 from label_permission_guard import (validate_label_plan, validate_overlay_review, marking_cue,
@@ -59,6 +59,8 @@ def prohibited_cue(item, record, data=None):
     still requires current-media review.
     """
     wording = item.get("text", "")
+    if production_disclaimer_issue(wording):
+        return True
     if isinstance(wording, str) and BANNED_RHETORICAL_RE.search(wording):
         return True
     data = data if isinstance(data, dict) else {}
@@ -123,6 +125,14 @@ def normalized(raw):
 def validate_text_plan(checks):
     from stage_checks import obj, seq, text
     substantive = meaningful
+    # G1: screen any available spoken beats before the formal master exists.
+    excerpts = (obj(obj(shot).get("shotbook")).get("narration_exact_text")
+                for shot in seq(checks.data.get("shots")))
+    narration = obj(checks.data.get("narration"))
+    for words in (checks.data.get("title"), narration.get("text"), narration.get("spoken_text"),
+                  narration.get("script"), "\n".join(s for s in excerpts if text(s))):
+        if issue := production_disclaimer_issue(words):
+            checks.need(False, "planned copy " + issue)
     record = obj(checks.data.get("presentation_text"))
     channels = obj(record.get("channels"))
     checks.need(set(channels) == SURFACES, "presentation text four surface inventory required")
@@ -140,7 +150,7 @@ def validate_text_plan(checks):
         for key in ("text", "necessity", "removal_loss"):
             checks.need(substantive(item.get(key)), "presentation text "+key+" required")
         if text(item.get("text")):
-            checks.need(not prohibited_cue(item, record, checks.data), "presentation text production/material-defect cue requires removal or concise scientific rewrite")
+            checks.need(not prohibited_cue(item, record, checks.data), "presentation text production/material-defect cue: fix the source and preserve required disclosures")
         validate_spatial_text_plan(checks, item)
         if scientific_subject_review(item) or (three_d_text_scope(item, checks.data) and scientific_condition_review(item, record)):
             review = obj(item.get('cue_review'))
@@ -149,12 +159,11 @@ def validate_text_plan(checks):
             checks.evidence(review.get('evidence'), 'scientific subject/condition semantic review')
     for surface in SURFACES:
         channel = obj(channels.get(surface)); state = channel.get("status")
-        if surface in ("voiceover", "caption"):
-            wording = "\n".join(item["text"] for item in found.values()
-                                if item.get("surface") == surface and text(item.get("text")))
-            issue = narration_wording_issue(wording)
-            if issue:
-                checks.need(False, "presentation " + surface + " " + issue)
+        wording = "\n".join(item["text"] for item in found.values()
+                            if item.get("surface") == surface and text(item.get("text")))
+        screen = narration_wording_issue if surface in ("voiceover", "caption") else production_disclaimer_issue
+        if issue := screen(wording):
+            checks.need(False, "presentation " + surface + " " + issue)
         checks.need(state in ("present", "absent") and substantive(channel.get("note")), "presentation text explicit channel coverage required: "+surface)
         checks.need((state == "present") == (surface in surfaces), "presentation text channel/item inventory conflicts: "+surface)
     required = record.get("required_notices")

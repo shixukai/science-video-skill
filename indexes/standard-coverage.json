@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "94d067270c0fbf0e36ca877dd8799568e91f16d0544bae1d5c8f9d6c683e1891",
+      "sha256": "22abb5dfb923b1a07a8e165747d1de239e879ba7eb2c5a8fe209c466e127a2e7",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
@@ -332,13 +332,14 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "f3a1683f81022c552ea82384d0a0979ad98e147a01d472082c6fea6e1bf046ae",
+      "sha256": "9b29d5728840c5bfff4d41bafcfc06741e3b118403cddbe6de49769fff3fa9b9",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",
         "check-the-script-before-full-episode-synthesis",
         "check-the-meaning-at-each-pause",
         "edit-narration-and-dialogue-for-the-ear",
+        "explain-the-effect-not-the-production",
         "reuse-the-accepted-voice-before-making-new-auditions",
         "continuous-narration-and-synthesis-units",
         "one-narration-master-and-one-shared-processing-chain",
@@ -417,7 +418,7 @@
     {
       "owner_id": "realism",
       "file": "references/realistic-direction.md",
-      "sha256": "69e8dc0de4b289168011baa80fabb504a07d09d4e72a08abb30bf0ad875503e2",
+      "sha256": "9fcc3004b84d08941e4a15e43e81fdb9d2c09854fdc0a5782501b90d0416e2b4",
       "anchors": [
         "realistic-direction-honest-clear-told-heard-paced-and-finished",
         "use-this-page-by-stage",
@@ -512,7 +513,7 @@
     {
       "owner_id": "engineering",
       "file": "references/visual-gate.md",
-      "sha256": "96951216a80dcd2a89cb605c859f136a551f56cd27feaf24cebd10232b7deadd",
+      "sha256": "537085837aae068cdf43df4c0359ffc198a728062b1c5c636b107184f580dfac",
       "anchors": [
         "mandatory-visual-review-for-mechanical-3d",
         "before-spending-gpu-time",

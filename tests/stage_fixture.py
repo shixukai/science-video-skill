@@ -45,7 +45,8 @@ def upgrade(data,root,schema='canonical'):
  audio=next((a for a in d.get('assets',[]) if a.get('id')==d['narration'].get('asset_id')),None)
  if audio:
   d['narration']['audio_sha256']=gates.file_digest(root/audio['file'])
-  d['narration']['reuse_record']={'status':'previously_accepted','reference':'synthetic test declaration only, not real acceptance','audio_sha256':d['narration']['audio_sha256']}
+  d['narration']['reuse_record']={'status':'previously_accepted','reference':'synthetic test declaration only, not real acceptance',
+                                  'audio_sha256':d['narration']['audio_sha256'],'script_sha256':d['narration']['script_sha256']}
  alignment=d['topic_alignment'];alignment['main_scope_ids']=[x['id'] for x in d['topic']['current']['required_scope']]
  # The technical packet may collapse a paper plan to one synthetic shot. Bind
  # its interest design to that synthetic coverage, never the original media.

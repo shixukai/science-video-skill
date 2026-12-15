@@ -3,6 +3,12 @@ import re
 import unicodedata
 
 
+if __package__:
+    from .narration_wording import production_disclaimer_issue
+else:
+    from narration_wording import production_disclaimer_issue
+
+
 # Check clause starts so an explicit actor or beneficiary (给自行车换大盘)
 # stays intact. A machine doing something it actually does is a valid subject.
 _MISPLACED_ACTOR = re.compile(
@@ -32,6 +38,8 @@ def _compact(text):
 
 def title_wording_issue(*fields, title_subject=None):
     """Check the actual title independently of its cover, topic label and search terms."""
+    if issue := production_disclaimer_issue("\n".join(f for f in fields if isinstance(f, str))):
+        return issue
     if title_subject is not None:
         if not isinstance(title_subject, str) or not _compact(title_subject) or title_subject.lstrip().startswith("<"):
             return "title wording requires a concrete everyday name in title_subject"

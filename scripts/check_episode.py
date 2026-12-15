@@ -701,6 +701,7 @@ VALIDATION_RESOURCE_PATHS = (
     "scripts/visual_gate.py",
     "scripts/scene_context_guard.py",
     "scripts/stage_checks.py",
+    "scripts/story_gate.py",
     "scripts/subject_motion.py",
     "scripts/task_scope.py",
     "scripts/title_wording.py",

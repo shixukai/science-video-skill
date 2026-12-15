@@ -7,6 +7,12 @@ import re
 import sys
 
 
+if __package__:
+    from .narration_wording import production_disclaimer_issue
+else:
+    from narration_wording import production_disclaimer_issue
+
+
 def need(condition, detail):
     if not condition:
         raise ValueError("STORY BLOCKED: " + detail)
@@ -28,6 +34,9 @@ def substantive(value):
 
 def draft(script, raw):
     text = raw.decode("utf-8-sig").strip()
+    # Also rerun on verify: even a matching, previously passed review can be stale.
+    if issue := production_disclaimer_issue(text):
+        raise ValueError("STORY BLOCKED: " + issue)
     clauses = [x.strip() for x in re.split(r"(?<=[，。！？；：、,!?;:])|(?<=\.)\s+|\n+", text) if x.strip()]
     need(clauses, "empty script")
     return dict(schema=1, script=script.name, sha256=hashlib.sha256(raw).hexdigest(),

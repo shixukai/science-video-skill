@@ -46,8 +46,10 @@ import tempfile
 
 if __package__:
     from .title_wording import title_wording_issue
+    from .narration_wording import production_disclaimer_issue
 else:
     from title_wording import title_wording_issue
+    from narration_wording import production_disclaimer_issue
 
 CLOSING = set("，。！？、；：,.!?;:”’）)》」』】…—%")
 OPENING = set("“‘（(《「『【")
@@ -166,6 +168,8 @@ def parse_captions(path):
     for (a0, a1, _), (b0, _, _) in zip(out, out[1:]):
         if b0 < a1 - 0.001:
             raise ValueError("overlapping caption cues at %.3f s; fix the formal caption source" % b0)
+    if issue := production_disclaimer_issue("\n".join(body for _, _, body in out)):
+        raise ValueError(issue)
     return out
 
 
