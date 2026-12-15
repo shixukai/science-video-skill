@@ -467,7 +467,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "6ff56c385ebcc792b61700a9fe1004ddc52bc3d06eb90ea50048a420953189f4",
+      "sha256": "ecd875ec7551362cc75f3fc2c10b2dec92edcac86fcd8f1f01bbe0c743086800",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft-v20",
         "five-iron-laws-of-controlled-3d-zero-exceptions",
@@ -493,7 +493,7 @@
     {
       "owner_id": "engineering",
       "file": "references/blender-execution.md",
-      "sha256": "d058fa87d314756565a84efa285cb6683821be012694974e45b1fecc23b03da4",
+      "sha256": "31a89f7021a8980f40c28645f3ebe7028c36132ee3029c365d3465e8ae866f09",
       "anchors": [
         "reusable-blender-sequence-execution",
         "prepare-one-job-per-shot-or-coherent-scene",
@@ -512,10 +512,11 @@
     {
       "owner_id": "engineering",
       "file": "references/visual-gate.md",
-      "sha256": "51f15e0971ec70c3cbc7af378eca51f770cb54d0bdbce3702ece12163b24d70c",
+      "sha256": "96951216a80dcd2a89cb605c859f136a551f56cd27feaf24cebd10232b7deadd",
       "anchors": [
         "mandatory-visual-review-for-mechanical-3d",
         "before-spending-gpu-time",
+        "first-frame-host-check",
         "independent-review-before-presentation",
         "approval-and-invalidation"
       ]
@@ -523,7 +524,7 @@
     {
       "owner_id": "tools",
       "file": "references/tool-routing.md",
-      "sha256": "d18357c21b6ec7baf554b977708a9917701efd7d23596cd729887bfda69b508d",
+      "sha256": "a14563f5e952af82dc0d20f15affcbc701eeb1e01ef23209c7cc7ed3b7d09386",
       "anchors": [
         "invoke-tools-by-production-scenario",
         "lock-the-primary-tool-by-final-film-style",

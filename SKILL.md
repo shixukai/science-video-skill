@@ -11,7 +11,7 @@ description: Plan, produce, review or repair science videos, covers and 3D asset
 
 **Default on every route: [layered 2.5D environments](references/visual-system.md#layered-environment).** For every body shot, build and inspect distinct near and far setting layers. Keep the real subject and its required medium. If a shot cannot meet the standard, redesign it or stop for the user's explicit scoped downgrade; never infer one from cost, a route choice or a deadline.
 
-**Colab preflight for controlled 3D.** Before GPU stills, freeze the episode at G1, pass the complete G1 checker and bind both files to the [visual plan](references/visual-gate.md). Require independent review of the actual setting, host continuity and silent cause and effect before presenting any sample. A mesh audit alone never permits presentation.
+**Colab preflight for controlled 3D.** Before GPU stills, freeze the episode at G1, pass the complete G1 checker and bind both files to the [visual plan](references/visual-gate.md). Render only the intact opening until its [independent photo comparison](references/visual-gate.md#first-frame-host-check) passes. Still require full visual review before presentation; a mesh audit proves no likeness.
 
 **The setting must support the action.** Explain why the subject is there, how it is supported, and what drives it. For every route, review the scene muted without captions or decorative graphics: if the viewer cannot identify the causal action or changed condition, restage it before polishing the scene. An explanatory insert may inherit the context from its adjacent shot only through a clear continuity cue. For a mechanism installed in a larger object, [show the complete host, attached part and local reveal](references/engineering-blender.md#scene-logic-and-assembly-continuity) in that order. Check the return to the intact host. A scenic background cannot justify a floating mechanism, missing structure or an unexplained disassembly. Repair these before showing the sample.
 
@@ -131,7 +131,9 @@ Use [brief-template.md](assets/brief-template.md), [episode-template.json](asset
     python -X utf8 scripts/topic_index.py status
     python -X utf8 scripts/topic_index.py index-add --topic <topic> --title <title> --slug <slug> --status <status>
     python -X utf8 scripts/colab_cli.py audit-blend --blend <packed.blend> --shards 2 --strict --report <new-audit.json>
-    python -X utf8 scripts/colab_cli.py blender-stills -s <session> --blend <packed.blend> --visual-plan plan.json --frames <spec> --out-dir <stills-dir> --receipt <new-stills.json>
+    python -X utf8 scripts/colab_cli.py blender-stills -s <session> --blend <packed.blend> --visual-plan plan.json --frames <first> --story-script <script> --out-dir <first-dir> --receipt <new-first.json>
+    python -X utf8 scripts/visual_gate.py host host-review.json
+    python -X utf8 scripts/colab_cli.py blender-stills -s <session> --blend <packed.blend> --visual-plan plan.json --host-review host-review.json --frames <later> --story-script <script> --out-dir <stills-dir> --receipt <new-stills.json>
     python -X utf8 scripts/build_visual_review.py beat-board --stills-dir <preflight-stills-dir> --captions <captions.srt> --fps 30 --output <new-beat-board-dir>
     python -X utf8 scripts/render_gate.py lock <absolute-episode-directory>/skill-lock.json
     python -X utf8 scripts/render_gate.py run <episode.json> --phase roughcut|sample|full --shot-ids SH1,SH2 --output <out.mp4> --receipt <new-receipt.json>

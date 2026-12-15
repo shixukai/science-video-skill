@@ -16,11 +16,17 @@
       "source": "",
       "match": ""
     },
+    "host": {"frame": null, "shot_id": "", "scope": "", "subject": ""},
     "look": {
       "file": "",
       "sha256": "",
       "source": "",
-      "match": ""
+      "match": "",
+      "kind": "real_photo",
+      "photo_subject": "",
+      "equivalence_basis": "",
+      "rights": {"status": "pending", "evidence": "", "scope": ""},
+      "targets": {"silhouette": "", "construction": "", "materials": "", "scale": ""}
     },
     "cutaway": null,
     "mounting": "",
@@ -28,7 +34,26 @@
     "material_targets": "",
     "audit_changes": ""
   },
+  "host-review.json": {
+    "plan": {"file": "plan.json", "sha256": ""},
+    "stills": {"file": "", "sha256": ""},
+    "frame": {"file": "", "sha256": "", "shot_id": ""},
+    "look_sha256": "",
+    "producer": "",
+    "reviewer": "",
+    "decision": "pending",
+    "blockers": [],
+    "unannotated": false,
+    "phone_width": null,
+    "checks": {
+      "silhouette": {"full": "", "phone": "", "decision": "pending", "defects": []},
+      "construction": {"full": "", "phone": "", "decision": "pending", "defects": []},
+      "materials": {"full": "", "phone": "", "decision": "pending", "defects": []},
+      "scale": {"full": "", "phone": "", "decision": "pending", "defects": []}
+    }
+  },
   "review.json": {
+    "host_review": {"file": "host-review.json", "sha256": ""},
     "plan": {
       "file": "",
       "sha256": ""

@@ -2128,14 +2128,27 @@ def cmd_blender_stills(args: argparse.Namespace, *, runner=subprocess.run) -> in
         print(f"Input error: Receipt file already exists (use a new receipt filename): {receipt_path}", file=sys.stderr)
         return 2
 
-    visual_hash = None
+    visual_hash = host_hash = None
     if not args.dry_run:
         try:
             visual_gate.require(args.visual_plan, "--visual-plan required before GPU allocation")
             visual_gate.require(len(frame_items) <= 8, "sparse stills only, maximum eight diagnostic frames")
             visual_path = Path(args.visual_plan).resolve()
-            visual_gate.plan(visual_path, blend_path)
             visual_hash = sha256_file(visual_path)
+            if args.host_review:
+                host_path = Path(args.host_review).resolve()
+                host_hash = sha256_file(host_path)
+                host = visual_gate.host_review(host_path, blend_path, expected_plan=visual_path)
+                visual_gate.require(host["plan"]["sha256"] == visual_hash and sha256_file(host_path) == host_hash,
+                                    "host review or plan changed during preflight")
+                first = visual_gate.read(visual_path)["host"]["frame"]
+                numbers = {number for _, number in frame_items}
+                visual_gate.require(min(numbers) > first and len(numbers) == len(frame_items),
+                                    "reuse the reviewed opening; select unique follow-up frames")
+            else:
+                design = visual_gate.plan(visual_path, blend_path)
+                visual_gate.require(len(frame_items) == 1 and frame_items[0][1] == design["host"]["frame"],
+                                    "only the first host frame is allowed without --host-review")
         except visual_gate.INVALID as exc:
             print(f"Visual evidence rejected: {exc}", file=sys.stderr)
             return 2
@@ -2211,6 +2224,7 @@ def cmd_blender_stills(args: argparse.Namespace, *, runner=subprocess.run) -> in
                     "blender_stills": {
                         "blend": str(blend_path),
                         "visual_plan_sha256": visual_hash,
+                        "host_review_sha256": host_hash,
                         "out_dir": str(out_dir),
                         "frames": [[stem, fnum] for stem, fnum in frame_items],
                         "width": args.width,
@@ -2457,6 +2471,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("-s", "--session", required=True, help="Explicit unique session name")
     p_st.add_argument("--blend", required=True, help="Self-contained packed .blend file to upload")
     p_st.add_argument("--visual-plan", help="Required for live jobs. See references/visual-gate.md")
+    p_st.add_argument("--host-review", help="Passed host evidence required for any live still after the opening")
     p_st.add_argument("--frames", required=True, help="Comma-separated frame ints or label:frame pairs (e.g. '16,84,200' or 'hook:16,shatter:84')")
     p_st.add_argument("--out-dir", required=True, help="Local destination directory for unpacked PNG stills")
     p_st.add_argument("--gpu", default="A100", help="Colab GPU accelerator (T4, L4, G4, A100, H100)")

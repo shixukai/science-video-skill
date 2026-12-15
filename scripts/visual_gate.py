@@ -16,7 +16,12 @@ def digest(path):
 
 
 def read(path):
-    value = json.loads(path.read_text(encoding="utf-8-sig"))
+    def unique(pairs):
+        record = dict(pairs)
+        require(len(record) == len(pairs), f"ambiguous evidence in {path.name}")
+        return record
+
+    value = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
     require(isinstance(value, dict), f"expected JSON object in {path.name}")
     return value
 
@@ -86,14 +91,53 @@ def scene_identity(data):
     bg = dict(design.get("cinematic_2d_background", {}))
     bg.pop("review", None)
     hook = data.get("topic_alignment", {}).get("opening", {}).get("hook", {})
-    return (design.get("production_route"), design.get("scene_context"), bg,
+    return (data.get("episode_id"), design.get("production_route"), design.get("scene_context"), bg,
             tuple(hook.get(key) for key in ("host_relation", "host_system", "whole_to_part_bridge")))
+
+
+HOST_CHECKS = ("silhouette", "construction", "materials", "scale")
+
+
+def independent(packet, snapshot):
+    reviewer, producer = packet["reviewer"], packet["producer"]
+    require(all(isinstance(x, str) and x.strip().casefold() not in ("", "unknown", "pending", "tbd", "none", "n/a")
+                for x in (reviewer, producer)) and reviewer.strip().casefold() != producer.strip().casefold(),
+            "named independent reviewer required")
+    require(producer == snapshot["brief"]["roles"]["producer"], "G1 producer mismatch")
+    require(packet["decision"] == "pass" and packet["blockers"] == [], "independent review blocked")
+
+
+def host_targets(data, audit, snapshot):
+    from scene_context_guard import concrete, three_d
+    require(isinstance(data.get("host"), dict), "refresh plan.json with the opening host and photo targets")
+    host, look = data["host"], data["look"]
+    first = audit["summary"]["camera_staging"]["frame_start"]
+    require(type(first) is int and first >= 0 and type(host["frame"]) is int and host["frame"] == first,
+            "use the audited scene start for the intact host")
+    require(look["kind"] == "real_photo" and look["rights"]["status"] == "cleared",
+            "cleared real appearance photograph required")
+    for key in ("evidence", "scope"):
+        note(look["rights"][key], "look rights " + key)
+    require(host["shot_id"] in {s["id"] for s in snapshot["shots"] if three_d(s)},
+            "bind the audited opening to a frozen 3D shot")
+    require(host["scope"] in ("specific_variant", "representative_class")
+            and concrete(host["subject"]) and concrete(look["photo_subject"]),
+            "specify the host and photographed subject")
+    if host["scope"] == "specific_variant":
+        require(host["subject"].strip().casefold() == look["photo_subject"].strip().casefold(),
+                "photograph must match the exact host variant")
+    else:
+        note(look["equivalence_basis"], "class match source, shared features and limits")
+    targets = look["targets"]
+    require(isinstance(targets, dict) and set(targets) == set(HOST_CHECKS)
+            and len({note(targets[key], key) for key in HOST_CHECKS}) == len(HOST_CHECKS),
+            "distinct appearance targets required")
 
 
 def plan(path, blend=None):
     data = read(path)
     root = path.parent
-    g1_scene(root, data)
+    snapshot = g1_scene(root, data)
     actual = evidence(root, data["blend"])
     require(actual.suffix.lower() == ".blend" and (blend is None or actual == blend.resolve()),
             "review must match the packed Blender input")
@@ -103,15 +147,77 @@ def plan(path, blend=None):
             and audit["blend"]["sha256"] == data["blend"]["sha256"],
             "strict industrial audit missing, failed or for a different blend")
     require(data["cutaway"] is True or data["cutaway"] is False, "declare cutaway")
+    references = set()
     for field in ("engineering", "look"):
         ref = data[field]
-        picture(evidence(root, ref))
+        references.add(picture(evidence(root, ref)))
         note(ref["source"], field + " source")
         note(ref["match"], field + " reference comparison")
-    require(data["engineering"]["sha256"] != data["look"]["sha256"], "separate engineering and look evidence")
+    require(len(references) == 2 and data["engineering"]["sha256"] != data["look"]["sha256"],
+            "separate engineering and look evidence")
+    host_targets(data, audit, snapshot)
     for field in ("mounting", "motion_chain", "material_targets", "audit_changes"):
         note(data[field], field)
     return data
+
+
+def still_exports(receipt, design, plan_sha, host_sha):
+    """Only one checked host render may come from outside the follow-up batch."""
+    job, node = receipt["blender_stills"], receipt["compute_node"]
+    require(receipt["source_id"] == "google-colab-cli" and node["selected"] == "colab_cli"
+            and node["access_mode"] == "google_colab_cli" and receipt["status"] == "completed"
+            and receipt["dry_run"] is False and receipt["exec_returncode"] == 0
+            and job["proxy_mode"] is False and (job["width"], job["height"]) == (1920, 1080)
+            and job["visual_plan_sha256"] == plan_sha and job["host_review_sha256"] == host_sha
+            and [r["sha256"] for r in receipt["uploads"]] == [design["blend"]["sha256"]],
+            "completed HD Colab still receipt for this plan, blend and host review required")
+    frames, exports = job["frames"], receipt["extracted_stills"]
+    require(isinstance(frames, list) and isinstance(exports, list) and 1 <= len(frames) == len(exports) <= 8,
+            "incomplete sparse still exports")
+    first = design["host"]["frame"]
+    if host_sha is None:
+        require(len(frames) == 1, "host receipt must be a single diagnostic")
+    downloads = {(row["local"], row["sha256"]) for row in receipt["downloads"]}
+    by_number = {}
+    for (stem, number), row in zip(frames, exports):
+        require(type(number) is int and (number == first if host_sha is None else number > first)
+                and number not in by_number, "unexpected or repeated still frame")
+        require(row["file"].replace("\\", "/").split("/")[-1] == stem + ".png"
+                and (row["file"], row["sha256"]) in downloads, "still must match the actual download")
+        by_number[number] = row["sha256"]
+    return set(by_number.values())
+
+
+def host_review(path, blend=None, *, expected_plan=None):
+    """Validate the independent first-frame evidence; never grant creator approval."""
+    path = path.resolve()
+    root, record = path.parent, read(path)
+    plan_file = evidence(root, record["plan"])
+    require(expected_plan is None or plan_file == expected_plan, "host review belongs to another plan")
+    design = plan(plan_file, blend)
+    snapshot = read(evidence(plan_file.parent, design["g1_episode"]))
+    independent(record, snapshot)
+    frame, look = record["frame"], design["look"]
+    require(record["look_sha256"] == look["sha256"] and record["unannotated"] is True
+            and record["phone_width"] == 390 and frame["shot_id"] == design["host"]["shot_id"]
+            and set(frame) == {"file", "sha256", "shot_id"},
+            "review the actual photo and unannotated opening at full and phone width")
+    exports = still_exports(read(evidence(root, record["stills"])), design, record["plan"]["sha256"], None)
+    require(frame["sha256"] in exports, "host absent from first-frame receipt")
+    signature = picture(evidence(root, frame), hd=True)
+    require(all(signature != picture(evidence(plan_file.parent, design[key])) for key in ("look", "engineering")),
+            "a reference cannot stand in for the host render")
+    checks = record["checks"]
+    require(isinstance(checks, dict) and set(checks) == set(HOST_CHECKS), "missing or unexpected host checks")
+    seen = {note(value, key) for key, value in look["targets"].items()}
+    for key in HOST_CHECKS:
+        row = checks[key]
+        require(row["decision"] == "pass" and row["defects"] == [], "unresolved host " + key)
+        for size in ("full", "phone"):
+            finding = note(row[size], key + "." + size)
+            require(finding not in seen, "copied host target or finding: " + key)
+            seen.add(finding)
+    return record
 
 
 def review(path, blend=None, *, approved=True):
@@ -119,13 +225,17 @@ def review(path, blend=None, *, approved=True):
     root = path.parent
     packet = read(path)
     plan_file = evidence(root, packet["plan"])
-    design = plan(plan_file, blend)
+    require(isinstance(packet.get("host_review"), dict), "missing host_review: review the opening separately")
+    host = host_review(evidence(root, packet["host_review"]), blend, expected_plan=plan_file)
+    design = read(plan_file)
     snapshot = read(evidence(plan_file.parent, design["g1_episode"]))
-    from scene_context_guard import environment_modes, ids, layer_notes, validate_downgrades
+    from scene_context_guard import environment_modes, ids, layer_notes, three_d, validate_downgrades
     require(ids(packet["shot_ids"]) and packet["shot_ids"], "unique shot IDs required")
     covered = set(packet["shot_ids"])
     planned = {s["id"] for s in snapshot["shots"]}
     require(covered <= planned, "review shots missing from G1")
+    opening = next((s["id"] for s in snapshot["shots"] if s["id"] in covered and three_d(s)), None)
+    require(host["frame"]["shot_id"] == opening, "host must open this reviewed 3D family")
     layered = {sid for sid, mode in environment_modes(snapshot).items() if mode == "layered"}
     if blend is not None:
         # CLI frame numbers are not a verified shot boundary inside the packed scene.
@@ -134,14 +244,8 @@ def review(path, blend=None, *, approved=True):
         checks = Checks(snapshot, plan_file.parent)
         validate_downgrades(checks, "episode")
         require(not checks.errors, " | ".join(checks.errors))
-    receipt = read(evidence(root, packet["stills"]))
-    job = receipt["blender_stills"]
-    require(receipt["status"] == "completed" and receipt["dry_run"] is False
-            and job["proxy_mode"] is False and (job["width"], job["height"]) == (1920, 1080)
-            and job["visual_plan_sha256"] == digest(plan_file)
-            and [r["sha256"] for r in receipt["uploads"]] == [design["blend"]["sha256"]],
-            "real HD still receipt for this design and blend required")
-    exported = {r["sha256"] for r in receipt["extracted_stills"]}
+    exported = still_exports(read(evidence(root, packet["stills"])), design,
+                             packet["plan"]["sha256"], packet["host_review"]["sha256"])
     report = read(evidence(root, packet["cover_report"]))
     cover = evidence(root, packet["cover"])
     require(report["files"]["export"]["sha256"] == digest(cover)
@@ -153,7 +257,12 @@ def review(path, blend=None, *, approved=True):
     roles, observations = set(), set()
     for frame in frames:
         image = evidence(root, frame)
-        require(frame["sha256"] in exported, "frame absent from Colab receipt: " + image.name)
+        if frame["role"] == "host":
+            require(frame["sha256"] == host["frame"]["sha256"]
+                    and frame["shot_id"] == host["frame"]["shot_id"] and frame["shot_id"] in covered,
+                    "reuse only the reviewed first-frame host in its reviewed shot")
+        else:
+            require(frame["sha256"] in exported, "frame absent from Colab receipt: " + image.name)
         signature = picture(image, hd=True)
         require(signature not in pixels, "repeated image: " + image.name)
         pixels.add(signature)
@@ -175,11 +284,7 @@ def review(path, blend=None, *, approved=True):
                 points.add(tuple(point))
             require(len(points) == 4, "mark four distinct visible features on one frame")
     require({"host", "mechanism", "result"} <= roles, "host, mechanism and result required")
-    reviewer, producer = packet["reviewer"], packet["producer"]
-    require(all(isinstance(x, str) and x.strip().lower() not in ("", "unknown", "pending", "tbd")
-                for x in (reviewer, producer)) and reviewer.strip().casefold() != producer.strip().casefold(),
-            "named independent reviewer required")
-    require(packet["decision"] == "pass" and packet["blockers"] == [], "independent review blocked")
+    independent(packet, snapshot)
     checks = ["mounting", "motion_chain", "occlusion", "materials", "lighting", "muted_phone", "cover_read",
               "visible_environment", "host_continuity", "silent_causality"]
     if covered & layered:
@@ -200,7 +305,6 @@ def review(path, blend=None, *, approved=True):
         value = note(result["observation"], field)
         require(value not in observations, "duplicate finding: " + field)
         observations.add(value)
-    require(producer == snapshot["brief"]["roles"]["producer"], "G1 producer mismatch")
     if approved:
         approval = read(evidence(root, packet["approval"]))
         require(approval["decision"] == "approve_visuals" and approval["role"] == "user"
@@ -237,7 +341,7 @@ def episode(checks):
                 packet = review(path)
                 planned = evidence(path.parent, packet["plan"])
                 snapshot = read(evidence(planned.parent, read(planned)["g1_episode"]))
-                require(scene_identity(snapshot) == scene_identity(data), "scene or background changed since G1")
+                require(scene_identity(snapshot) == scene_identity(data), "episode, scene or background changed since G1")
                 require(packet["producer"] == data["brief"]["roles"]["producer"], "producer identity mismatch")
                 ids = packet["shot_ids"]
                 require(isinstance(ids, list) and ids, "identify reviewed shots")
@@ -250,13 +354,16 @@ def episode(checks):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("plan", "present", "verify"))
+    parser.add_argument("mode", choices=("plan", "host", "present", "verify"))
     parser.add_argument("file", type=Path)
     args = parser.parse_args()
     try:
         if args.mode == "plan":
             plan(args.file.resolve())
-            print("Design evidence checked. Sparse stills only.")
+            print("Design evidence checked. One internal opening frame only.")
+        elif args.mode == "host":
+            host_review(args.file)
+            print("Host evidence checked. Follow-up stills only; no creator approval.")
         else:
             packet = review(args.file, approved=args.mode == "verify")
             print(args.mode, review_id(packet), "Evidence only. Confirm actual viewing and creator message.")
