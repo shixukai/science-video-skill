@@ -109,7 +109,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "dcbe4c4479522f2826794300415472afd8617af144657dba29079c65ec681734",
+      "sha256": "855a5301af1ec0ef62a963ee4481a8c27112e89a03f391ecf3fce26c441e39e8",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -197,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "033bbfe4d75d47d0ffbd2f3c235e3aec82d17227ddf3048c286a2f4e95582110",
+      "sha256": "ca60f25dc9fb0aaf79c6969714002d758cda43a6d28d59081e5120937a8fd9fa",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
@@ -264,7 +264,7 @@
     {
       "owner_id": "visual",
       "file": "references/annotation-style.md",
-      "sha256": "5813952e5b49342b4210938461bd885437d583eb5ad68fdf7404dd934b3157e3",
+      "sha256": "e9e1c0665d15c887777012bd6b3034bf19309d00684d1471611daff5bd5f194e",
       "anchors": [
         "video-guidance-graphics-precision-technical-annotations",
         "scope-and-approval",
@@ -301,10 +301,11 @@
     {
       "owner_id": "visual",
       "file": "references/spatial-typography.md",
-      "sha256": "120a3a7b8c331f574c8b670ca3f867ee8d43721874b2e88d497c9070f7649ece",
+      "sha256": "2ee7276a52c1d5f8d53398ae27ab54740addce02ab7529b4fdeafd5ab3aad5c2",
       "anchors": [
         "letter-markers-only-in-3d-picture",
         "scope-and-prohibition",
+        "authentic-built-in-instrument-readouts-diegetic-displays",
         "apply-current-corrections-before-showing-previews",
         "build-permitted-letters-in-space",
         "reuse-the-existing-inventory-and-actual-review",
@@ -373,7 +374,7 @@
     {
       "owner_id": "quality",
       "file": "references/quality-acceptance.md",
-      "sha256": "e7453f0d95641ff2e55f60beaed753dca0cd7a69c5019c162efc8806bd1a89e3",
+      "sha256": "8d140268dd263ecb3258231f900acb0f34f5e57e58c8013271d0fe779e3810ac",
       "anchors": [
         "quality-acceptance-references-behavior-evidence-and-return-conditions",
         "establish-traceable-references-first",
@@ -466,7 +467,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "714716552c089890231070119478e90a0e4e42d9e4f25e3ba2bee6ab6b53f6ca",
+      "sha256": "6ff56c385ebcc792b61700a9fe1004ddc52bc3d06eb90ea50048a420953189f4",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft-v20",
         "five-iron-laws-of-controlled-3d-zero-exceptions",
@@ -492,7 +493,7 @@
     {
       "owner_id": "engineering",
       "file": "references/blender-execution.md",
-      "sha256": "ffb01d7e8b85aa633f1228af3df8223e5ca14376fa07bbedf5717d0ddb7afc94",
+      "sha256": "d058fa87d314756565a84efa285cb6683821be012694974e45b1fecc23b03da4",
       "anchors": [
         "reusable-blender-sequence-execution",
         "prepare-one-job-per-shot-or-coherent-scene",

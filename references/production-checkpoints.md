@@ -50,7 +50,7 @@ Write each semantic section as: **narration sentence → object/relationship →
 | Object / component / “这里” | Make the referent identifiable first (framing, emphasis, or nearby marker) | Reframe if too small, ambiguous, or occluded; recheck audio timing |
 | Change / comparison / evidence | Show actual process, controlled conditions, connections, or common scale | Rebuild states if only captions change or results appear prematurely |
 | Position / orientation / viewpoint | Anchor axes and direction to physical objects before switching views | Restore locating cues if viewpoint shift breaks recognition |
-| In-picture text | 3D permits single-letter markers only; non-3D uses concise needed labels only ([text purposes](visual-system.md#visible-text-purposes-and-production-excuses), [3D single-letter rule](spatial-typography.md)) | Delete prohibited plaques/excuses while keeping synchronized captions |
+| In-picture text | 3D permits only single-letter markers or authentic built-in diegetic instrument numeric readouts (`kind=instrument_readout`); non-3D uses concise needed labels only ([text purposes](visual-system.md#visible-text-purposes-and-production-excuses), [3D spatial typography](spatial-typography.md)) | Delete prohibited plaques/excuses while keeping synchronized captions |
 | Cross-shot / scale / analogy joins | Keep a trackable anchor or explicit old→new mapping | Reorder adjacent beats together; connective words cannot bridge a visual gap |
 
 Mute first to check visual locating, then review with sound at normal speed. Fix broken explanation in the storyboard rather than patching captions.

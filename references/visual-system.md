@@ -115,7 +115,7 @@ Keep all necessary text phone-readable using legally obtained editable fonts (ne
 ### Body Auxiliary Text: Use and Hold
 
 - **No upper-left or upper-right scene descriptions in body shots** (no shot titles, process tags, or recurring corner chapter badges; chapter overviews belong only in dedicated transition frames).
-- **3D routes:** Prohibit all explanatory picture text (words, units, plaques); allow ONLY necessary single-letter spatial markers under [spatial typography](spatial-typography.md) while keeping synchronized captions 2D.
+- **3D routes:** Prohibit all explanatory picture text (words, phrases, plaques, floating callout numbers); allow ONLY necessary single-letter spatial markers or authentic built-in diegetic instrument numeric readouts (`kind=instrument_readout`, `representation=physical_surface`) under [spatial typography](spatial-typography.md) while keeping synchronized captions 2D.
 - **Non-3D routes:** Apply the deletion test — add concise auxiliary labels/units/conditions ONLY when removing them loses information needed for the current observation (never duplicate spoken narration or label obvious views).
 - **Readable dwell:** Respect `audience_text.auxiliary_reading` floors in [production policy](../config/production-policy.json) as one continuous, stable, legible reading interval (excluding entrance/exit animation or occlusion). Verify at normal speed and phone scale without pausing.
 

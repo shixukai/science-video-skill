@@ -585,6 +585,39 @@ class NecessaryTextTests(unittest.TestCase):
         self.observe()
         self.assertEqual(self.overlay(), [])
 
+    def test_diegetic_instrument_readout_allows_bound_physical_numeric_display_and_blocks_prose(self):
+        self.three_d()
+        asset_ref = self.write('scale_model.blend', 'BLENDER_V100')
+        self.data['assets'] = [{'id': 'A1', 'kind': 'model_3d', **asset_ref}]
+        self.data['shots'][0]['asset_ids'] = ['A1']
+        self.manifest['sources'].append({'id': 'M1', 'kind': 'footage', 'asset_id': 'A1', **asset_ref})
+        self.item.update(
+            kind='instrument_readout',
+            representation='physical_surface',
+            source_asset_id='A1',
+            instrument_surface='electronic kitchen scale front recessed 7-segment LED display',
+        )
+        for valid_reading in ('500.0', '586.4', '500.0 g', '-12.5', '00:05', '36.8°C'):
+            self.item['text'] = valid_reading
+            self.assertEqual(self.plan(), [], valid_reading)
+            row = self.observe()
+            row.update(source_ids=['M1'], source_asset_id='A1', observation='Recessed 7-segment LED matches scale display')
+            self.assertEqual(self.overlay(), [], valid_reading)
+
+        # Prose, Chinese text, equations, floating representation, or missing surface/asset must still fail closed!
+        for bad_reading in ('Pressure', '出口压力', '读数不变', 'A=2', '500.0\n偏载', '100 200', '500.0000000'):
+            self.item['text'] = bad_reading
+            self.blocked(self.plan(), 'instrument_readout permits only')
+        self.item['text'] = '500.0'
+        self.item['representation'] = 'spatial_3d'
+        self.blocked(self.plan(), 'requires physical_surface')
+        self.item['representation'] = 'physical_surface'
+        self.item['instrument_surface'] = ''
+        self.blocked(self.plan(), 'concrete instrument_surface')
+        self.item['instrument_surface'] = 'electronic kitchen scale front recessed 7-segment LED display'
+        self.item['source_asset_id'] = 'MISSING'
+        self.blocked(self.plan(), 'instrument readout must bind an actual object/source asset')
+
 
 if __name__ == '__main__':
     unittest.main()

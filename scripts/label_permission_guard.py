@@ -102,8 +102,30 @@ def single_letter_marker(value):
             and unicodedata.name(normalized, '').startswith(('LATIN ', 'GREEK ')))
 
 
+INSTRUMENT_READOUT_UNITS = (
+    r'g|kg|mg|ug|µg|t|lb|oz|°C|°F|K|V|mV|kV|A|mA|Hz|kHz|MHz|GHz|'
+    r'Pa|kPa|MPa|bar|psi|mm|cm|m|km|s|ms|min|%|rpm|km/h|m/s|N|W|kW|dB'
+)
+INSTRUMENT_READOUT_RE = re.compile(
+    r'^[+±-]?\d{1,5}(?:[.:]\d{1,3})?(?:\s?(?:' + INSTRUMENT_READOUT_UNITS + r'))?$'
+)
+
+
+def diegetic_instrument_readout(value):
+    """Pure numeric/short-unit reading built into a real physical instrument display (<= 10 chars)."""
+    if not isinstance(value, str):
+        return False
+    raw = value.strip()
+    if not raw or len(raw) > 10 or '\n' in raw or '\r' in raw:
+        return False
+    if any(unicodedata.category(ch).startswith('C') for ch in raw):
+        return False
+    return bool(INSTRUMENT_READOUT_RE.fullmatch(raw))
+
+
 def validate_three_d_frame_text(checks, item, shot_ids=None):
-    """Fail closed for declared 3D frame words, including marked/object text."""
+    """Fail closed for declared 3D frame words, permitting only single-letter markers or
+    strictly bound built-in diegetic instrument numeric readouts."""
     if item.get('surface') != 'frame' or not three_d_text_scope(item, checks.data):
         return
     if shot_ids is not None:
@@ -114,13 +136,23 @@ def validate_three_d_frame_text(checks, item, shot_ids=None):
         if (isinstance(ids, list) and bool(ids) and all(text(i) and i in known for i in ids)
                 and not (set(ids) & set(shot_ids))):
             return
+    if item.get('kind') == 'instrument_readout':
+        checks.need(
+            diegetic_instrument_readout(item.get('text')),
+            'presentation 3D instrument_readout permits only short pure numeric/unit readings (<= 10 chars, zero prose/words/equations)',
+        )
+        checks.need(
+            item.get('representation') == 'physical_surface' and text(item.get('instrument_surface')),
+            'presentation 3D instrument_readout requires physical_surface representation and concrete instrument_surface',
+        )
+        return
     checks.need(single_letter_marker(item.get('text')),
                 'presentation 3D picture permits only single-letter markers; explanatory words/numbers/units must be removed')
 
 
 def spatial_auxiliary(item, data):
     return (item.get('surface') == 'frame'
-            and item.get('kind') != 'physical_lettering'
+            and item.get('kind') not in ('physical_lettering', 'instrument_readout')
             and bool({i for i in seq(item.get('shot_ids')) if text(i)} & three_d_shots(data)))
 
 
@@ -153,16 +185,17 @@ def validate_spatial_text_plan(checks, item):
     if not valid:
         return
     if bool(set(ids) & three_d_shots(checks.data)):
-        checks.need(item.get('kind') in (None, 'auxiliary_text', 'physical_lettering', 'marking'),
-                    'presentation 3D frame text kind must identify auxiliary text or physical lettering')
-    if item.get('kind') == 'physical_lettering':
+        checks.need(item.get('kind') in (None, 'auxiliary_text', 'physical_lettering', 'instrument_readout', 'marking'),
+                    'presentation 3D frame text kind must identify auxiliary text, physical lettering, or instrument_readout')
+    if item.get('kind') in ('physical_lettering', 'instrument_readout'):
         asset_id = item.get('source_asset_id')
         assets = [obj(a) for a in seq(checks.data.get('assets')) if text(asset_id) and obj(a).get('id') == asset_id]
         shots = [obj(s) for s in seq(checks.data.get('shots')) if obj(s).get('id') in ids]
+        label_kind = 'instrument readout' if item.get('kind') == 'instrument_readout' else 'physical lettering'
         checks.need(len(assets) == 1 and all(asset_id in seq(s.get('asset_ids')) for s in shots),
-                    'presentation physical lettering must bind an actual object/source asset in every linked shot')
+                    f'presentation {label_kind} must bind an actual object/source asset in every linked shot')
         if len(assets) == 1:
-            checks.evidence(assets[0], 'presentation physical lettering actual object/source asset')
+            checks.evidence(assets[0], f'presentation {label_kind} actual object/source asset')
     if spatial_auxiliary(item, checks.data):
         checks.need(item.get('representation') == 'spatial_3d',
                     'presentation 3D auxiliary text requires spatial_3d representation; captions remain clear 2D')
@@ -309,17 +342,18 @@ def validate_overlay_review(checks, gate, viewing, review, items, selected_ids):
             spatial = obj(observed.get('spatial_review'))
             need(spatial.get('status') == 'pass' and text(spatial.get('observation')),
                  'actual spatial text appearance/readability/target-binding review failed/unreviewed; return for repair')
-        if (item.get('surface') == 'frame' and item.get('kind') == 'physical_lettering'
+        if (item.get('surface') == 'frame' and item.get('kind') in ('physical_lettering', 'instrument_readout')
                 and three_d_text_scope(item, checks.data)):
             asset_id = item.get('source_asset_id')
             assets = [obj(a) for a in seq(checks.data.get('assets')) if text(asset_id) and obj(a).get('id') == asset_id]
+            label_kind = 'instrument readout' if item.get('kind') == 'instrument_readout' else 'physical lettering'
             need(observed.get('source_asset_id') == asset_id and text(observed.get('observation')),
-                 'actual pre-existing/functional physical lettering and object binding must be observed')
+                 f'actual pre-existing/functional {label_kind} and object binding must be observed')
             need(len(assets) == 1 and any(obj(sources.get(source_id)).get('asset_id') == asset_id
                  and obj(sources.get(source_id)).get('file') == assets[0].get('file')
                  and obj(sources.get(source_id)).get('sha256') == assets[0].get('sha256')
                  for source_id in seq(refs) if isinstance(source_id, str)),
-                 'actual physical lettering source must bind the same object/asset file and SHA-256')
+                 f'actual {label_kind} source must bind the same object/asset file and SHA-256')
         need(text(observed.get("position")) and valid_range(observed.get("time_range")), "actual overlay position/time range missing")
         interval = observed.get("time_range")
         if valid_range(interval) and item.get("surface") != "cover":
