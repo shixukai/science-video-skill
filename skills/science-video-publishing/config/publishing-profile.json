@@ -13,7 +13,7 @@
     "scope": "Editorial release-spacing guidance to avoid back-to-back self-competition in recommendation feeds; never overrides an explicit user schedule or creates an automated schedule."
   },
   "optional_ai_creation": false,
-  "youtube_made_for_kids": false,
+  "youtube_made_for_kids": null,
   "required_publication_tag": "科普",
   "douyin_join_eligible_activities": true,
   "douyin_collections": {

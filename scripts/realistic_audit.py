@@ -26,6 +26,11 @@ import struct
 import subprocess
 import sys
 
+if __package__:
+    from .media_rates import parse_rate
+else:
+    from media_rates import parse_rate
+
 SCHEMA_VERSION = 1
 FLAGS = (
     "frame_rate_mismatch", "duplicate_frames_in_motion", "uniform_cadence", "slow_ramp_head",
@@ -50,19 +55,6 @@ def sha256_file(path):
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
-
-
-def parse_rate(text):
-    """Parse an FFprobe rational such as ``30000/1001``; None when unusable."""
-    try:
-        if isinstance(text, str) and "/" in text:
-            num, den = text.split("/", 1)
-            num, den = float(num), float(den)
-            return num / den if den else None
-        value = float(text)
-        return value if value > 0 else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _run(args, timeout=900):

@@ -324,11 +324,6 @@ def _decode_luma_stats(path, fps, size):
     return motion, means, stds
 
 
-def _motion(path, fps, size):
-    motion, _, _ = _decode_luma_stats(path, fps, size)
-    return motion
-
-
 def blank_or_black_intervals(means, stds, fps, duration, policy):
     """Locate mid-video pitch-black clip-through frames or sustained low-detail blank stretches."""
     black_max = policy.get("blank_frame_luma_max", 0.03)

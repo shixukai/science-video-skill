@@ -5,27 +5,20 @@ description: Package accepted science videos for vertical feeds (native 9:16 or 
 
 # Science Video Publishing
 
-Own everything **after** a finished video exists: vertical-feed derivative packaging, platform release preparation/submission, verified file archival (`release-candidate` → `archive`), and post-publish performance retrospectives feeding back a `next_production_brief`.
-
-> **Strict isolation:** Do NOT load `science-video-production` scripting, voice-synthesis, video-generation, or 3D-rendering guides during publishing or retrospective tasks. Load [platform-retrospective.md](references/platform-retrospective.md) ONLY when doing platform data review.
+Do only the commissioned work on a finished film. Treat preparation, public submission, live verification and archive transfer as separate actions. A saved preference or a ready package cannot grant permission. Use the [retrospective guide](references/platform-retrospective.md) only for requested analysis.
 
 ## 1. Entry & scope
 
-For the shared scripts below, `<production-root>` is the verified active global `science-video-production` installation. Do not use a stale project copy.
-**Browser tabs (all platforms):** Do not create browser tab groups at any point in a video publishing task. Publish from ungrouped tabs only. In Chrome extension sessions, opening links from a managed tab, including Ctrl-click, can auto-group the new tab after it loads. Use an existing ungrouped publishing tab or a browser interface that opens plain tabs. Check the group state after the composer loads and before uploading; if the current interface can only create grouped tabs, switch interfaces. If a publishing tab was grouped, remove only that tab from the group and verify it before continuing.
+Use the host's supported platform tools. Respect existing tabs, account boundaries and manual sign-in requirements. `<production-root>` below means the verified global `science-video-production` directory. No production guides are needed for publishing.
 
-- **Direct release of an existing finished file:** When the user names an existing finished video for authorized publication, apply the platform handoff rules directly. Skip G1–G6 production records and the `publish_ready` ceremony. For the first release of a vertical export or a changed vertical edition, verify the Section 2 release checks against the exact export before uploading. For a destination-only backfill of an already-published edition, use Section 3.2.
+- **Direct release of an existing finished file:** When the user names an existing finished video for authorized publication, apply the platform handoff rules directly. Skip G1–G6 production records and the `publish_ready` check. For the first release of a vertical export or a changed vertical edition, verify the Section 2 release checks against the exact export before uploading. For a destination-only backfill of an already-published edition, use Section 3.2.
 - **Production-managed release (`release_package`):** Expect creator-approved episodes in `<archive_root>/release-candidate/<slug>/` (direct release staging may skip the intermediate directory, never G5 or required sign-off). A successful inspection of `review-pending` alone does not prove release readiness. Verify the standardized folder (`delivery-manifest.json`, `publish_kit/publish-manifest.json`, 16:9 master, optional `-feed916` / `-textless`, `3:4` & `4:3` covers, post copy, and SHA-256 hashes) before upload via:
 
     python -X utf8 "<production-root>/scripts/deliver_episode.py" inspect --slug <slug> --tier release-candidate
-- **Authorization & duplicate guard:** Verify existing specific authorization covers the exact account, version, and destinations (reuse still-valid authorization; never ask repeatedly for standing defaults in [publishing-profile.json](config/publishing-profile.json)). Check local release records or user-supplied evidence for duplicate/pending submissions before uploading.
-- **Public copy hygiene, anti-spoiler rule & off-video engagement CTA (mandatory):** Keep title (`<= 30` codepoints), description (`<= 1000` codepoints, zero `@` friend mentions), tags, and pinned comments strictly audience-focused. Strip software/render credits or generic “原理示意” disclaimers from public copy; use platform AI disclosure controls instead. **Never spoil the complete mechanism answer in the first two lines of a vertical-feed post description** (mobile players overlay those lines over the playing video, letting viewers read the answer and swipe away); write the opening lines as curiosity-preserving everyday resonance + observation cues. To protect in-video completion rate (`<= 3.5 s` clean ending with zero video-tail questions or CTAs), **every public feed release MUST package one ready-to-use engagement / continuation prompt inside the pinned comment (`置顶评论`) and/or description closing line (below line 2)** using one concrete, natural move:
-  1. **Experience-based extension question:** invite viewers to share a real observation or related everyday snag (`你平时有没有遇到过……？评论区聊聊你的观察`),
-  2. **Same-collection next-episode teaser:** create anticipation tied to the video's standing collection (`下一条拆解……，想先看哪一个可以在评论区点题`), or
-  3. **Bonus everyday takeaway / observation tip** (strictly in the pinned comment, never tacked onto the video tail).
-  The pinned comment may also carry the episode's **sharer line** from the reviewed production copy — the one sentence a viewer would send a friend with the link — so forwarding takes no effort; phrase it to name the surprise without spelling out the full mechanism, since comments are often opened mid-video.
-- **Read the final Chinese title on its own.** After any shortening, keyword edit or platform adaptation, hide the picture, topic label, description and tags. Find the name of the featured object or phenomenon from `public_copy.title_subject` in the actual title field. If the episode is about a bicycle, naming only the chain or shifter fails. Keep `自行车` in the sentence, for example `骑自行车换挡，链条为什么有时不能马上挂上大齿盘？`. Refuse wording that assigns the operator's action to the equipment, hides what changes or confuses use with replacement. For example, rewrite `电梯按了关门键，门怎么还没关？` as `按了关门键，电梯门为什么没马上关上？`. Read each cover and feed question across its line break, keeping the noun label separate. Correct the wording while preserving the film's exact scope and qualifiers.
-- **Search findability & creative tags:** Use familiar search words where they fit naturally. Move only secondary keywords to relevant description text or tags. Record the episode's creative tags (`hook.pattern`, `hook.format.id`, `narrative_frame`, dominant emotional payoff, `share_motive`, trust-cue type, timing tie-in, search words) in the release handoff so later retrospectives can compare patterns.
+- Verify existing authority for the account, edition, destinations and timing. Check for a matching draft, submission or pending release before upload. Reuse current approvals.
+- Use [publishing-profile.json](config/publishing-profile.json) for series copy limits and defaults within the authorized scope. Check actual platform limits. Keep the featured object in the Chinese title even after shortening. Read the title alone and the cover question across its break. Preserve the operator, action, conditions and outcome.
+- Keep internal notes out of public copy. Preserve required attribution and AI disclosure. Let the first two lines introduce the observation without revealing the answer. Supply a pinned comment (`置顶评论`) draft or an invitation below those lines. Use one concrete observation, experience question or next-episode suggestion. Posting a comment requires its own authority.
+- **Search findability & creative tags.** Use natural search terms and record the reviewed sharer line, hook pattern, format, narrative frame, emotional payoff, share motive, trust cue and search words in the handoff.
 
 ## 2. Video format routing & vertical feed packaging
 
@@ -43,20 +36,11 @@ Read standing defaults from [publishing-profile.json](config/publishing-profile.
 ### 3.1 Douyin Creator Center (single composer for 抖音 + 西瓜视频 + 今日头条 + 番茄小说)
 Use ONE authenticated Douyin Creator Center form for Douyin and all authorized native cross-posts:
 1. **Upload media & covers:** Upload the checked `-feed916.mp4` (or requested master) and current reviewed covers (`3:4` / `4:3`).
-2. **Public copy, mandatory tag & pinned-comment draft:** Fill final title and curiosity-preserving description (never spoiling the mechanism in lines 1–2; optional extension question or same-collection next-episode teaser below line 2), select the exact **`科普`** tag in “添加标签” (plus a few relevant mechanism tags within limits), and deliver a copy-ready **pinned comment (`置顶评论`)** with one concrete experience question or next-episode teaser for the creator to post after publication (keeping the video itself clean `<= 3.5 s` after the answer).
-3. **Mandatory standing Douyin collection (`添加到合集` / `选择合集`):** Classify strictly by the video's **primary physical or scientific mechanism** and select ONE standing collection for every authorized public science video (exclude private/personal clips; never create ad-hoc collections or change order without creator authorization):
-
-| Order | Standing collection | Primary mechanism scope | Typical subjects |
-| --- | --- | --- | --- |
-| 1 | `透视日常造物` | Everyday objects, packaging, appliances, food/kitchen physics, daily mechanical/safety devices | Fuel nozzles, tamper caps, dry pasta, QR codes, seatbelts, pressure cookers, RCD breakers, pull-tabs, soap bubbles, popcorn |
-| 2 | `解码巅峰工程` | Heavy machinery, rail/transit, aviation/aerospace, industrial manufacturing/3D printing, precision scientific/medical instruments | MRI, electron microscopes, elevator safety gears, pantographs/welded rails, SLA 3D printing, turbine blades, neutrino detectors, rockets, spacesuits |
-| 3 | `丈量天地寰宇` | Weather, atmospheric optics, phase-change natural physics, geology/volcanology, space/astronomy | Petrichor, clouds, lightning, frost, hurricanes, snowflakes, geysers, supercooled water, rainbows, dew, auroras, coronal rain, lava, tidal locking |
-| 4 | `探秘生命法则` | Animal/plant biomechanics, evolutionary physical limits, biological structures/behaviors, human sensory/perceptual mechanisms | Camouflage, beaver teeth, wombat feces, coconut octopus, sea slugs, capsaicin heat, high-altitude birds, redwoods, hadal fish, owl flight, optical illusions |
-
-   *(If creating or updating a `1:1` square collection cover, compose `1080×1080 <= 5 MB` via `compose_cover.py --ratio 1:1`.)*
+2. Enter the reviewed copy, select `科普` and relevant tags, then provide the comment draft separately.
+3. Assign the one standing collection matching the primary mechanism under `douyin_collections` in [publishing-profile.json](config/publishing-profile.json). Exclude private or personal clips. Preserve order and never create a collection without authorization. For a commissioned collection cover use `scripts/compose_cover.py compose` at `--ratio 1:1` and verify the square export.
 4. **Native cross-posts:** Select authorized destinations (`西瓜视频`, `今日头条`, `番茄小说`) in the same form.
-5. **Eligible Douyin activities:** Inspect displayed options (including “more”); join compatible activities whose terms match what the video actually teaches (prefer narrow subject fit if capped; verify hashtags coexist; never enroll in separate agreements or paid promos).
-6. **Monetization & originality:** Enable eligible per-work revenue controls (`广告分成` on Toutiao, Xigua options) and select **`原创`** where provenance qualifies.
+5. Join only eligible activities covered by the request and current terms. Skip paid promotions or new agreements without explicit approval.
+6. Apply authorized per-work revenue settings. Claim originality only when the rights and evidence support it. Report unavailable options. Never infer permission for new enrollment, identity or payout changes.
 7. **Standing no-download preference:** Select **`不允许`** for Douyin save permission and disable download/save on every cross-post destination that exposes the control.
 8. **AI-generated content declaration:** Enable **`内容由 AI 生成`** / **`AI 创作`** (or current equivalent) while keeping separate optional creation categories OFF per [publishing-profile.json](config/publishing-profile.json).
 9. **Release timing:** Apply the creator's authorized timing. Use `publication_spacing.recommended_min_gap_hours` as editorial guidance. Create a scheduled post only when the creator explicitly authorizes the date and time. Read back the exact local date and time before submitting a scheduled post once.
@@ -65,7 +49,7 @@ Use ONE authenticated Douyin Creator Center form for Douyin and all authorized n
 - When the creator authorizes a standalone backfill, confirm the exact account, work, and destination. Check Toutiao's Works list (all statuses) and drafts for that work before uploading. Verify the original publication and match the local file to its release record by SHA-256. Use that exact vertical edition and the corresponding 3:4 cover. Check title and cover text in Toutiao's crop preview.
 - Reuse existing evidence for an exact-edition backfill. Record known review gaps without requiring a repeat cold test for the same already-published file. Apply Section 2 to any changed or previously unpublished vertical export.
 - Use the Toutiao creator center's video composer. Verify `今日头条` is the only destination, select `AI生成` when applicable, and leave `生成图文` off unless requested. Apply the standing download and revenue defaults where the form exposes those controls. Record any unavailable controls and prepare the pinned-comment copy as a handoff.
-- Submit once using the authorized timing. Use immediate publication when requested. Apply the submission stop in Section 3.6.
+- Submit once using the authorized timing. Use immediate publication when requested. Follow Section 3.6.
 
 ### 3.3 Xiaohongshu (Agent submission, 16:9 landscape video)
 
@@ -79,29 +63,26 @@ An authorized Xiaohongshu or all-platform release includes Agent submission by d
 
 ### 3.4 YouTube Studio
 - Hand off the `1920×1080` 16:9 master (and `16:9` cover if commissioned).
-- Apply standing `youtube_made_for_kids = false` unless explicitly overridden for that video.
+- Set the audience designation from the actual work and applicable platform requirements. Resolve an ambiguous classification before submission. A series default alone cannot determine the audience.
 
 ### 3.5 File chooser handoff & local review links
-- Before operating any file picker, output the verified absolute directory in one standalone code block and exact filename/full path in a second code block using native OS separators (`C:\...`).
-- For user preview of local files, return verified clickable Markdown links (`[label](file:///...)`) — never bare unclickable paths or redundant uploads.
+Provide verified local links in the format supported by the host. If manual selection is genuinely required, identify the folder and filename for that step. Do not expose unrelated local paths.
 
-### 3.6 HARD STOP after submission (ALL platforms)
-Once an authorized submit/schedule click is dispatched — or a ready composer is handed to the creator — **STOP interacting with that destination for the submitted work immediately**:
-- **Do NOT** reload result pages, browse published posts to verify them, poll creator dashboards, take post-publish screenshots, or retry an uncertain submission.
-- Record status as `submitted, creator review pending` or `ready for user submission` (or report uncertainty for the creator to decide).
-- Record final published URLs, work IDs, or G7 offline receipts ONLY from evidence supplied by the creator when asked.
+### 3.6 Submission handoff
+
+Submit or schedule once within the granted scope. Record the observed status and any uncertainty. A ready composer is a draft. A submission or schedule does not prove publication. Avoid automatic retries, polling or extra visits. When the creator has also requested live verification, inspect the authorized destination and record only observed evidence. Otherwise accept creator-supplied confirmation.
 
 ## 4. Verified archive lifecycle (`review-pending` → `release-candidate` → `archive`)
 
 Resolve `archive_root` via `--archive-root`, then `SCIENCE_VIDEO_ARCHIVE_ROOT`, then gitignored `config/video-storage.local.json`:
 - **Three-tier layout:** `review-pending/<slug>/` (`待评审`, awaiting creator sign-off) → `release-candidate/<slug>/` (`待发布`, creator-approved release bundle with `delivery-manifest.{json,md}` + `publish_kit/publish-manifest.{json,md}`) → `archive/<slug>/` (`已发布`, publication-confirmed long-term archive with `archive-manifest.{json,md}`). Scheduled or moderation-pending works stay in `release-candidate/<slug>/`.
-- **Confirm archival:** Record the actual confirmed destinations. The submit handoff stops all automatic checks. Use `creator_confirmed` for creator-supplied confirmation or `authorized_live_check` for evidence from a separately authorized live check, never an automatic follow-up. Confirm the archive move via native interactive Q&A unless already explicitly authorized for this transfer. Submission alone is not publication.
+- Record only confirmed destinations. Use `creator_confirmed` for the creator's evidence or `authorized_live_check` for a separately authorized observation. Reuse existing transfer authorization for this edition and destination. Request a missing decision only if an archive move is needed.
 - **Verified archival (`scripts/deliver_episode.py archive`):** The command checks hashes by read-back, writes **Manifest #4: `archive-manifest.json` + `archive-manifest.md`**, updates the made-topics index to `已发布` and vacates the official source path. Report retained recovery paths; cleanup is separate and must not be automatic:
 
     python -X utf8 "<production-root>/scripts/deliver_episode.py" archive --slug <slug> --platforms <confirmed-platforms...> --confirmation-basis <creator_confirmed|authorized_live_check> --yes
     python -X utf8 "<production-root>/scripts/deliver_episode.py" inspect --slug <slug> --tier archive
 
-  If `archive` is run without `--yes`, it safely exits `2` (`status="confirmation_required"`) with a structured `native_qa_prompt`. If storage is unavailable or verification fails, keep the source intact and log a pending move.
+  Without `--yes` the write returns `confirmation_required` and exits 2. Keep the source intact if storage or verification fails.
 - To validate any moved final offline (standardized `<tier>/<slug>/<video.mp4>` or legacy flat `<tier>/<video.mp4>`) against an episode record, pass `--stored-video`:
 
     python -X utf8 "<production-root>/scripts/check_episode.py" <episode.json> --stage publish_ready --stored-video <absolute-stored-video> --report <new-receipt.json>

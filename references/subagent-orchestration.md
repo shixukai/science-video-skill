@@ -1,6 +1,6 @@
 # Video subagents
 
-Delegate to specialized roles only when complex production, parallel independent files, or mandatory independent review warrant it — small edits stay with the parent. The parent remains director and integrator: owning user scope, whole-film narrative ([whole-film direction](viewer-retention-design.md#direct-the-whole-film-before-polishing-its-parts)), shared `episode.json`, route lock, and final delivery.
+Use specialized roles only within the host's delegation rules and the commissioned scope. Keep small edits with the parent. The parent owns the [whole-film direction](viewer-retention-design.md#direct-the-whole-film-before-polishing-its-parts), shared `episode.json`, route choices and delivery.
 
 > **Route isolation:** Every role reads global `SKILL.md` and strictly obeys [SKILL.md's Route Isolation gate](../SKILL.md#route-isolation-load-only-the-active-route). On `google_flow`, load ONLY `google-flow-production.md` and shared craft/review guides — never `tool-routing.md`, `ai-generated-video.md`, or 3D engine guides.
 
@@ -15,7 +15,7 @@ Delegate to specialized roles only when complex production, parallel independent
 | [`video_producer_windows`](../agents/video_producer_windows.toml) | Local/cloud execution queue, hook-first rendering/audits, storage moves, authorized release prep | Verified exports, `opening_hook.py` / `google_flow_audit.py` / `check_episode.py` receipts, verified local links |
 | [`video_reviewer`](../agents/video_reviewer.toml) | Independent explanation, expression, cold 2 s hook test, or scroll-viewer appeal review | Scoped time-coded report bound to exact media/SHA-256 and stated perception capability |
 
-For [Google Flow](google-flow-production.md), the parent owns backend selection (`gemini_api_cli` via `scripts/gemini_api_cli.py` vs `google_flow_web`), preflight/UI lock, the disk prompt ledger, headless CLI `video`/`image`/`resume` jobs or strict 1-by-1 serial Web UI submission/upscaling/download, and immediate stop on anti-bot/CAPTCHA or auth gates; coordinate configured Mandarin clone (IndexTTS-2.5 or Qwen3-TTS) with `#5` polish / Edge English whole-track mastering, FFmpeg compositing, audits, and independent bilingual review across roles as needed.
+For [Google Flow](google-flow-production.md), the parent coordinates the selected backend, job ledger and approved transfers. Assign each web queue to one operator.
 
 ## Shared assignment contract
 
@@ -26,10 +26,9 @@ For [Google Flow](google-flow-production.md), the parent owns backend selection 
 
 ## Scheduling and handoff
 
-1. **Lock narrative & route first:** Parent settles topic, package, Hook Lab, whole-script coherence, and the single active route under [SKILL.md](../SKILL.md#route-isolation-load-only-the-active-route). Complete independent script verification before any episode still, motion test or synthesis.
-2. **Hook sample first:** After the applicable visual checks and creator approval, build the 0–5 s hook at target HD quality first (artist/animator → audio hard start → producer `opening_hook.py` → fresh reviewer cold 2 s test) before refining or expanding the body.
-3. **Parallel disjoint authoring, single execution queue:** Visual, motion, and audio work run on separate files; heavy renders/syntheses/encodes queue through `video_producer_windows` in consolidated packages (reusing verified results without needless silent intermediate encodes or per-frame relays).
-4. **Independent review & recovery:** Send finished outputs to fresh `video_reviewer` contexts (separate reviewer identities for G5 explanation vs expression). On exhausted 3D repair budgets or recurring defect families, return one cause/cost packet for the parent's changed-method decision.
+1. Assign work against the [production sequence](../SKILL.md#production-sequence) and the active route for each segment. Do not start a dependent render before its reviews.
+2. Give each heavy job an owner and a distinct output path. Coordinate resource use through `video_producer_windows` when available. Reuse verified outputs.
+3. Keep G5 explanation and expression reviews independent. Escalate recurring defects with the cause, remaining budget and proposed method change.
 
 ## Independent review
 
@@ -41,14 +40,7 @@ Reviewers must honestly state image, continuous-video, and audio perception capa
 
 ## Installation and invocation
 
-The six TOML files in `agents/` sync to `${CODEX_HOME}/agents` (default `~/.codex/agents`) via:
-
-```powershell
-python -X utf8 "<global-skill-dir>/scripts/sync_video_agents.py" --check
-python -X utf8 "<global-skill-dir>/scripts/sync_video_agents.py" --install --replace-existing
-```
-
-`--check` validates definition files only (not host discovery). If a custom role is not yet exposed by the host, fall back immediately to a standard worker carrying that TOML's instructions and record the fallback honestly. Sync companion skills separately via `scripts/sync_companion_skills.py`.
+Follow the [installation commands](../README.md#install-and-update). A file check verifies definitions only. Verify host discovery separately. When authorized, an available worker may follow the assigned role's instructions. Report any unavailable independent review and keep that gate open.
 
 ## Accept handoffs by meaning, not only by file presence
 

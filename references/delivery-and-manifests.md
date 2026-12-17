@@ -1,34 +1,13 @@
-# Standardized Delivery, Directory Layout, Manifests & Interactive Confirmation
+# Delivery and manifests
 
-This reference standardizes the end-to-end science video lifecycle from topic sign-off through post-G5 creator confirmation, three-tier storage moves, publishing handoff, and verified archival. Every transition runs through `scripts/deliver_episode.py` and emits paired machine-readable (`.json`) and creator-readable (`.md`) manifest artifacts.
+## 1. Scope
 
-## 1. Streamlined end-to-end science workflow
+Use `scripts/deliver_episode.py` for managed bundles. Match the [commissioned deliverables](production-checkpoints.md#delivery-package-and-publication-receipts). A local video commission ends at G5. Staging is separate from publication. For a finished file outside the managed workflow, use the [publishing companion](../skills/science-video-publishing/SKILL.src.md).
 
-Learn from clean stage-gated pipelines: every stage has one clear entry gate, one single-owner tool, and one standardized output manifest so work never stalls in scattered temporary folders.
+## 2. Destination and authorization
 
-| Stage | Owner skill | Entry & mandatory gate | Standard output artifact |
-| --- | --- | --- | --- |
-| **S0. Topic & Dedup** | `science-video-topic-selection` | Run `scripts/topic_index.py check-duplicate` across `已制作科普选题索引.md`, `archive/`, `release-candidate/`, and `review-pending/` | **Manifest #1:** `topic-decision.json` + `topic-decision.md` |
-| **S1. Physics-Morphology Route & Human Sample-Frame Gate (G1)** | `science-video-production` | Lock route by physical morphology (Type-A rigid mechanics → `controlled_3d`; Type-B fluids/weather/everyday realism → `google_flow` + 2D vector overlays; Type-C invisible fields → `google_flow` host + CG optical field layers) and independently verify the complete script before rendering. On controlled 3D, pass the [intact opening check](visual-gate.md#first-frame-host-check) before other stills. Obtain **creator visual approval on 3–4 full-res `1920×1080` key sample stills + unified dark cover** before full-sequence rendering or batch runs | Verified storyboard, route assets, creator-approved sample stills & dark cover |
-| **S2. Voice, Beat-Board & Hook Sample (G2–G3)** | `science-video-production` | Continuous whole-script voice master + `captions.srt`; pass 1-Second Layperson Pointing Test + `1920×1080` `0–5 s` hook sample (`opening_hook.py` cold test), then pass G2 voiced rough cut and G3 representative sample | Voiced rough cut, verified hook sample & G3 receipt |
-| **S3. Full Render & Independent Review (G4–G5)** | `science-video-production` | Full `1920×1080` render (`24 fps` CFR on Google Flow; Colab GPU default on 3D), independent G5 explanation + expression review, dual listening (headphones + phone speaker), `compose_cover.py` covers (`3:4` / `4:3`), optional `feed_package.py` `9:16` derivative | G5-accepted local deliverables + `qa/` receipts |
-| **S4. Mandatory Destination Confirmation** | `science-video-production` | **MANDATORY after every finished G5 video.** Present a concise summary + clickable local preview links, unless the creator already specified the destination explicitly in this turn, invoke the host's native interactive multiple-choice Q&A (`ask_question` / `request_user_input`) to confirm target directory (`review-pending/`, `release-candidate/`, `archive/`, or local-only) before moving ANY file | Confirmed creator choice (authorizes `--yes`) |
-| **S5. Review Staging (`review-pending/<slug>/`)** | `science-video-production` | Run `scripts/deliver_episode.py stage --slug <slug> --target review-pending ... --yes` (SMB-safe temp copy + SHA-256 read-back + `已制作科普选题索引.md` sync) | **Manifest #2:** `delivery-manifest.{json,md}` + **Manifest #3:** `publish_kit/publish-manifest.{json,md}` |
-| **S6. Review Sign-Off & Promotion (`release-candidate/<slug>/`)** | `science-video-production` | After creator approves the staged video (confirmed via native Q&A or explicit approval), run `scripts/deliver_episode.py approve --slug <slug> --yes` (requires bound successful final checks and compliant covers) | Verified move to `release-candidate/<slug>/`, updated `delivery-manifest.{json,md}`, index status → `待发布` |
-| **S7. Authorized Publish & Verified Archival (`archive/<slug>/`)** | `science-video-publishing` | Run `scripts/deliver_episode.py inspect --slug <slug> --tier release-candidate` before submission; after publication confirmation (and native Q&A confirmation unless explicitly pre-authorized), run `scripts/deliver_episode.py archive --slug <slug> --platforms ... --confirmation-basis <basis> --yes` | **Manifest #4:** `archive-manifest.{json,md}`, verified move to `archive/<slug>/`, index status → `已发布` |
-
-## 2. Mandatory post-completion native interactive Q&A confirmation
-
-**NEVER silently copy or move a finished video into `review-pending/`, `release-candidate/`, or `archive/`.**
-
-1. **When to ask:** Immediately after an episode passes G5 (or whenever the user finishes reviewing/publishing an episode and a lifecycle move is due):
-   - First deliver clickable local Markdown preview links (`[label](file:///...)`) to the final video(s), covers, and QA summary so the creator can inspect them directly.
-   - Unless the creator specified the exact destination in the current turn, invoke the host's **native interactive Q&A tool** (`ask_question` / `request_user_input`, NOT buried plain-text questions) with clear multiple-choice options:
-     1. **移入待评审目录（`review-pending/<slug>/`）并生成审核交付清单 + 发布包清单** *(Recommended default right after G5)*
-     2. **直接转入待发布目录（`release-candidate/<slug>/`）并生成标准清单** *(when the creator has already reviewed and approved it)*
-     3. **确认已发布并归档至 `archive/<slug>/`，生成归档回执清单** *(only when publication is confirmed)*
-     4. **暂留本地工作目录，仅在本地输出标准清单** *(runs `stage --local-only` without touching `archive_root`)*
-2. **CLI enforcement safeguard:** `scripts/deliver_episode.py` enforces this rule at the tool boundary. Calling `stage`, `approve`, or `archive` without `--yes` (and without `--dry-run` or `--local-only`) exits with code `2` and prints JSON containing `"status": "confirmation_required"` plus a structured `native_qa_prompt` payload. Pass `--yes` ONLY after the creator confirms the destination via native interactive Q&A or an explicit destination command in the current turn.
+1. Share the reviewed exports and a concise account of checks and remaining limits using the host's supported file links or previews. Honor a valid destination decision from the conversation. Without transfer authority, keep the work local. If a destination choice is needed, use the available question interface and offer only eligible destinations. A preselection or silence grants nothing.
+2. Pass `--yes` only for the authorized operation, version and destination. Without it, a managed write returns `confirmation_required` with exit code 2. `--dry-run` previews a plan and `stage --local-only --local-out-dir <parent>` writes a local bundle. Neither option authorizes a later transfer. Stage into `review-pending` for review, or into `release-candidate` after creator approval and successful G5 checks. Use `approve` to promote a staged review. Archive only a confirmed publication with permission to transfer.
 3. **Do not publish a managed review draft.** `--source review-pending --allow-skip-review --yes` is an archive-only exception for an already published version, not an upload or QA waiver. Require explicit approval for that source and move, successful current G5 evidence and verified files. Record only confirmed platforms. Use `--confirmation-basis creator_confirmed` for the creator's confirmation or `--confirmation-basis authorized_live_check` for separate, independently authorized live evidence. Submission does not authorize polling.
 4. **Bind the actual release files:** Run `python -X utf8 scripts/check_episode.py <episode.json> --stage G5 --report <qa-dir>/<new-file>.json`. Stage with `--qa-dir` and one `--episode-json` per `--master`, paired in argument order with distinct filenames. A packet path, packet SHA-256 or master SHA-256 cannot serve two versions; renaming a copy does not create an independent review. Direct `release-candidate` staging, `approve`, `archive` and `inspect` of either released tier require the latest G5, `delivery` or `publish_ready` receipt for each exact packet to report `local_checks_pass`, exit 0, no errors, current rule hashes, and the packet’s `qa.reviewed_sha256.video` matching the actual master. The first pair supplies the publish kit. Bind every supplied cover by ratio to that episode’s reviewed export SHA-256; use only palette receipts for those exact bytes. Conflicting current receipts require a new review; absent covers remain pending. For every ready voice, including human and accepted reuse, bind the actual narration audio and current script to its final-QA `voice_sources` receipt. Synthetic generation also binds its applicable mastering, segment, concatenation and cloud evidence. Verify every included item before and after copying. Optional materials can stay omitted; they cannot travel as untracked files. A packaged child record must retain its authenticated parent linkage. Preserve the unique mapping from source-relative paths to tracked package entries even if files are flattened. Use the source filesystem's actual file identity and preserve the destination spelling; merge differently cased references only when the source filesystem proves they identify the one file and the hashes agree. Do not match by basename or conflate distinct files. Only a [previously accepted script and narration pair](voice-reference.md#run-records-and-audio-binding) qualifies as reuse. This is local verification, not human review or publishing permission.
 5. **Missing or stale evidence:** Local and review-pending packages may be `unverified` or `blocked`. Rerun checks and restage before promotion. `--gate-status` only asserts the computed value. Staging checks it on the inputs (including `--dry-run`) and again on the copied files. Neither `--force` (explicit voice/palette exceptions only) nor `--allow-skip-review` waives file or receipt checks. Reject structurally invalid QA JSON before packaging or promotion, including duplicate keys at any depth and non-finite numbers. A valid receipt reporting a failed check is not malformed; review-pending may still hold it without claiming approval.
@@ -40,7 +19,7 @@ Learn from clean stage-gated pipelines: every stage has one clear entry gate, on
 
 ## 3. Standardized three-tier storage directory layout
 
-Delivery, inventory and duplicate checks use the same directories. A CLI `--archive-root` or, next, `SCIENCE_VIDEO_ARCHIVE_ROOT` selects the default three subdirectories under that root. Otherwise use `--config` or the gitignored `config/video-storage.local.json`: `archive_root` holds the index, and optional absolute `review_dir`, `release_candidate_dir` and `archive_dir` override individual tiers. Never hardcode private paths.
+Delivery, stored-video verification, inventory and duplicate checks use the same directories. A CLI `--archive-root` or, next, `SCIENCE_VIDEO_ARCHIVE_ROOT` selects the default three subdirectories under that root. Otherwise use `--config` or the gitignored `config/video-storage.local.json`: `archive_root` holds the index, and optional absolute `review_dir`, `release_candidate_dir` and `archive_dir` override individual tiers. Never hardcode private paths.
 
 ```text
 <archive_root>/
@@ -120,13 +99,13 @@ Run all storage queries, manifest generation, staging, promotion, archival, and 
     # 2. Emit Manifest #1 (Topic Decision Manifest .json + .md)
     python -X utf8 scripts/deliver_episode.py topic-manifest --slug <slug> --out-dir <episode-dir> --input-json <topic-input.json>
 
-    # 3. Preview staging plan or obtain native-Q&A confirmation payload (safe without --yes)
+    # 3. Preview the staging plan without moving files
     python -X utf8 scripts/deliver_episode.py stage --slug <slug> --target review-pending --title <reviewed-final-title> --master <16x9.mp4> --feed916 <9x16.mp4> --cover <cover_3x4.png> --cover <cover_4x3.png> --publish-copy <publish_copy.md> --qa-dir <qa-dir> --episode-json <episode.json> --topic-decision <topic-decision.json> --dry-run
 
-    # 4. Stage AFTER creator confirms via native Q&A or an explicit current-turn destination (--yes required for NAS writes)
+    # 4. Stage the exact bundle when this transfer is authorized
     python -X utf8 scripts/deliver_episode.py stage --slug <slug> --target review-pending --title <reviewed-final-title> --master <16x9.mp4> --feed916 <9x16.mp4> --cover <cover_3x4.png> --cover <cover_4x3.png> --publish-copy <publish_copy.md> --qa-dir <qa-dir> --episode-json <episode.json> --topic-decision <topic-decision.json> --yes
 
-    # 4b. Or emit standardized bundle & manifests locally only (when creator chooses local-only)
+    # 4b. Keep a standardized bundle local
     python -X utf8 scripts/deliver_episode.py stage --slug <slug> --master <16x9.mp4> --local-only --local-out-dir <local-delivery-root>
 
     # 5. Promote after creator review sign-off (review-pending/<slug>/ -> release-candidate/<slug>/)

@@ -23,18 +23,19 @@
   - AI disclosure (`内容由 AI 生成`, optional category OFF): `verified`
   - Scheduled local time (honor explicit timing; otherwise recommend at least 6 hours between releases):
   - Action taken: `submitted, creator review pending` | `ready for user submission`
-- **Xiaohongshu** (Agent submission by default)
+- **Xiaohongshu** (only within the authorized release)
   - Account, duplicate check, `16:9` master and `4:3` cover preview
   - Final title, body, `科普` and attached topics
   - AI disclosure, visibility, timing, download preference and unavailable controls
   - Outcome — `submitted, creator review pending` | `manual handoff requested` | `skipped duplicate` | `blocked` | `uncertain` | `n/a`
 - **YouTube**:
-  - `made_for_kids = false` applied & 16:9 master handed off: `yes / n/a`
+  - Audience designation checked for this work (`true / false / pending / n/a`)
+  - 16:9 master handoff (`done / pending / n/a`)
 
 ## 3. Storage, Standard Manifests & Archive Move (`config/video-storage.local.json`)
 - **Pre-publish verified folder (`release-candidate/<slug>/`) & `deliver_episode.py inspect` result**:
 - **Publish-Kit Manifest (`publish_kit/publish-manifest.json` + `.md`) SHA-256**:
-- **Creator publication & archival confirmation received (via native Q&A / explicit authorization)**: `yes` / `pending`
+- **Creator publication & archival confirmation received (identify the evidence and transfer scope)**: `yes` / `pending`
 - **Post-confirmation `archive/<slug>/` path & `archive-manifest.json` + `.md` receipt**:
 - **Topic Index (`已制作科普选题索引.md`) sync status**: `updated` / `pending`
 - **User-supplied G7 work ID / URL (recorded ONLY when user supplies evidence)**:

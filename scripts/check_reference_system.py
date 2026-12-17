@@ -220,7 +220,7 @@ def check(root):
         need(isinstance(execution, dict) and execution.get("confirmation_required") is True
              and execution.get("confirmation_scope") == "available_context"
              and execution.get("prefer_existing_project") is True
-             and execution.get("missing_location_action") == "ask_user"
+             and execution.get("missing_location_action") == "resolve_authorized_locations_then_ask_if_needed"
              and execution.get("allow_silent_mandarin_fallback") is False
              and execution.get("chinese_fallback_requires_explicit_user_override") is True
              and execution.get("auto_create_environment") is False
@@ -254,9 +254,10 @@ def check(root):
         colab_3d = td_route.get("colab_3d_default", {})
         colab_geo = colab_3d.get("geometry_standards", {}) if isinstance(colab_3d, dict) else {}
         colab_cyc = colab_3d.get("cycles_defaults", {}) if isinstance(colab_3d, dict) else {}
-        need(td_route.get("colab_default_visual_style") == "high_poly_industrial_3d"
-             and td_route.get("colab_modeling_standard") == "high_poly_industrial_v1"
-             and isinstance(colab_3d, dict)
+        need(isinstance(colab_3d, dict)
+             and colab_3d.get("access_mode") == "google_colab_cli"
+             and colab_3d.get("cli_helper") == "scripts/colab_cli.py"
+             and td_route.get("blender_render_compute_policy") == "colab_first_with_local_fallback"
              and colab_3d.get("visual_style") == "high_poly_industrial_3d"
              and colab_3d.get("modeling_standard") == "high_poly_industrial_v1"
              and colab_3d.get("modeling_guide") == "references/engineering-blender.md#high-poly-industrial-modeling-standard-for-colab-3d"
@@ -485,21 +486,12 @@ def check(root):
                     need(stale_phrase not in doc_lower,
                          f"{rel_doc} must not reintroduce standalone studio cutaway default: {stale_phrase}")
         for required_layered in (
-            "SKILL.md",
-            "references/visual-system.md",
-            "references/engineering-blender.md",
-            "references/animation-scene-design.md",
-            "skills/science-video-topic-selection/SKILL.src.md",
-            "agents/video_researcher.toml",
-            "agents/video_visual_artist.toml",
-            "agents/video_animator.toml",
-            "agents/video_producer_windows.toml",
-            "agents/video_reviewer.toml",
+            "SKILL.md", "references/visual-system.md", "references/engineering-blender.md",
+            "references/animation-scene-design.md", "agents/video_visual_artist.toml",
+            "agents/video_animator.toml", "agents/video_producer_windows.toml", "agents/video_reviewer.toml",
         ):
-            req_path = root / required_layered
-            if req_path.is_file():
-                need("layered 2.5d" in req_path.read_text(encoding="utf-8").lower(),
-                     f"{required_layered} must enforce layered 2.5D environments as the body-shot default")
+            need("layered 2.5d" in (root / required_layered).read_text(encoding="utf-8").lower(),
+                 f"{required_layered} must enforce layered 2.5D environments as the body-shot default")
         registry = read("indexes/standard-coverage.json")
         from rebuild_standard_index import build as build_navigation
         need(registry == build_navigation(root), "stale/incomplete chapter navigation; review changes then run rebuild_standard_index.py")

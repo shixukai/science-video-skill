@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "bright-nature-series",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "status": "working_baseline",
   "adoption_scope": "Guidance and implementation defaults; not media, motion, science, platform or publication approval.",
   "editorial_positioning": {
@@ -59,7 +59,6 @@
       "delivery_languages": ["zh", "en"],
       "native_clip_fps": 24,
       "min_staged_clip_quality": "1080p_upscaled",
-      "desktop_viewport_min": [1440, 900],
       "scene_export_mode": "1080p_clip_staging_muxed_with_continuous_narration_master",
       "serial_browser_queue": true,
       "gemini_api_cli": {
@@ -105,14 +104,11 @@
         "engine_selection": "Blender_for_controlled_3d_with_optional_vork_support_where_allowed",
         "blender_render_compute_policy": "colab_first_with_local_fallback",
         "blender_colab_entrypoint": "scripts/colab_cli.py blender-render",
-        "colab_default_access_mode": "google_colab_cli",
-        "colab_default_visual_style": "high_poly_industrial_3d",
-        "colab_modeling_standard": "high_poly_industrial_v1",
         "colab_3d_default": {
           "access_mode": "google_colab_cli",
           "cli_helper": "scripts/colab_cli.py",
           "audit_command": "scripts/colab_cli.py audit-blend",
-          "fallback_access_modes": ["https_tunnel", "local_gpu"],
+          "diagnostic_access_modes": ["https_tunnel", "local_gpu"],
           "visual_style": "high_poly_industrial_3d",
           "modeling_standard": "high_poly_industrial_v1",
           "modeling_guide": "references/engineering-blender.md#high-poly-industrial-modeling-standard-for-colab-3d",
@@ -123,7 +119,7 @@
           "ban_primitive_box_hero_substitutes": true,
           "ban_blind_contextless_macro_slivers": true,
           "ban_legacy_episode_template_reuse": true,
-          "visual_benchmark": "True high-poly industrial 3D teardown caliber for Type-A rigid mechanical assemblies (Apple Keynote teardown / Branch Education / precision automotive & mechanical CAD): import verified open-licensed high-poly glTF/CAD hosts FIRST (e.g. CarConcept.glb, Poly Haven CC0) + multi-part curved/cast/CNC sculpted mechanisms (>=64-segment hero cylinders, 96-128 hero rings, real 0.15-0.8 mm machined chamfers & 1-3 mm cast fillets, WeightedNormal/EdgeSplit, real wall thickness, 0.15-0.5 mm panel shadow gaps, applied uniform scale, authentic ISO fasteners/knurling/fittings; ZERO rectangular box substitutes, soap-bar appliances, egg-head mannequins, or solid plastic wave/airflow noodles); anchor Frame 0 in the recognizable real host and stage every body shot inside a layered 2.5D environment (>= 2 distinct near/far setting layers registered to the camera, distinct from the subject, paired with sculpted high-contrast subject lighting and in-situ host anchoring; any non-layered or studio-only exception requires explicit user-authorized scoped downgrade; ZERO cheap procedural checkerboard/box-furniture toy rooms and ZERO 2-triangle gray cardboard cards); frame driver + mechanism + outcome + host anchor together in 28-60 mm storytelling lenses; require human visual approval on 3-4 full-res 1920x1080 sample stills + dark cover before full-sequence Colab rendering.",
+          "visual_review_guide": "references/visual-gate.md",
           "geometry_standards": {
             "hero_cylinder_min_segments": 64,
             "macro_hero_ring_segments": [96, 128],
@@ -149,7 +145,7 @@
             "denoising_input_passes": "RGB_ALBEDO_NORMAL",
             "strided_physics_mode": "baked_quaternion_fcurves_without_active_rigidbody_world"
           },
-          "preflight_requirement": "Plan silent visual proof before drafting narration. Verify Type-A rigid-mechanical fit, cleared host and high-poly mechanism, layered 2.5D setting (design.cinematic_2d_background mode=layered with >= 2 inspectable near/far setting layers per body shot unless explicitly downgraded by the user) and sculpted light. No toy rooms, plastic wave noodles or box appliances. Before GPU stills verify the complete script independently (story_gate.py verify; --story-script on live jobs), freeze episode-g1.json, run check_episode.py --stage G1, audit-blend --strict and visual_gate.py plan. Follow references/visual-gate.md: render only the intact first frame; only a passed host check permits follow-up stills. Reuse that frame in the 3-4 full-resolution 1920x1080 story stills and create a separate dark cover. After independent review, present the linked set to the creator for explicit approval, then verify the packet. Synthesize continuous narration and align captions, review the beat board and 0-5 s hook, and pass G2 and G3 before full expansion."
+          "preflight_requirement": "Use the visual review guide in order. Only Google Colab CLI receipts qualify for the controlled 3D still checks."
         },
         "postproduction": "existing_audio_caption_mix_encode_tools; not_a_replacement_for_controlled_3d_rendering",
         "guide": "references/engineering-blender.md"
@@ -162,23 +158,17 @@
   "audio": {
     "model": "IndexTTS-2.5",
     "speaker": "user_clone",
-    "en_speaker": "en-US-AndrewMultilingualNeural",
     "language": "Chinese",
-    "rate": "+4%",
-    "pitch": "+0Hz",
-    "volume": "+0%",
     "instruct": "用自然、温和、平视交流的中文口语，像站在朋友身边聊一件日常里很有意思的现象那样从容讲述。画面负责演发生了什么，旁白负责讲为什么反常、内部受力与临界代价，绝不“看图说话”复述表层画面；拆解复杂内部机械前先用大白话定清“谁不动、谁在动”的两部分心智模型和日常直觉基准，每句提到的部件、动作与受力必须与当前画面一一指代锁定、一眼能指出来，严禁自说自话；先立常理再破反差（用“按理说……可……”与生活体感切入替代抬杠式“你以为”），前8秒钩子与观看承诺同段连合、抛线索绝不提前剧透谜底，8–15秒直入首个实测动作，严禁静态“主要由三部分组成”式构造盘点；用“于是/可问题是/光靠这一步还不够”的因果递进、0.5秒温和脑内预判与连锁难题推进节奏，每句最多推进一个新实体或带体感参照的数字、先演物理现象再落专业术语，以长短句交替和揭示前自然停顿带出好奇韵律；让画面自然切入剖面或微距，旁白顺着观众的因果好奇往下讲，严禁“顺着截面往里看”“切开截面”“剖开就能看到”“放大这个小切口”“把镜头拉近”等突兀的旁白镜头指令，也不堆砌“此外/另外/与此同时”式百科罗列或“其实原理很简单/揭开秘密”式剧透空话；结尾严禁“总结一下/所以说到底/这就是为什么”等提前收尾信号词，最后一句直接落到改变日常眼光的认知翻转上干净收口；不逐字念稿、不端播音腔或说明书腔、不压缩成生硬电报短句，也不争辩、不质问、不命令说教、不用粗暴夸张措辞，严禁“里面既没插电也没装传感器”“既没插电也没装电机/芯片”等套路化伪悬念废话，严禁“凭什么”“凭啥”“偏要”“别傻了”等挑衅或硬邦邦的反问与营销号反差腔、生造缩略词、对称排比或口号式收尾。",
-    "runtime_parameters": "Mandarin narration across all routes MUST use the creator's local voice clone — either local IndexTTS-2.5 (IndexTeam/IndexTTS-2.5, preset mandarin-indextts25-clone-polished-v1) via scripts/synthesize_indextts2.py OR local Qwen3-TTS-12Hz-1.7B-Base voice clone (Qwen/Qwen3-TTS-12Hz-1.7B-Base, preset mandarin-qwen3-base-clone-polished-v1) via scripts/synthesize_qwen3_clone.py per private voice-baseline.json — followed by #5 whole-track speech polish (mandarin-clone-polish-v1) via scripts/prepare_voice_master.py --polish. Silent fallback to edge-tts (zh-CN-YunxiNeural) or any non-clone cloud Mandarin voice is FORBIDDEN — if local runtime, checkpoints, or reference prompt are missing, STOP and ask the creator. Microsoft Edge edge-tts via scripts/synthesize_edge_tts.py is strictly for paired English (en-US-AndrewMultilingualNeural +4%) unless the creator explicitly authorizes a one-off Chinese override (--allow-chinese-fallback + narration.voice_override).",
     "reuse_matching_audio": true,
     "backend": "local_indextts2",
     "provider": "IndexTTS",
     "model_id": "IndexTeam/IndexTTS-2.5",
-    "service_endpoint": "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1",
     "execution_policy": {
       "confirmation_required": true,
       "confirmation_scope": "available_context",
       "prefer_existing_project": true,
-      "missing_location_action": "ask_user",
+      "missing_location_action": "resolve_authorized_locations_then_ask_if_needed",
       "allow_silent_mandarin_fallback": false,
       "chinese_fallback_requires_explicit_user_override": true,
       "modes": [
@@ -321,7 +311,7 @@
       "scope": "Editorial release-spacing guidance to avoid back-to-back self-competition in recommendation feeds; never overrides an explicit user schedule or creates an automated schedule."
     },
     "optional_ai_creation": false,
-    "youtube_made_for_kids": false,
+    "youtube_made_for_kids": null,
     "required_publication_tag": "科普",
     "douyin_join_eligible_activities": true,
     "douyin_collections": {
@@ -419,7 +409,7 @@
       "select_all_relevant_eligible_available_options": true,
       "applies_to_all_intended_destinations": true,
       "verify_before_submission": true,
-      "scope": "For each authorized work enable all eligible per-video revenue and incentive controls supported by the account, work and program, including “广告分成” on Toutiao when available and all eligible options on Xigua Video. Apply this standing preference to routine per-video settings. Stop after submission; rely on creator-supplied confirmation for post-submit evidence, not an automatic follow-up. Report ineligible/unavailable/exclusive choices or new enrollment/identity/payout prerequisites truthfully; do not infer revenue or treat unsupported rights claims and paid promotion as revenue options."
+      "scope": "Apply eligible per-work options within the authorized release. Report missing prerequisites or exclusive choices. Never infer permission for new agreements, enrollment, paid promotion or payout changes."
     }
   },
   "landscape_captions": {

@@ -13,6 +13,8 @@ from unittest.mock import patch
 import test_stage_checks as base
 from stage_fixture import gates, refresh
 import render_gate
+import visual_gate
+from tests_story_fixture import fixture as story_fixture
 import opening_hook
 from model_source_guard import native_source
 from label_permission_guard import scope
@@ -43,6 +45,12 @@ class CompositeExecutionTests(unittest.TestCase):
 
     def setUp(self):
         self.d = d = copy.deepcopy(self.base)
+        story_fixture(self.root / d["narration"]["script_file"])
+        # Isolate the external review packet parser tested by test_visual_gate.
+        # The episode must still validate scene identity, coverage and receipt hashes.
+        parser = patch.object(visual_gate, "review", side_effect=visual_gate.read)
+        parser.start()
+        self.addCleanup(parser.stop)
         self.ids = [s["id"] for s in d["shots"]]
         # Do not let the generic fixture's single dummy video stand for both model and plate.
         self.model = next(a for a in d["assets"] if a["id"] == "A2")
@@ -103,6 +111,15 @@ class CompositeExecutionTests(unittest.TestCase):
         for parent in (final["animation"], final):
             if "composite_review" in parent:
                 parent["composite_review"]["plan_sha256"] = composite_plan_sha256(d, self.ids)
+        def evidence(name, data):
+            (self.root / name).write_text(json.dumps(data), encoding="utf-8")
+            return self.ref(name)
+
+        scene = evidence("synthetic-scene.json", {k: d.get(k) for k in
+                         ("episode_id", "design", "topic_alignment")})
+        plan = evidence("synthetic-plan.json", {"g1_episode": scene})
+        packet = dict(plan=plan, producer=d["brief"]["roles"]["producer"], shot_ids=self.ids)
+        d["execution"]["visual_reviews"] = [evidence("synthetic-review.json", packet)]
         refresh(d)
         full = json.loads((self.root / d["execution"]["full_receipt"]["file"]).read_text())
         full["input_files"] = render_gate.input_snapshot(gates.Checks(d, self.root), self.ids, "full")
@@ -129,6 +146,10 @@ class CompositeExecutionTests(unittest.TestCase):
 
     def test_current_evidence_passes_each_entry_point(self):
         self.accepted()
+
+    def test_missing_visual_review_blocks_sample(self):
+        self.d["execution"].pop("visual_reviews")
+        self.rejection("execution.visual_reviews required", ("sample", "G3", "full", "G5"))
 
     def fixture_asset(self, asset, kind, name, content):
         if isinstance(content, bytes):
@@ -916,12 +937,13 @@ class CompositeExecutionTests(unittest.TestCase):
         name = "copy-adapter.py"
         (self.root / name).write_text('import shutil, sys\nshutil.copyfile("v.mp4", sys.argv[sys.argv.index("--output")+1])\n')
         self.d["execution"]["entrypoint"] = self.ref(name)
-        self.rebind()
         episode = self.root / "fixture-episode.json"
-        episode.write_text(json.dumps(self.d), encoding="utf-8")
         for phase, tag, ids in (("sample", "first", ["SH1"]), ("sample", "second", ["SH2"]),
                                 ("full", "all", self.ids)):
             with self.subTest(tag=tag):
+                self.choice["review"]["shot_id"] = ids[0]
+                self.rebind()
+                episode.write_text(json.dumps(self.d), encoding="utf-8")
                 code, row = render_gate.run_render(episode, phase, ids, tag + ".mp4", tag + ".json")
                 self.assertEqual(code, 0, row.get("preflight_errors"))
                 self.assertEqual(row["input_files"].get("marker.svg"),

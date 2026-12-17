@@ -38,6 +38,9 @@ def _run_cli(argv: list[str]) -> tuple[int, dict]:
 fixtures = _load("topic_selection_fixture", ROOT / "scripts/tests/topic_selection_fixture.py")
 
 
+ARCHIVE_EVIDENCE = ["--platforms", "douyin", "--confirmation-basis", "creator_confirmed"]
+
+
 class DeliverEpisodeTests(unittest.TestCase):
     def test_wording_applies_only_to_public_copy(self):
         bad = "自行车换大盘，链条怎么有时要等一下才爬上去？"
@@ -341,17 +344,42 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(json.loads(publish.read_bytes())["public_copy"]["title"], "")
             self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
 
-    def _rewrite_public_copy(self, package, **fields):
+    def _rewrite_public_copy(self, package, *, legacy=False, **fields):
         # Keep hashes and Markdown consistent so the CLI must check the actual bindings.
         path = package / "delivery-manifest.json"
         manifest = json.loads(path.read_bytes())
         publish = json.loads((package / "publish_kit/publish-manifest.json").read_bytes())
         publish["public_copy"].update(fields)
-        refreshed = {r["rel_path"]: r for r in deliver._write_publish_pair(package, publish)}
+        if legacy:
+            publish["platforms"]["youtube"]["made_for_kids"] = False
+            old_md = deliver.render_publish_manifest_md(publish).replace(" ｜ 允许下载=`", " ｜ 禁止下载=`", 1)
+            with mock.patch.object(deliver, "render_publish_manifest_md", return_value=old_md):
+                files = deliver._write_publish_pair(package, publish)
+        else:
+            files = deliver._write_publish_pair(package, publish)
+        refreshed = {r["rel_path"]: r for r in files}
         for row in manifest["publish_kit"]["files"]:
             row.update(refreshed.get(row["rel_path"], {}))
         deliver.write_json_atomic(path, manifest)
         deliver.write_md_atomic(path.with_suffix(".md"), deliver.render_delivery_manifest_md(manifest))
+
+    def test_legacy_package_preserved_on_inspect_and_corrected_on_approved_transfer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _, base, stage = self._delivery_case(root)
+            self.assertEqual(_run_cli(stage)[0], 0)
+            source = root / "out/review-pending/case"
+            self._rewrite_public_copy(source, legacy=True)
+            pair = Path("publish_kit/publish-manifest.json")
+            before = (source / pair).read_bytes()
+            rc, result = _run_cli(["inspect", *base])
+            self.assertEqual(rc, 0, result)
+            self.assertEqual((source / pair).read_bytes(), before)
+            rc, result = _run_cli(["approve", *base, "--force", "--yes"])
+            self.assertEqual(rc, 0, result)
+            dest = root / "out/release-candidate/case" / pair
+            self.assertIsNone(json.loads(dest.read_bytes())["platforms"]["youtube"]["made_for_kids"])
+            self.assertIn("允许下载=`False`", dest.with_suffix(".md").read_text(encoding="utf-8"))
 
     def test_copy_tracks_only_real_files_and_never_inherits_legacy_spoiler_pass(self):
         for include in (False, True):
@@ -379,7 +407,8 @@ class DeliverEpisodeTests(unittest.TestCase):
                     self.assertEqual(rc, 0, result)
                     self.assertEqual(path.read_bytes(), before)
                     if command:
-                        rc, result = _run_cli([command, *base, "--yes"])
+                        evidence = ARCHIVE_EVIDENCE if command == "archive" else []
+                        rc, result = _run_cli([command, *base, *evidence, "--yes"])
                         self.assertEqual(rc, 0, result)
 
     def test_mismatched_publish_fields_block_promotion_despite_matching_hashes(self):
@@ -570,7 +599,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             rows.append(voice_row)
             dm.write_text(json.dumps(manifest))
             self.assertEqual(_run_cli(["inspect", *base])[0], 1)
-            self.assertEqual(_run_cli(["archive", *base, "--force", "--yes"])[0], 2)
+            self.assertEqual(_run_cli(["archive", *base, *ARCHIVE_EVIDENCE, "--force", "--yes"])[0], 2)
 
     def _voice_packet(self, files, ref, *, language="zh-CN", **updates):
         packet = files["ep_json"]
@@ -882,7 +911,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(rc_guard, 2)
             self.assertEqual(res_guard["status"], "confirmation_required")
             self.assertIn("native_qa_prompt", res_guard)
-            self.assertEqual(len(res_guard["native_qa_prompt"]["options"]), 4)
+            self.assertEqual(res_guard["native_qa_prompt"]["options"], ["暂不执行", "生成交付包"])
+            self.assertNotIn("confirmed_command", res_guard)
             self.assertFalse((archive_root / "review-pending" / slug).exists())
 
             # 3. Stage --local-only -> emits standardized local bundle without touching archive_root
@@ -923,6 +953,9 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(note["status"], "ready_for_agent_submission")
             summary = (publish_kit / "publish-manifest.md").read_text(encoding="utf-8")
             self.assertIn(note["status"], summary)
+            self.assertIsNone(manifest["platforms"]["youtube"]["made_for_kids"])
+            self.assertIn("made_for_kids=待核实", summary)
+            self.assertIn("允许下载=`False`", summary)
             self.assertTrue((rp_dir / "materials" / "script" / "topic-decision.json").is_file())
             self.assertTrue((rp_dir / "materials" / "script" / "topic-decision.md").is_file())
             self.assertTrue((rp_dir / "materials" / "records" / "episode.json").is_file())
@@ -964,12 +997,27 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(res_ap["topic_index_sync"]["counts"]["release_candidate"], 1)
             self.assertEqual(res_ap["topic_index_sync"]["counts"]["review_pending"], 0)
 
-            # 6. Archive WITH --yes -> moves release-candidate -> archive + emits Manifest #4
+            # --yes authorizes a move. It cannot supply missing publication facts.
+            request = ["archive", "--archive-root", str(archive_root), "--slug", slug]
+            rc, prompt = _run_cli(request)
+            self.assertEqual(rc, 2)
+            self.assertNotIn("douyin", json.dumps(prompt))
+            self.assertEqual(prompt["native_qa_prompt"]["options"], ["暂不执行", "归档已确认发布的版本"])
+            for missing in ([], ["--platforms", "douyin"], ["--confirmation-basis", "creator_confirmed"],
+                            [*ARCHIVE_EVIDENCE, "--work-id", "youtube=123"],
+                            [*ARCHIVE_EVIDENCE, "--work-id", "douyin=1", "--work-id", "douyin=2"]):
+                with self.subTest(arguments=missing):
+                    self.assertEqual(_run_cli([*request, "--yes", *missing])[0], 2)
+                    self.assertTrue(rc_dir.exists())
+                    self.assertFalse((archive_root / "archive" / slug).exists())
+
+            # 6. Archive the confirmed destinations and capture the receipt.
             rc_ar, res_ar = _run_cli([
                 "archive",
                 "--archive-root", str(archive_root),
                 "--slug", slug,
                 "--platforms", "douyin", "toutiao", "xiaohongshu",
+                "--confirmation-basis", "creator_confirmed",
                 "--work-id", "douyin=7000001",
                 "--yes",
             ])
@@ -1010,6 +1058,24 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(res_stat["tiers"]["archive"]["episode_count"], 1)
             self.assertEqual(res_stat["tiers"]["release-candidate"]["episode_count"], 0)
             self.assertEqual(res_stat["tiers"]["review-pending"]["episode_count"], 0)
+
+    def test_stored_video_uses_the_same_root_precedence_as_delivery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            video = root / "review-pending" / "film" / "result.mp4"
+            video.parent.mkdir(parents=True)
+            video.write_bytes(b"synthetic")
+            data = {"deliverables": {"video": "result.mp4"},
+                    "qa": {"reviewed_sha256": {"video": hashlib.sha256(video.read_bytes()).hexdigest()}}}
+            with mock.patch.dict("os.environ", {"SCIENCE_VIDEO_ARCHIVE_ROOT": str(root)}):
+                self.assertEqual(video_storage.bind_stored_video(data, root, video).path, video)
+                with self.assertRaisesRegex(ValueError, "configured"):
+                    video_storage.bind_stored_video(data, root, video, archive_root=root / "other")
+            alt = root / "custom.json"
+            alt.write_text(json.dumps({"archive_root": str(root / "other"),
+                                       "review_dir": str(root / "review-pending")}), encoding="utf-8")
+            with mock.patch.dict("os.environ", {"SCIENCE_VIDEO_ARCHIVE_ROOT": ""}):
+                self.assertEqual(video_storage.bind_stored_video(data, root, video, config=alt).path, video)
 
     def test_video_storage_accepts_three_tier_episode_subdirs_and_legacy_flat(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1072,6 +1138,11 @@ class DeliverEpisodeTests(unittest.TestCase):
                 self.assertIsNone(parsed["public_copy"]["copy_file"])
                 self.assertIsNone(parsed["public_copy"]["lines_1_2_non_spoiling"])
                 self.assertIn("未检查", m_text)
+                self.assertIsNone(parsed["platforms"]["youtube"]["made_for_kids"])
+            if m_type == "archive_manifest":
+                self.assertIsNone(parsed["confirmation_basis"])
+                self.assertEqual(parsed["published_platforms"], [])
+                self.assertFalse(any(row["verified"] for row in parsed["transferred_files"]))
             if m_type == "delivery_manifest":
                 self.assertNotIn("publish_kit/publish_copy.md", j_text + m_text)
             self.assertIsNone(private_re.search(j_text), f"Private path in {jp}")
@@ -1141,7 +1212,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             manifest["qa_summary"]["gate_status"] = "G5_passed"
             dm.write_text(json.dumps(manifest), encoding="utf-8")
             self.assertEqual(_run_cli(["approve", *base])[0], 2)
-            self.assertEqual(_run_cli(["archive", *base, "--source", "review-pending",
+            self.assertEqual(_run_cli(["archive", *base, *ARCHIVE_EVIDENCE, "--source", "review-pending",
                                        "--allow-skip-review", "--force"])[0], 2)
             self.assertTrue(staged.is_dir())
             self.assertFalse((root / "archive" / "pending").exists())
@@ -1169,7 +1240,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertEqual(_run_cli(["approve", *base])[0], 0)
             self.assertEqual(_run_cli(["inspect", *base[:-1]])[0], 0)
             (root / "release-candidate" / "dual" / second.name).write_bytes(b"changed")
-            self.assertEqual(_run_cli(["archive", *base, "--force"])[0], 1)
+            self.assertEqual(_run_cli(["archive", *base, *ARCHIVE_EVIDENCE, "--force"])[0], 1)
 
     def test_release_rejects_duplicate_packets_and_renamed_master_copies(self):
         for variant in ("same_path", "copied_packet", "copied_master"):
@@ -1202,7 +1273,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 (root / "release-candidate").mkdir(exist_ok=True)
                 pending.rename(root / "release-candidate" / "dual")
                 self.assertEqual(_run_cli(["inspect", *base])[0], 1)
-                self.assertEqual(_run_cli(["archive", *base, "--yes", "--force"])[0], 2)
+                self.assertEqual(_run_cli(["archive", *base, *ARCHIVE_EVIDENCE, "--yes", "--force"])[0], 2)
 
     def test_stage_assertion_matches_dry_run_and_rechecks_copied_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1266,7 +1337,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                     self.assertEqual(manifest["qa_summary"]["gate_status"], "blocked")
                     self.assertIn("needs_qa", (pending / "publish_kit" / "publish-manifest.md").read_text(encoding="utf-8"))
                     move = ["approve", *base] if route == "approve" else [
-                        "archive", *base, "--source", "review-pending", "--allow-skip-review"]
+                        "archive", *base, *ARCHIVE_EVIDENCE, "--source", "review-pending", "--allow-skip-review"]
                     self.assertEqual(_run_cli(move + ["--yes"])[0], 2)
                     self.assertEqual(_run_cli(move + ["--dry-run", "--force"])[0], 0)
                     self.assertEqual(_run_cli(move + ["--yes"])[0], 2)
@@ -1292,7 +1363,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 dm.write_text(json.dumps(manifest))
                 self.assertEqual(_run_cli(inspect)[0], 1)
                 if tier == "release-candidate":
-                    self.assertNotEqual(_run_cli(["archive", *base, "--yes"])[0], 0)
+                    self.assertNotEqual(_run_cli(["archive", *base, *ARCHIVE_EVIDENCE, "--yes"])[0], 0)
                 dm.write_bytes(original)
                 # Updating the ordinary file hash must not silently re-authorize new evidence.
                 for rel in ["qa/cover_4x3.json", "qa/check-g5-v2.json", "publish_kit/cover_4x3.png"]:
@@ -1310,7 +1381,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 with mock.patch("check_episode.validation_resources", return_value={"stale": "yes"}):
                     self.assertEqual(_run_cli(inspect)[0], 1)
                 if tier == "release-candidate":
-                    self.assertEqual(_run_cli(["archive", *base, "--yes"])[0], 0)
+                    self.assertEqual(_run_cli(["archive", *base, *ARCHIVE_EVIDENCE, "--yes"])[0], 0)
                     self.assertEqual(_run_cli(["inspect", *base, "--tier", "archive"])[0], 0)
                 archived = root / "archive" / "light"
                 transfer = json.loads((archived / "archive-manifest.json").read_bytes())

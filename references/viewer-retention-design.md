@@ -109,19 +109,18 @@ Check normal-speed samples for sticking points: **opening with a textbook defini
 
 ## Anti-swipe timeline: plan it at G1, check it at G2/G5
 
-Each stretch of a feed film answers one silent viewer question. Plan the picture beat that answers it before writing narration, then check the cut against the same table. The leak column comes from the 20261210 pin-tumbler film, whose topic and aha frame worked while its middle and ending leaked attention.
+Use these checkpoints to time the proof. Adapt them to the physical action and commissioned length. A short demonstration and a manufacturing sequence can need very different runtimes.
 
-| Time | Viewer's silent question | The picture must give | Common leak (pin-tumbler evidence) |
-| --- | --- | --- | --- |
-| 0–1 s | What is this? | A recognizable object already moving | — |
-| 1–3 s | Why should I care? | A conflict visible at phone size (A/B duel, failure with its own sound) | A 4.4° jam twitch read as "a key in a lock" |
-| 3–8 s | Is this worth my time? | One sentence naming where to look | — ("全看那条细缝" worked) |
-| 8–20 s | Getting bored | The first test or moving driver inside the mechanism | 9 s of static "pins held down" before any key entered the cutaway |
-| 20–40 s | Mid-film fatigue | A new variable or reversal every 4–6 s, visibly different shots | 16 s of two sequential jams; two cutaway-to-cutaway cuts invisible to scene detection |
-| 40–55 s | Waiting for the answer | The aha frame held `>= 1.5 s` with the strongest sound | — (shear-line click worked) |
-| Last 3 s | Rewatch or share? | Action completed, Frame 0 echoed, `>= 1.0 s` breath after the last word | Last word 0.21 s before the cut, key still in the lock |
+| Moment | Viewer question | What to check |
+| --- | --- | --- |
+| Opening | What am I looking at? | A familiar subject already doing something visible at phone size |
+| First few seconds | Why is that surprising? | Recognizable tension or different results under matched conditions |
+| Around 8 s | What should I watch? | One clear viewing promise |
+| First test | What changed? | A visible driver or partial cause entering the action |
+| Middle | Why keep watching? | Purposeful changes in state or viewpoint, with comparisons in the same frame where helpful |
+| Answer and exit | Did that explain the opening? | Hold the decisive change, finish the action and allow at least one second after the last word |
 
-Duration follows the table, not the reverse: a single-mechanism feed film usually lands around 45–60 s once counterexamples are shown side by side; keep a fuller cut for long-form platforms. `retention_timeline.py` locates the measurable leaks (`abrupt_ending_tail`, `indistinct_adjacent_shots`, `counterexample_overweight`, `low_cut_density`); the 1–3 s conflict and 8–20 s driver entry still need a cold human viewing.
+Use `retention_timeline.py` to locate intervals for review. Judge attention, comprehension and continuity on the actual cut.
 
 ## Why watch the next section after this one?
 

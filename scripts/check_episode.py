@@ -742,7 +742,9 @@ def main():
     parser.add_argument("episode", type=Path)
     parser.add_argument("--stage", choices=("plan", "covers", "delivery", "publish_ready", *GATES), required=True)
     parser.add_argument("--stored-video", type=Path,
-                        help="verify the accepted video at its configured release-candidate or archive location")
+                        help="verify a reviewed video in any configured storage tier")
+    parser.add_argument("--archive-root", type=Path, help="Storage root for --stored-video")
+    parser.add_argument("--config", type=Path, help="Private storage configuration for --stored-video")
     parser.add_argument("--report", type=Path,
                         help="save a JSON local-check receipt to a NEW file; never changes QA or approvals")
     args = parser.parse_args()
@@ -764,7 +766,8 @@ def main():
         if args.stored_video is not None:
             if args.stage not in ("delivery", "publish_ready", "G5", "G6", "G7"):
                 raise ValueError("--stored-video applies only to final delivery and release checks")
-            stored_video = bind_stored_video(data, episode_dir, args.stored_video)
+            stored_video = bind_stored_video(data, episode_dir, args.stored_video,
+                                             config=args.config, archive_root=args.archive_root)
             errors, notes = check(data, episode_dir, args.stage, stored_video=stored_video)
             if not stored_video.unchanged():
                 errors.append("stored video changed during validation")

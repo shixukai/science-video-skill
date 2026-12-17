@@ -44,7 +44,7 @@ STORAGE_BUCKETS = (
     ("release-candidate", "待发布"),
     ("review-pending", "待评审"),
 )
-_TIER_KEYS = {
+TIER_KEYS = {
     "review-pending": "review_dir",
     "release-candidate": "release_candidate_dir",
     "archive": "archive_dir",
@@ -99,7 +99,7 @@ def resolve_storage(
         raise ValueError(f"{source} must be an absolute path: {root}")
 
     storage = {"root": root, "topic_index": root / TOPIC_INDEX_FILENAME}
-    for tier, key in _TIER_KEYS.items():
+    for tier, key in TIER_KEYS.items():
         override = data.get(key)
         if override is not None and not isinstance(override, str):
             raise ValueError(f"{key} must be an absolute path")
@@ -467,7 +467,7 @@ def scan_storage_folders(
         if not base.is_dir():
             # Empty installations may not have created default tiers yet. A missing
             # explicit path, broken mount or non-directory is not an empty queue.
-            if (source_label in _TIER_KEYS and base == archive_root / source_label
+            if (source_label in TIER_KEYS and base == archive_root / source_label
                     and not base.exists() and not base.is_symlink()):
                 continue
             raise OSError(f"Cannot scan {source_label} directory: {base}")
@@ -527,7 +527,7 @@ def upsert_topic_index(
     mechanisms: str = "",
     collection: str = "",
     slug: str = "",
-    status: str = "已发布",
+    status: str = "",
     date: str = "",
     notes: str = "",
     aliases: list[str] | None = None,
@@ -585,7 +585,7 @@ def upsert_topic_index(
                 "mechanisms": _merge_delimited("", mechanisms.strip()),
                 "collection": collection.strip(),
                 "slug": slug.strip(),
-                "status": status.strip() or "已发布",
+                "status": status.strip() or "制作中/试样",
                 "date": date_val,
                 "notes": final_notes,
             }
@@ -758,7 +758,7 @@ def cmd_index_add(args: argparse.Namespace) -> int:
             mechanisms=args.mechanisms or "",
             collection=args.collection or "",
             slug=args.slug or "",
-            status=args.status or "已发布",
+            status=args.status,
             date=args.date or "",
             notes=args.notes or "",
             aliases=args.aliases,
@@ -883,7 +883,7 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("--mechanisms", default="", help="Core physical/scientific mechanism keywords")
     p_add.add_argument("--collection", default="", help="Douyin standing collection title")
     p_add.add_argument("--slug", default="", help="Episode folder slug/ID")
-    p_add.add_argument("--status", default="已发布", help="Status (已发布, 待发布, 待评审, 已投稿待归档, 本地成片, 制作中/试样)")
+    p_add.add_argument("--status", default="", help="Omit to keep the current status or start at 制作中/试样")
     p_add.add_argument("--date", default="", help="Date (YYYY-MM-DD; defaults to today)")
     p_add.add_argument("--notes", default="", help="Platform/archive notes and superseded alias slugs")
     p_add.add_argument("--aliases", nargs="*", default=None, help="Additional folder slugs covered by this entry")

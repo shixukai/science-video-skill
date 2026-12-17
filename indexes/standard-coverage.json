@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "8fd97f64f8cb198354dcc30e137307d927cd4e3912c2974993367e400df11c15",
+      "sha256": "c47f61f6ff0f39c5cb5ce186b948143cc7eec06eae390cb79519feb1a03d7045",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -75,7 +75,7 @@
     {
       "owner_id": "ai-generated-video",
       "file": "references/ai-generated-video.md",
-      "sha256": "831b7e6eed8b35c4a732a623fe344b1bde57f03d5a3c0648ccef9c2359ebc735",
+      "sha256": "1c1dbf455726445a80215212f26ba46237c77e95b35a7822c3a3d21fd9990e00",
       "anchors": [
         "realistic-style-moneyprinterturbo-production-and-local-model-assets",
         "lock-modality-at-startup",
@@ -93,14 +93,14 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "df75ab3cb3f4077535587d5724111f44e7e0dc141f70263256bb9dd1533e325e",
+      "sha256": "085e48bfce5e8dfcc79d946e3d2695247c998b6e038ddff797f9acd211646709",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
         "gemini-api-cli-headless-cloud-execution",
         "start-with-active-project-controls-pacing-and-1080p-upscaled-staging",
         "prompting-conditioning-clean-phantoms-and-native-foley",
-        "build-a-cloud-generated-narration-master-for-each-language",
+        "prepare-the-narration-master-for-each-language",
         "edit-mix-caption-export-and-review-in-flow",
         "audit-staged-clips-and-paired-editions-before-delivery",
         "diagnose-by-symptom"
@@ -109,7 +109,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "1efd03a8c718cb042e92ad2e390c7e1ebe31d293afd41cd17b751f4f74af0926",
+      "sha256": "58d2f5b6d4582ed96839c25cb9993af0bb7280d745a2e74a8a8923fe451f09f8",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -125,7 +125,6 @@
         "delivery-package-and-publication-receipts",
         "move-accepted-and-published-videos",
         "manual-clicks-and-publication-review-handoff",
-        "select-relevant-tags-at-publication",
         "assign-every-public-video-to-its-matching-douyin-collection",
         "cross-platform-association-monetization-and-download-controls",
         "declare-ai-generated-content-at-publication",
@@ -155,7 +154,7 @@
     {
       "owner_id": "production",
       "file": "references/viewer-retention-design.md",
-      "sha256": "e4e080906a89c02469662d4ff2e055ade17fac90f417fb43938a20d0e63cc4c7",
+      "sha256": "e8b776596250655a965e95e820090a7b28e16d1f3411435f792f1e393d04a48e",
       "anchors": [
         "sustained-viewing-organize-explanation-as-rewarding-discovery",
         "direct-the-whole-film-before-polishing-its-parts",
@@ -182,11 +181,11 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "1b861e5289df7c0f6190861d7388c0a706e2b82168ce078f16dea6f691e0bc6a",
+      "sha256": "ff5e43b5a3f6e82869f8b4829b2019d788e7987b5b5108a3c8cbe3e450194f71",
       "anchors": [
-        "standardized-delivery-directory-layout-manifests--interactive-confirmation",
-        "1-streamlined-end-to-end-science-workflow",
-        "2-mandatory-post-completion-native-interactive-qa-confirmation",
+        "delivery-and-manifests",
+        "1-scope",
+        "2-destination-and-authorization",
         "3-standardized-three-tier-storage-directory-layout",
         "standard-per-episode-folder-tree",
         "folder-ownership--anti-corruption-rules",
@@ -332,7 +331,7 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "efafbc3cd22ee1524e7ba0638334178841aa24136cd6d76bc098483a93ef8345",
+      "sha256": "111a1304e7ec5deae98739866be3e823d7c4df6fe4541b0de9964133ec4d4432",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",
@@ -468,10 +467,9 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "c85011b49cc0ea04c18cb52bef34350766859111c0d0474adb6ce6f595c2f75b",
+      "sha256": "8b8f1a7661804eb447a765fc3ca46b4c829ecc5370d03d9a5a664b817fa6e0db",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft",
-        "five-iron-laws-of-controlled-3d",
         "scope-of-asset-only-tasks",
         "high-poly-industrial-modeling-standard-for-colab-3d",
         "real-life-grounded-provenance-draw-scenes-from-real-life-never-imaginary-void-sets",
@@ -494,7 +492,7 @@
     {
       "owner_id": "engineering",
       "file": "references/blender-execution.md",
-      "sha256": "de99fe17dda8a53b2acb7d34e22d3180ee0358589f38be13f15839fc680459a3",
+      "sha256": "d47477e62c5a3e9661d949b48207172ec6bd06f65747603cf30a5a52cb80cda8",
       "anchors": [
         "reusable-blender-sequence-execution",
         "prepare-one-job-per-shot-or-coherent-scene",
@@ -525,7 +523,7 @@
     {
       "owner_id": "tools",
       "file": "references/tool-routing.md",
-      "sha256": "c4d634fbaf812b2e87e36d26b18bbf46fe2c87012f578013b67628cfa29dd4fb",
+      "sha256": "a886fd1af20746b7b3a326fac3e3743eb5e1c7cbf5558312d58a26b201bffc27",
       "anchors": [
         "invoke-tools-by-production-scenario",
         "lock-the-primary-tool-by-final-film-style",
@@ -542,10 +540,8 @@
         "source-identification",
         "local-ai-toolkit-routing-and-license-gates",
         "colab-cli-and-remote-gpu-integration",
-        "choose-between-two-authorized-access-modes-and-fall-back-locally",
-        "default-colab-3d-modeling-and-visual-style-high-poly-industrial",
-        "platform-preflight-authentication-and-non-interactive-agent-boundaries",
-        "provisioning-execution-bandwidth-discipline-and-mandatory-teardown"
+        "readiness-and-session-ownership",
+        "render-and-recover"
       ]
     },
     {
@@ -561,19 +557,18 @@
     {
       "owner_id": "tools",
       "file": "references/global-skill-installation.md",
-      "sha256": "784e93367732e4fa1bb64739af1302f09369a22dea7368f3d7a9474d31cb2141",
+      "sha256": "2ca794832cb78856098092f053bde6171ff5b787c90cffd592a7e441ca8ad23c",
       "anchors": [
-        "one-global-skill-projects-retain-production-data-only",
+        "one-global-installation",
         "maintain-the-installed-git-working-tree",
         "what-projects-retain",
-        "remove-existing-copies",
-        "executable-checks"
+        "remove-existing-copies"
       ]
     },
     {
       "owner_id": "tools",
       "file": "references/subagent-orchestration.md",
-      "sha256": "4f8c6bcd27b4d46e189f15a3d0510e4445f654e20373be77b9e21fafdb541c08",
+      "sha256": "51beae80b521fd79f452279576e470537f64010c8716bb54e70a2eb2cc023c63",
       "anchors": [
         "video-subagents",
         "roles-and-ownership",

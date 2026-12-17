@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 SCRIPT_DIR = HERE if (HERE / "blender_batch.py").is_file() else HERE.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import blender_batch as batch
+from tests_story_fixture import fixture as story_fixture
 
 
 class ColorOwner:
@@ -152,6 +153,7 @@ class ColorSettingsTests(unittest.TestCase):
             spec_path = root / "spec.json"
             spec_path.write_text(json.dumps(self.spec), encoding="utf-8")
             job = batch.prepare(spec_path, root / "valid-job.json")
+            script = story_fixture(root / "script.txt")
             for addition in ({"exposure": 1}, {"color_management": {"exposuer": 1}}):
                 with self.subTest(addition=addition):
                     invalid = copy.deepcopy(job)
@@ -162,7 +164,8 @@ class ColorSettingsTests(unittest.TestCase):
                     batch.write(job_path, invalid)
                     with mock.patch.object(batch.subprocess, "run") as child:
                         with self.assertRaisesRegex(ValueError, "Unsupported"):
-                            batch.main(["run", str(job_path), "--blender", str(root / "existing-blender.exe")])
+                            batch.main(["run", str(job_path), "--blender", str(root / "existing-blender.exe"),
+                                        "--story-script", str(script)])
                         child.assert_not_called()
             self.assertFalse((root / "frames").exists())
 

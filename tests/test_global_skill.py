@@ -19,6 +19,7 @@ class GlobalSkillTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        # Avoid clearing the process environment: Windows can lose empty Git settings on restore.
         self.home = self.root / 'codex'
         self.installed = self.home / 'skills/science-video-production-test'
         self.skill(self.installed)
@@ -132,7 +133,7 @@ class GlobalSkillTests(unittest.TestCase):
             return original_entries(path)
         with mock.patch.object(module, 'MANAGED_PERSONAL_SKILLS', optional), \
                 mock.patch.object(module, '_entries', side_effect=entries), \
-                mock.patch.dict(os.environ, {'CODEX_HOME': str(self.home)}):
+                mock.patch.object(module.os, 'environ', dict(os.environ, CODEX_HOME=str(self.home))):
             self.assertEqual(module.global_installation(), self.installed.resolve())
 
     def test_inaccessible_selected_personal_root_is_not_silently_ignored(self):
@@ -150,7 +151,7 @@ class GlobalSkillTests(unittest.TestCase):
         personal = self.personal(self.root / 'managed')
         self.skill(personal / 'skill-example')
         with mock.patch.object(module, 'MANAGED_PERSONAL_SKILLS', personal), \
-                mock.patch.dict(os.environ, {'CODEX_HOME': str(self.home)}):
+                mock.patch.object(module.os, 'environ', dict(os.environ, CODEX_HOME=str(self.home))):
             with self.assertRaisesRegex(ValueError, 'found 2'):
                 module.global_installation()
 
@@ -160,7 +161,7 @@ class GlobalSkillTests(unittest.TestCase):
         installed = personal / 'skill-example'
         self.skill(installed)
         with mock.patch.object(module, 'MANAGED_PERSONAL_SKILLS', personal), \
-                mock.patch.dict(os.environ, {'CODEX_HOME': str(self.home)}):
+                mock.patch.object(module.os, 'environ', dict(os.environ, CODEX_HOME=str(self.home))):
             self.assertEqual(module.global_installation(), installed.resolve())
             with self.assertRaisesRegex(ValueError, 'found 0'):
                 module.global_installation(self.home)

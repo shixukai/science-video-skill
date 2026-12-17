@@ -92,7 +92,7 @@ Quality checks, unreviewed gates, and failure closure live solely in [quality ac
 
 ## 6. Check from export through actual platform completion
 
-Enter platform composers only with authorization under [manual-click handoff](#manual-clicks-and-publication-review-handoff). Check final title, complete description, [supported tags](#select-relevant-tags-at-publication), overlay occlusion, dense captions, and motion extremes on the actual target account.
+Enter platform composers only with authorization under [manual-click handoff](#manual-clicks-and-publication-review-handoff). Check final title, complete description, [supported tags](../skills/science-video-publishing/SKILL.src.md#3-platform-submission--handoff-rules), overlay occlusion, dense captions, and motion extremes on the actual target account.
 
 Record preview surface honestly in `qa.mobile_preview` (`actual_device` or `desktop_platform_preview` with `platform`, `account`, `review_scope=target_platform`, `note`, and `reviewed_metadata_sha256` from `check_episode.platform_metadata_sha256(data, preview)` after real inspection). A browser phone frame is not an actual device; recheck whenever video, copy, or destination changes.
 
@@ -103,63 +103,27 @@ Deliver strictly to `delivery_scope`:
 - `video_only`: record `delivery_scope_note`, omit delivery covers (not the required internal visual-review cover), still deliver provenance and full-film QA.
 - Single cover: set `requested_cover_keys=["cover_3_4"]` or `["cover_4_3"]`.
 
-Keep public copy focused on the episode: strip production credits, render notes, or generic “原理示意” disclaimers at G6; keep provenance internal and use platform AI disclosure controls. For direct publication of an existing finished file, follow SKILL.md's direct-publication route (skipping G1–G6 production records while keeping the handoff rules below).
+For public copy and an existing file commission, use [publishing scope](../skills/science-video-publishing/SKILL.src.md#1-entry--scope). Keep internal production notes out of audience copy. Preserve required attribution and disclosures.
 
 ### Move accepted and published videos
 
-Follow the full directory, manifest, and confirmation contract in [Delivery, Directory Layout, Manifests & Interactive Confirmation](delivery-and-manifests.md). Resolve `<archive_root>` from `--archive-root`, then `SCIENCE_VIDEO_ARCHIVE_ROOT`, then gitignored `config/video-storage.local.json` with three lifecycle tiers:
-- **`review-pending/<slug>/` (`待评审`):** default destination immediately after G5 acceptance while awaiting creator review. Explicitly `blocked` or `unverified` drafts can also be staged here; they have not passed G5.
-- **`release-candidate/<slug>/` (`待发布`):** creator-approved episodes ready for multi-platform publishing (scheduled or moderation-pending works stay here).
-- **`archive/<slug>/` (`已发布`):** publication-confirmed episodes with verified read-back archive receipts.
-
-Mandatory rules for every lifecycle move:
-- **Confirm each move:** Present preview links and the QA summary after G5. Use native interactive Q&A for the destination unless the creator explicitly specified that destination in the current turn. Retain each transition's review and publication requirements. `--yes` records an already confirmed choice, not authorization by itself.
-- **Single-command staging, promotion & archival with 4 standard dual-format manifests (`.json` + `.md`):** Run all moves exclusively through `scripts/deliver_episode.py` (never ad-hoc manual copies):
-  1. `topic-manifest` → `topic-decision.json` + `topic-decision.md` (选题立项清单)
-  2. `stage` → copies 16:9 master(s), `-feed916`, `-textless`, `publish_kit/` covers & copy, `qa/` receipts, and `materials/{script,captions,records,audio}` into `<tier>/<slug>/` via SMB-safe temp sibling + SHA-256 read-back, emitting `delivery-manifest.{json,md}` (审核交付清单) + `publish_kit/publish-manifest.{json,md}` (发布包清单) and syncing `已制作科普选题索引.md`.
-  3. `approve` → verifies every tracked SHA-256 and promotes `review-pending/<slug>/` → `release-candidate/<slug>/`, updating `delivery-manifest.{json,md}` and `已制作科普选题索引.md` (`待发布`).
-  4. `archive` → verifies SHA-256, moves `release-candidate/<slug>/` → `archive/<slug>/`, emits `archive-manifest.{json,md}` (归档回执清单), updates `已制作科普选题索引.md` (`已发布`), and vacates the official source path after verification. Report isolated recovery copies from `approve` and `archive`; do not automatically delete them.
-- **Offline verification across all three tiers:** Keep original review records intact and pass any moved final (standardized `<tier>/<slug>/<video.mp4>` or legacy `<tier>/<video.mp4>`) explicitly via `--stored-video`:
-
-    python -X utf8 scripts/deliver_episode.py inspect --slug <slug>
-    python -X utf8 scripts/check_episode.py <episode.json> --stage publish_ready --stored-video <absolute-stored-video> --report <new-receipt.json>
+Apply the [destination and authorization rules](delivery-and-manifests.md#2-destination-and-authorization). Use the [manifest commands](delivery-and-manifests.md) for managed storage. Keep local work available when no transfer is commissioned.
 
 ### Manual clicks and publication review handoff
 
-- **YouTube audience:** Apply standing `operations.youtube_made_for_kids` from [series profile](../config/series-profile.json) unless overridden for the video.
-- **Xiaohongshu.** Follow [the publishing Skill, Section 3.3](../skills/science-video-publishing/SKILL.src.md#33-xiaohongshu-agent-submission-169-landscape-video). For authorized releases the Agent uploads the `16:9` master and `4:3` cover, checks topics and declarations, and submits the note by default.
-- **File chooser handoff:** Provide the verified absolute directory in one standalone code block and exact file path in a second code block using native OS separators (`C:\...`). Hand off checked 9:16 feed packages for the Douyin composer group and accepted 16:9 landscape masters for Xiaohongshu and YouTube.
-- **Pacing & release spacing:** Let controls settle before clicking. Follow `operations.publication_spacing` (`recommended_min_gap_hours`, avoiding burst posts) unless explicitly overridden; never alter schedules autonomously.
-- **Stop after submission on ALL platforms:** Once submitted/scheduled or handed off in a ready composer, STOP interacting with that destination for the submitted work. Do NOT reload result pages, browse published posts, poll dashboards, screenshot results, or retry uncertain submissions. Record `submitted, creator review pending` or `ready for user submission`; record G7 work IDs/status only from user-supplied evidence when asked.
-
-### Select relevant tags at publication
-
-Select the exact `科普` tag on every publication (via platform picker where available, `#科普` in body copy on hashtag-only/Xiaohongshu platforms), plus a few relevant mechanism/subject tags within platform limits. Record unavailable pickers honestly.
+Use the [publishing companion](../skills/science-video-publishing/SKILL.src.md#3-platform-submission--handoff-rules) for account, platform, timing and handoff checks. Preserve explicit draft-only scope. Report a submitted or scheduled work separately from a confirmed publication. Never retry an uncertain submission automatically.
 
 ### Assign every public video to its matching Douyin collection
 
-With `operations.douyin_collections` enabled in [series profile](../config/series-profile.json), assign every authorized public science video in Douyin Creator Center (`添加到合集` / `选择合集`) to its single best-matching standing collection and verify selection before submission:
-
-| Order | Standing collection (`合集标题`) | Primary mechanism scope | Typical subjects |
-| --- | --- | --- | --- |
-| 1 | `透视日常造物` | Everyday objects, packaging, appliances, food/kitchen physics, daily mechanical/safety devices | Fuel nozzles, tamper caps, dry pasta, QR codes, seatbelts, pressure cookers, RCD breakers, pull-tabs, soap bubbles, popcorn |
-| 2 | `解码巅峰工程` | Heavy machinery, rail/transit, aviation/aerospace, industrial manufacturing/3D printing, precision scientific/medical instruments | MRI, electron microscopes, elevator safety gears, pantographs/welded rails, SLA 3D printing, turbine blades, neutrino detectors, rockets, spacesuits |
-| 3 | `丈量天地寰宇` | Weather, atmospheric optics, natural phase-change physics, geology/volcanology, space/astronomy | Petrichor, clouds, lightning, frost, hurricanes, snowflakes, geysers, supercooled water, rainbows, dew, auroras, coronal rain, lava, tidal locking |
-| 4 | `探秘生命法则` | Animal/plant biomechanics, evolutionary limits, biological structures/behaviors, human sensory/perceptual mechanisms | Camouflage, beaver teeth, wombat feces, coconut octopus, sea slugs, capsaicin heat, high-altitude birds, redwoods, hadal fish, owl flight, optical illusions |
-
-- Route strictly by the video's primary physical/scientific mechanism. Exclude private (`私密`) or non-series personal clips. Never create ad-hoc collections or reorder without explicit creator authorization.
-- Record the selected collection in release notes; compose any `1:1` collection cover (`1080×1080`, `<= 5 MB`) via `scripts/compose_cover.py --ratio 1:1` under [cover standards](visual-system.md#finished-cover-standards-for-engineering-and-manufacturing-topics).
+Use `operations.douyin_collections` in the [series profile](../config/series-profile.json). Choose one standing collection by the primary mechanism of an authorized public science release. Exclude private and personal work. Keep ordering unchanged and record the selection. New collections require specific authority.
 
 ### Cross-platform association, monetization and download controls
 
-Use one authenticated Douyin Creator Center composer for Douyin plus native cross-posts (`西瓜视频`, `今日头条`, `番茄小说`) according to authorized scope. Verify account, exact video, covers, copy, `科普` tag, [matching standing Douyin collection](#assign-every-public-video-to-its-matching-douyin-collection), optional scheduler timestamp, and settings together before a single submission:
-- **Eligible Douyin activities:** When `operations.douyin_join_eligible_activities` is enabled, inspect displayed options/terms against what the video actually teaches, select compatible eligible activities (preferring narrow subject fit if capped), and verify coexistence/tags without enrolling in separate agreements or paid promos.
-- **Eligible monetization & originality:** Enable available per-work options (`广告分成`, Xigua revenue) and `原创` declaration where eligible under verified provenance; record unavailable/ineligible controls honestly.
-- **No-download preference:** Apply standing no-download/no-save (`不允许` in Douyin; disable download/save on every supporting cross-post destination). Verify actual toggle state rather than assuming propagation; keep unconfirmed switches pending.
+Only select authorized destinations. Follow [platform settings](../skills/science-video-publishing/SKILL.src.md#3-platform-submission--handoff-rules) within the granted scope and verify each visible setting before submission.
 
 ### Declare AI-generated content at publication
 
-Apply [generated-content declaration rules](science-and-rights.md#actual-publication-steps-for-generated-content-declarations) before submission: select “内容由 AI 生成” / “AI 创作” (or current equivalent) while keeping separate optional creation categories off per [series profile](../config/series-profile.json). Record observed toggle states and destination coverage; the user verifies displayed labels after submission under [publication handoff](#manual-clicks-and-publication-review-handoff).
+Follow [generated-content disclosure](science-and-rights.md#actual-publication-steps-for-generated-content-declarations) and record the setting actually observed on each authorized destination.
 
 ## Actual G1–G7 progression records
 
@@ -167,13 +131,13 @@ Hard gates (`H`) and calibratable starting points (`D`) come solely from [produc
 
 | Gate | Required output / check | Unlocks | Return on failure |
 | --- | --- | --- | --- |
-| G1 | Six topic groups, fact cards, explanation steps for all required scope, prerequisites, expression cards, prohibited depictions, internal science/logic review | Script & storyboard | Narrow topic / research |
-| G2 | Checked script, expression-plan review, actual working clone audio (`--check-only` verified on `synthesize_indextts2.py` or `synthesize_qwen3_clone.py`; zero silent non-clone Mandarin fallback), full-episode shotbook, complete voiced rough cut viewed/heard continuously (checking every adjacent-shot join) | Finished art / sample | Script / shot order |
+| G1 | Selected question and duplicate evidence or verified commission, sources, causal steps, planned visuals, applicable voice preflight and independent review of the complete script | First authorized visual checks for the selected route | Research, script or visual plan |
+| G2 | Approved preview set, working narration, aligned captions, complete shotbook and continuously reviewed voiced rough cut including joins | Representative sample | Script, audio or shot order |
 | G3 | Three-scale art/forms, formal audio/captions, complete high-risk representative segment (binding difficulty cards, prerequisites & joins) + 0–5 s hook sample independently viewed/heard | Same-system expansion within verified scope | Art / action / sample |
 | G4 | Full film export, audio stems, captions, editable project, provenance & asset manifest | Formal G5 acceptance | Corresponding process |
 | G5 | Independent explanation & expression reviews on final export, L3 finesse, dual listening, captions, technical & viewing-safety checks | Delivery / release queue | Corresponding process |
-| G6 | Locked release package, platform preview, [cover consistency](visual-system.md#series-cover-consistency-at-publication), [standing Douyin collection](#assign-every-public-video-to-its-matching-douyin-collection), [associations/monetization/no-download](#cross-platform-association-monetization-and-download-controls), rights, [AI declaration](#declare-ai-generated-content-at-publication), authorization | Authorized submission | Release package / settings |
-| G7 | User-supplied offline publication evidence (work IDs/links, times, status, settings, displayed covers/crop) when requested | Verified unique publish count | Leave unclear items with user |
+| G6 | Locked release package, platform preview, [covers](visual-system.md#series-cover-consistency-at-publication), [collection](#assign-every-public-video-to-its-matching-douyin-collection), [settings](#cross-platform-association-monetization-and-download-controls), rights, [AI declaration](#declare-ai-generated-content-at-publication) and authorization | Authorized submission | Release package or settings |
+| G7 | Creator-supplied or separately authorized evidence of live status, identity, time and requested checks | Verified publication record | Mark unverified details pending |
 
 `qa.gates.G1..G7` reference existing QA (`not_reviewed`, `needs_changes`, `passed`, `cancelled`) with reviewer, timestamp, scope, evidence hashes, and context digest. Later gates cannot backfill failed prerequisites; `plan` checks never pass G2.
 

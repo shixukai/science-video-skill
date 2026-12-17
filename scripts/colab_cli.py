@@ -7,13 +7,13 @@ Provides:
 - `audit-blend`: local offline headless-Blender preflight audit against the `high_poly_industrial_v1` modeling standard
   (evaluated triangle density, non-uniform scales, flat-shaded curved meshes, bevel/modifier coverage, unbaked rigidbody
   world for strided shards, unpacked images and node-based materials) before spending Colab GPU units.
-- `run-ephemeral`: bounded GPU Python job runner with minimal upload/download, SHA-256 receipts and guaranteed `colab stop`.
+- `run-ephemeral`: bounded GPU Python job runner with minimal upload/download, SHA-256 receipts and a `colab stop` attempt on exit.
 - `blender-stills`: headless Linux Blender Cycles GPU render of selected sparse hero/lookdev frames (`--frames`)
   from a packed `.blend` across strided GPU shards, bundled into a single tar download and unpacked into `--out-dir`
   so even 1080p lookdev stills run on Colab GPU instead of a slow local machine.
 - `blender-render`: headless Linux Blender Cycles GPU offload using packed `.blend`, automatic OPTIX/CUDA selection,
   OIDN `RGB_ALBEDO_NORMAL` + `0.015` adaptive threshold for machined bevel fidelity, embedded modeling audit telemetry,
-  on-VM Rec.709 MP4 encoding (keeping raw PNG sequences off the wire), local SHA-256 verification and guaranteed teardown.
+  on-VM Rec.709 MP4 encoding (keeping raw PNG sequences off the wire), local SHA-256 verification and a recorded teardown attempt.
 
 Never calls interactive subcommands (`repl`, bare `ssh`, `auth`, `drivemount`) and never prints or stores credentials.
 Remote execution completion is technical evidence only (`complete_unreviewed`), never visual or scientific acceptance.

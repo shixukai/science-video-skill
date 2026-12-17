@@ -79,11 +79,11 @@
     "xiaohongshu": {
       "video_role": "landscape_16_9",
       "cover_ratio": "4:3",
-      "status": "ready_for_agent_submission"
+      "status": "pending"
     },
     "youtube": {
       "video_role": "landscape_16_9",
-      "made_for_kids": false,
+      "made_for_kids": null,
       "status": "optional"
     }
   }

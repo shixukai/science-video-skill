@@ -48,6 +48,9 @@ class DeliveryEvidenceTests(unittest.TestCase):
             self.assertEqual(checker.main(), 0, buf.getvalue())
 
     def cli(self, args, code=0):
+        if args[0] == "archive":
+            # These inventory and transaction tests model an already confirmed release.
+            args = [*args, "--platforms", "douyin", "--confirmation-basis", "creator_confirmed"]
         with contextlib.redirect_stdout(io.StringIO()) as buf:
             self.assertEqual(delivery.main(args), code, buf.getvalue())
         return json.loads(buf.getvalue())

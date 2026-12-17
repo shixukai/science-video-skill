@@ -41,6 +41,11 @@ import sys
 import tempfile
 from typing import Any
 
+if __package__:
+    from .media_rates import parse_rate
+else:
+    from media_rates import parse_rate
+
 SOURCE_ID = "google-gemini-api-cli"
 DEFAULT_API_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions"
 DEFAULT_VIDEO_MODEL = "gemini-omni-1.2-flash"
@@ -103,22 +108,6 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
-
-
-def parse_rate(rate_str: str | None) -> float | None:
-    if not rate_str or rate_str in {"0/0", "N/A"}:
-        return None
-    if "/" in rate_str:
-        num_s, den_s = rate_str.split("/", 1)
-        try:
-            num, den = float(num_s), float(den_s)
-        except ValueError:
-            return None
-        return num / den if den != 0 else None
-    try:
-        return float(rate_str)
-    except ValueError:
-        return None
 
 
 def ffprobe_media(path: Path, *, runner: Any = subprocess.run) -> dict[str, Any]:

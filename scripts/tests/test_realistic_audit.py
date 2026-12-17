@@ -29,7 +29,9 @@ class PolicyAndParsingTests(unittest.TestCase):
         self.assertAlmostEqual(ra.parse_rate("30000/1001"), 29.97, places=2)
         self.assertEqual(ra.parse_rate("30/1"), 30.0)
         self.assertIsNone(ra.parse_rate("0/0"))
-        self.assertIsNone(ra.parse_rate("bad"))
+        for value in ("bad", "0", "-2/3", "1/0", "nan", "inf/1", "24/7/2", None, True):
+            with self.subTest(value=value):
+                self.assertIsNone(ra.parse_rate(value))
 
     def test_shots_file_validation(self):
         with tempfile.TemporaryDirectory() as tmp:

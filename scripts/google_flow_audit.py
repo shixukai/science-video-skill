@@ -14,8 +14,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 if __package__:
+    from .media_rates import parse_rate
     from .narration_wording import narration_wording_issue
 else:
+    from media_rates import parse_rate
     from narration_wording import narration_wording_issue
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
@@ -119,22 +121,6 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
-
-
-def parse_rate(rate_str: str | None) -> float | None:
-    if not rate_str or rate_str in {"0/0", "N/A"}:
-        return None
-    if "/" in rate_str:
-        num_s, den_s = rate_str.split("/", 1)
-        try:
-            num, den = float(num_s), float(den_s)
-        except ValueError:
-            return None
-        return num / den if den != 0 else None
-    try:
-        return float(rate_str)
-    except ValueError:
-        return None
 
 
 def ffprobe_media(path: Path) -> dict[str, Any]:

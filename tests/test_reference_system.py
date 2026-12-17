@@ -291,8 +291,8 @@ class ReferenceSystemTests(unittest.TestCase):
         td = profile["video_generation"]["style_routing"]["three_d_animation"]
         self.assertEqual(td["blender_render_compute_policy"], "colab_first_with_local_fallback")
         self.assertEqual(td["blender_colab_entrypoint"], "scripts/colab_cli.py blender-render")
-        self.assertEqual(td["colab_default_visual_style"], "high_poly_industrial_3d")
-        self.assertEqual(td["colab_modeling_standard"], "high_poly_industrial_v1")
+        self.assertEqual(td["colab_3d_default"]["visual_style"], "high_poly_industrial_3d")
+        self.assertEqual(td["colab_3d_default"]["modeling_standard"], "high_poly_industrial_v1")
         self.assertEqual(
             td["colab_3d_default"]["modeling_guide"],
             "references/engineering-blender.md#high-poly-industrial-modeling-standard-for-colab-3d",
@@ -301,10 +301,8 @@ class ReferenceSystemTests(unittest.TestCase):
         sections = {row["file"]: row for row in registry["sections"]}
         self.assertEqual(sections["references/tool-routing.md"]["owner_id"], "tools")
         self.assertIn("colab-cli-and-remote-gpu-integration", sections["references/tool-routing.md"]["anchors"])
-        self.assertIn(
-            "default-colab-3d-modeling-and-visual-style-high-poly-industrial",
-            sections["references/tool-routing.md"]["anchors"],
-        )
+        routing = (self.root / "references/tool-routing.md").read_text(encoding="utf-8")
+        self.assertIn("](" + td["colab_3d_default"]["modeling_guide"].removeprefix("references/") + ")", routing)
         self.assertIn(
             "high-poly-industrial-modeling-standard-for-colab-3d",
             sections["references/engineering-blender.md"]["anchors"],

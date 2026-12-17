@@ -90,23 +90,23 @@ class CompanionSkillsContractTests(unittest.TestCase):
         self.assertIn("sharer line", pub_md)
         card = (ROOT / "skills/science-video-topic-selection/assets/topic-decision-template.md").read_text(encoding="utf-8")
         self.assertIn("duplicate_check", card)
-        # Standardized 3-tier delivery, 4 dual-format manifests & mandatory native interactive Q&A
+        # A specific transfer needs authority. The question UI depends on the host.
         self.assertIn("deliver_episode.py topic-manifest", topic_md)
         self.assertIn("review-pending/", topic_md)
         self.assertIn('deliver_episode.py" inspect', pub_md)
         self.assertIn("deliver_episode.py archive", pub_md)
         self.assertIn("archive-manifest.json", pub_md)
-        self.assertIn("native interactive Q&A", pub_md)
+        self.assertIn("Reuse existing transfer authorization", pub_md)
         delivery_doc = (ROOT / "references/delivery-and-manifests.md").read_text(encoding="utf-8")
-        for token in ("review-pending", "release-candidate", "archive", "ask_question", "topic-decision.json",
+        for token in ("review-pending", "release-candidate", "archive", "confirmation_required", "topic-decision.json",
                       "delivery-manifest.json", "publish-manifest.json", "archive-manifest.json"):
             self.assertIn(token, delivery_doc)
 
-    def test_topic_selection_enforces_layered_2_5d_body_default(self):
+    def test_topic_selection_stays_independent_of_production_and_delivery_approval(self):
         topic_md = (ROOT / "skills/science-video-topic-selection/SKILL.src.md").read_text(encoding="utf-8")
-        self.assertIn("layered 2.5d environment", topic_md.lower())
-        self.assertIn("allow_environment_downgrade", topic_md)
-        self.assertNotIn("high-contrast dark industrial studio cutaways", topic_md.lower())
+        self.assertIn("explicit authorization to choose", topic_md)
+        for production_term in ("allow_environment_downgrade", "layered 2.5d", "visual_gate.py"):
+            self.assertNotIn(production_term, topic_md.lower())
         card = (ROOT / "skills/science-video-topic-selection/assets/topic-decision-template.md").read_text(encoding="utf-8")
         self.assertNotIn("editorial_screen", card)
 

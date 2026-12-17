@@ -1,6 +1,11 @@
 """Synthetic review data for isolated offline tests only."""
 import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import story_gate as gate
+
 
 def fixture(path):
     if not path.exists():

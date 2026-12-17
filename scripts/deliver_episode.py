@@ -31,9 +31,8 @@ Subcommands:
   inspect         Read-only SHA-256 & structure check of any episode folder across tiers
 
 Safety:
-  stage, approve, and archive NEVER write to NAS silently. Unless --yes (or --dry-run / --local-only)
-  is passed, they exit 2 with status="confirmation_required" and a structured native-Q&A prompt payload
-  so the agent asks the creator via interactive multiple-choice Q&A before moving files.
+  Managed writes require --yes for the authorized operation. Without it return
+  confirmation_required and exit 2. A dry run or local-only bundle never transfers to NAS.
 """
 from __future__ import annotations
 
@@ -438,8 +437,8 @@ def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path]
         if voice_exceptions and not (release and force):
             raise ValueError(
                 "Refusing promotion to release-candidate: Mandarin episode uses non-clone voice without explicit "
-                "creator voice_override authorization. Synthesize with local IndexTTS-2.5 cloned voice "
-                "(scripts/synthesize_indextts2.py) or pass --force on explicit creator override."
+                "creator voice_override authorization. Use the configured IndexTTS or Qwen3 clone "
+                "or pass --force only for an explicitly authorized exception."
             )
         overrides.extend(voice_exceptions)
         status = "local_checks_pass"
@@ -760,6 +759,9 @@ def render_publish_manifest_md(manifest: dict[str, Any]) -> str:
     dy = platforms.get("douyin_composer_group") or {}
     xhs = platforms.get("xiaohongshu") or {}
     yt = platforms.get("youtube") or {}
+    audience = yt.get("made_for_kids")
+    if not isinstance(audience, bool):
+        audience = "待核实"
     lines = [
         f"# 发布包清单（Publish-Kit Manifest）— `{slug}`",
         "",
@@ -789,9 +791,9 @@ def render_publish_manifest_md(manifest: dict[str, Any]) -> str:
         f"- `search_words`: {', '.join(tags.get('search_words') or [])}",
         "",
         "## 4. 各平台发前核对清单",
-        f"- **抖音创作者中心**: 合集=`{dy.get('collection', '')}` ｜ 必选标签=`科普` ｜ 同步=`{', '.join(dy.get('cross_posts') or [])}` ｜ 禁止下载=`{dy.get('allow_download', False)}` ｜ AI 声明=`{dy.get('ai_disclosure', True)}`",
+        f"- **抖音创作者中心**: 合集=`{dy.get('collection', '')}` ｜ 必选标签=`科普` ｜ 同步=`{', '.join(dy.get('cross_posts') or [])}` ｜ 允许下载=`{dy.get('allow_download', False)}` ｜ AI 声明=`{dy.get('ai_disclosure', True)}`",
         f"- **小红书（Agent 协同发布）** ｜ 16:9 横屏主视频 + 4:3 横屏封面 ｜ 状态=`{xhs.get('status', 'pending')}`",
-        f"- **YouTube**: `made_for_kids={yt.get('made_for_kids', False)}` ｜ 状态=`{yt.get('status', 'optional')}`",
+        f"- **YouTube**: `made_for_kids={audience}` ｜ 状态=`{yt.get('status', 'optional')}`",
         "",
     ]
     return "\n".join(lines)
@@ -809,7 +811,7 @@ def render_archive_manifest_md(manifest: dict[str, Any]) -> str:
         f"- **清单类型**: `archive_manifest` (v{manifest.get('schema_version', SCHEMA_VERSION)})",
         f"- **剧集标识 (`slug`)**: `{slug}`",
         f"- **归档时间 (UTC)**: `{manifest.get('archived_at_utc', '')}`",
-        f"- **确认依据**: `{manifest.get('confirmation_basis', 'creator_confirmed')}`",
+        f"- **确认依据**: `{manifest.get('confirmation_basis', '未记录')}`",
         f"- **发布日期**: `{manifest.get('published_date', '')}`",
         f"- **已确认发布平台**: {', '.join(manifest.get('published_platforms') or [])}",
         f"- **源目录**: `{manifest.get('source_dir', '')}`",
@@ -895,22 +897,18 @@ def _extract_episode_meta(episode_json: Path | None, topic_decision_json: Path |
     }
 
 
-def _confirmation_payload(action: str, slug: str, source_desc: str, target_desc: str, cmd_hint: str) -> dict[str, Any]:
+def _confirmation_payload(action: str, slug: str, source_desc: str, target_desc: str) -> dict[str, Any]:
+    """Describe only the requested transfer. No destination or publication is inferred."""
+    label = {"stage": "生成交付包", "approve": "转入待发布目录", "archive": "归档已确认发布的版本"}[action]
     return {
         "status": "confirmation_required",
         "action": action,
         "slug": slug,
         "source": source_desc,
         "destination": target_desc,
-        "confirmed_command": cmd_hint,
         "native_qa_prompt": {
-            "question": f"视频 `{slug}` 已就绪，是否确认执行 `{action}` 并移动到 `{target_desc}`？",
-            "options": [
-                f"移入待评审目录（review-pending/{slug}/）并生成审核交付清单 + 发布包清单",
-                f"直接转入待发布目录（release-candidate/{slug}/）并生成标准清单",
-                f"确认已发布并归档至 archive/{slug}/，生成归档回执清单",
-                "暂留本地工作目录，仅在本地输出标准清单",
-            ],
+            "question": f"是否为《{slug}》{label}？目标目录为 {target_desc}",
+            "options": ["暂不执行", label],
         },
     }
 
@@ -1127,9 +1125,17 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
             or (manifest.get("tier") != "local" and not meaningful(copy.get("title")))):
         raise ValueError("Missing or conflicting release title; restage with the reviewed --title")
     status = _xiaohongshu_status(kit["covers"], gate)
-    if ((not grant and xhs.get("status") != status)
-            or (src / pm).read_text(encoding="utf-8") != render_publish_manifest_md(publish)):
+    actual_md = (src / pm).read_text(encoding="utf-8")
+    expected_md = render_publish_manifest_md(publish)
+    # v1 displayed the allow_download flag under a reversed label. Compare the exact
+    # old pair before clearing its prefilled audience claim on a verified transfer.
+    yt = platforms.get("youtube") or {}
+    legacy = (yt.get("made_for_kids") is False and
+              actual_md == expected_md.replace(" ｜ 允许下载=`", " ｜ 禁止下载=`", 1))
+    if (not grant and xhs.get("status") != status) or (actual_md != expected_md and not legacy):
         raise ValueError("Publish manifest status or Markdown does not match the verified package")
+    if legacy:
+        yt["made_for_kids"] = None
     if grant:
         xhs["status"] = status
 
@@ -1182,8 +1188,11 @@ def _check_archive_receipt(directory: Path, manifest: dict[str, Any], checked: l
             or receipt.get("destination_dir") != manifest.get("destination_dir")
             or not all(isinstance(receipt.get(key), str) and receipt[key] for key in
                        ("source_dir", "destination_dir", "archived_at_utc", "published_date"))
-            or not isinstance(platforms, list) or not all(isinstance(p, str) for p in platforms)
-            or not isinstance(work_ids, dict) or not all(isinstance(v, str) for v in work_ids.values())
+            or not isinstance(platforms, list) or not platforms
+            or not all(isinstance(p, str) and p.strip() == p and p for p in platforms)
+            or len(set(platforms)) != len(platforms)
+            or not isinstance(work_ids, dict) or not set(work_ids) <= set(platforms)
+            or not all(isinstance(v, str) and v.strip() for v in work_ids.values())
             or not isinstance(sync, dict) or sync.get("action") not in ("added", "updated")
             or not isinstance(sync.get("index_path"), str) or not sync["index_path"]
             or not isinstance(rows, list)):
@@ -1863,9 +1872,8 @@ def cmd_stage(args: argparse.Namespace) -> int:
             dest_dir = storage[target_tier] / slug
 
         if not args.local_only and not args.dry_run and not args.yes:
-            cmd_hint = f"python -X utf8 scripts/deliver_episode.py stage --slug {slug} --target {target_tier} --master <master.mp4> --yes"
             print(json.dumps(
-                _confirmation_payload("stage", slug, str(masters[0].parent), str(dest_dir), cmd_hint),
+                _confirmation_payload("stage", slug, str(masters[0].parent), str(dest_dir)),
                 ensure_ascii=False, indent=2,
             ))
             return 2
@@ -2058,7 +2066,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                     },
                     "youtube": {
                         "video_role": "landscape_16_9",
-                        "made_for_kids": False,
+                        "made_for_kids": None,
                         "status": "optional",
                     },
                 },
@@ -2157,9 +2165,8 @@ def cmd_approve(args: argparse.Namespace) -> int:
             raise FileNotFoundError(f"Episode not found in review-pending: {src_dir}")
 
         if not args.dry_run and not args.yes:
-            cmd_hint = f"python -X utf8 scripts/deliver_episode.py approve --slug {slug} --yes"
             print(json.dumps(
-                _confirmation_payload("approve", slug, str(src_dir), str(dst_dir), cmd_hint),
+                _confirmation_payload("approve", slug, str(src_dir), str(dst_dir)),
                 ensure_ascii=False, indent=2,
             ))
             return 2
@@ -2225,10 +2232,8 @@ def cmd_archive(args: argparse.Namespace) -> int:
             raise FileNotFoundError(f"Episode not found in {src_tier}: {src_dir}")
 
         if not args.dry_run and not args.yes:
-            plats = " ".join(args.platforms or ["douyin"])
-            cmd_hint = f"python -X utf8 scripts/deliver_episode.py archive --slug {slug} --platforms {plats} --yes"
             print(json.dumps(
-                _confirmation_payload("archive", slug, str(src_dir), str(dst_dir), cmd_hint),
+                _confirmation_payload("archive", slug, str(src_dir), str(dst_dir)),
                 ensure_ascii=False, indent=2,
             ))
             return 2
@@ -2253,15 +2258,20 @@ def cmd_archive(args: argparse.Namespace) -> int:
             }, ensure_ascii=False, indent=2))
             return 0
 
+        platforms = [value.strip() for value in args.platforms]
+        if not platforms or any(not value for value in platforms) or not args.confirmation_basis:
+            raise ValueError("Archive requires confirmed --platforms and --confirmation-basis")
+        if len(set(platforms)) != len(platforms):
+            raise ValueError("Duplicate confirmed platform")
         work_ids: dict[str, str] = {}
-        for pair in args.work_id or []:
-            if "=" in pair:
-                k, v = pair.split("=", 1)
-                if k.strip() and v.strip():
-                    work_ids[k.strip()] = v.strip()
+        for pair in args.work_id:
+            key, _, value = pair.partition("=")
+            key, value = key.strip(), value.strip()
+            if key not in platforms or not value or key in work_ids:
+                raise ValueError("Use one --work-id platform=value per confirmed destination")
+            work_ids[key] = value
 
         pub_date = args.date or today_local()
-        platforms = args.platforms or []
         index_fields = dict(
             topic=args.topic or manifest.get("topic") or slug,
             title=args.title or manifest.get("title", ""),
@@ -2270,7 +2280,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
             slug=slug,
             status="已发布",
             date=pub_date,
-            notes=args.notes or ("已发布：" + "、".join(platforms) if platforms else "已确认发布归档"),
+            notes=args.notes or "已发布：" + "、".join(platforms),
         )
 
         # Standard Manifest #4: archive-manifest.json + .md
@@ -2432,7 +2442,7 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--replace", action="store_true", help="Replace the original destination and retain its recovery path")
     p_st.add_argument("--force", action="store_true", help="Override voice/palette only with explicit creator authorization")
     p_st.add_argument("--dry-run", action="store_true")
-    p_st.add_argument("--yes", action="store_true", help="Explicit confirmation after creator native Q&A approval")
+    p_st.add_argument("--yes", action="store_true", help="Confirm this authorized transfer")
     p_st.set_defaults(func=cmd_stage)
 
     p_ap = sub.add_parser("approve", help="Promote verified episode from review-pending/<slug>/ to release-candidate/<slug>/")
@@ -2451,7 +2461,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ar.add_argument("--allow-skip-review", action="store_true")
     p_ar.add_argument("--platforms", nargs="*", default=[], help="Confirmed platforms: douyin toutiao xigua fanqie_novel xiaohongshu youtube")
     p_ar.add_argument("--work-id", action="append", default=[], help="Optional user-supplied G7 work ID/URL as platform=value")
-    p_ar.add_argument("--confirmation-basis", default="creator_confirmed", choices=["creator_confirmed", "authorized_live_check"])
+    p_ar.add_argument("--confirmation-basis", choices=["creator_confirmed", "authorized_live_check"])
     p_ar.add_argument("--topic", default=None)
     p_ar.add_argument("--title", default=None)
     p_ar.add_argument("--mechanisms", default=None)

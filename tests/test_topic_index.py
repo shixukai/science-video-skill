@@ -27,6 +27,16 @@ def _run_cli(argv):
 
 
 class TopicIndexTests(unittest.TestCase):
+    def test_metadata_updates_do_not_publish_a_topic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ["index-add", "--archive-root", tmp, "--topic", "Example", "--slug", "example"]
+            result = _run_cli(args)[1]
+            self.assertEqual(result["entry"]["status"], "制作中/试样")
+            self.assertEqual(result["counts"]["published"], 0)
+            self.assertEqual(_run_cli([*args, "--status", "待评审"])[0], 0)
+            edited = _run_cli([*args, "--notes", "metadata only"])[1]
+            self.assertEqual(edited["entry"]["status"], "待评审")
+
     def test_same_subject_different_question_still_needs_a_reviewed_distinction(self):
         with tempfile.TemporaryDirectory() as tmp:
             old, new = "缆车进站为什么会慢下来？", "缆车为什么能通过支架？"

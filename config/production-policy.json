@@ -265,7 +265,7 @@
     "speech_gap_min_s": 0.15,
     "planned_cut_match_tolerance_s": 0.25,
     "counterexample_max_ratio": 0.15,
-    "ending_tail_note": "Measured from the actual audio (pass the dry narration stem when music or foley runs to the end). A hand-filled ending.answer_time_s can never prove the ending breathes: the 20261210 pin-tumbler film passed answer_to_end with 3.4 s while the last word ended 0.21 s before the cut.",
+    "ending_tail_note": "Measure the gap from the last spoken word. Pass the dry narration stem when music or foley continues.",
     "ledger_fields": ["opens_question", "closes_question", "time_s"],
     "measurement_tool": "scripts/retention_timeline.py",
     "required_stages": [],
@@ -350,7 +350,7 @@
       "text_region_luma_max": 0.22,
       "luma_percentile": 0.9,
       "sample_fps": 2,
-      "note": "A 16:9 letterbox fills ~32% of the phone screen (20261210 pin-tumbler: 608 of 1920 px), shrinking the mechanism to fingernail size. Douyin-primary films render a native 9:16 camera pass whose top title zone and bottom caption zone stay dark, then compose it full-bleed here."
+      "note": "Use a native 9:16 pass for Douyin-primary films. Keep the header and caption zones dark and inspect the full-bleed composition at phone size."
     },
     "header": {
       "left_x": 72,
