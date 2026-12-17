@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Colab GPU shard worker for headless Blender Cycles animation (proven on the 20261210 pin-tumbler film).
+"""Standalone Colab GPU shard helper for headless Blender Cycles animation.
 
-Upload this file with `scripts/colab_cli.py run-ephemeral --script <this file>` together with a packed
-`.blend`, one shard per runtime. It renders an inclusive frame range to JPEG on the VM, verifies the frame
+Not an alternate entry for gated episode rendering. See references/visual-gate.md.
+With a packed `.blend`, this helper renders an inclusive frame range to JPEG on the VM, verifies the frame
 count, encodes a compact Rec.709 CFR MP4 and leaves only that MP4 for download.
 
 Environment (`--env KEY=VALUE`):
@@ -22,8 +22,8 @@ Lessons encoded here (each one cost a failed Colab run):
   * Ray tracing uses OPTIX when present, but denoising uses OpenImageDenoise on the GPU. The OptiX denoiser
     failed to initialise on Colab T4 drivers and the CPU OIDN default stalled 2-vCPU runtimes past timeouts.
   * Frames are JPEG q96, never raw PNG directories; only the encoded MP4 crosses the wire.
-  * One shard per runtime (~320 frames ~ 25 min on T4); at most two concurrent runtimes per account;
-    if L4/A100 return HTTP 503, fall back to T4 instead of retrying the same accelerator.
+  * One shard per runtime, at most two concurrent runtimes per account.
+    On capacity errors reconcile assignments and use only compatible, authorized alternatives.
 """
 import os
 import subprocess

@@ -20,7 +20,7 @@ Set `scope.kind` to `episode`, `chapter`, or `local_sample`. Local/chapter deliv
 
 For narrow sample repairs (`scope.kind=local_sample`, `qa.visual_frames.animation.next_action=repair_sample`), `opening`/`ending` inherit only original intent, covered `scope_ids`, and real boundary `shot_ids` (no fabricated episode titles or closing answers); `omitted_scope_ids` lists the exact complement of uncovered required scope. `delivery` still applies only to complete episodes.
 
-## Topic selection for adult audiences
+## Topic selection for all audiences
 
 For all audiences follow [duplicate checks](../skills/science-video-topic-selection/SKILL.src.md#duplicate-checks) only. Carry topic, optional mechanisms and duplicate_check into brief.topic_selection. Bind the lookup title to topic.current.question. Preserve explicit commissions with their original user_request_reference, user_request_evidence and scope_reason under selection_origin=user_requested. The following guidance applies after selection.
 

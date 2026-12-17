@@ -1,6 +1,6 @@
 ---
 name: science-video-publishing
-description: Package accepted science videos for vertical feeds (9:16 dark band), prepare and submit authorized releases to Douyin (with native cross-posts and standing collections), standalone Toutiao backfills, Xiaohongshu, and YouTube, archive confirmed published files, and run post-publish platform data retrospectives. Do not use for topic discovery, scripting, voice synthesis, or video rendering.
+description: Package accepted science videos for vertical feeds (native 9:16 or landscape-derived), prepare and submit authorized releases to Douyin (with native cross-posts and standing collections), standalone Toutiao backfills, Xiaohongshu, and YouTube, archive confirmed published files, and run post-publish platform data retrospectives. Do not use for topic discovery, scripting, voice synthesis, or video rendering.
 ---
 
 # Science Video Publishing
@@ -11,29 +11,30 @@ Own everything **after** a finished video exists: vertical-feed derivative packa
 
 ## 1. Entry & scope
 
+For the shared scripts below, `<production-root>` is the verified active global `science-video-production` installation. Do not use a stale project copy.
 **Browser tabs (all platforms):** Do not create browser tab groups at any point in a video publishing task. Publish from ungrouped tabs only. In Chrome extension sessions, opening links from a managed tab, including Ctrl-click, can auto-group the new tab after it loads. Use an existing ungrouped publishing tab or a browser interface that opens plain tabs. Check the group state after the composer loads and before uploading; if the current interface can only create grouped tabs, switch interfaces. If a publishing tab was grouped, remove only that tab from the group and verify it before continuing.
 
 - **Direct release of an existing finished file:** When the user names an existing finished video for authorized publication, apply the platform handoff rules directly. Skip G1–G6 production records and the `publish_ready` ceremony. For the first release of a vertical export or a changed vertical edition, verify the Section 2 release checks against the exact export before uploading. For a destination-only backfill of an already-published edition, use Section 3.2.
-- **Production-managed release (`release_package`):** Expect creator-approved episodes in `<archive_root>/release-candidate/<slug>/` (never publish directly from `review-pending/<slug>/` unless the creator explicitly authorizes skipping review). Verify the standardized folder (`delivery-manifest.json`, `publish_kit/publish-manifest.json`, 16:9 master, optional `-feed916` / `-textless`, `3:4` & `4:3` covers, post copy, and SHA-256 hashes) before upload via:
+- **Production-managed release (`release_package`):** Expect creator-approved episodes in `<archive_root>/release-candidate/<slug>/` (direct release staging may skip the intermediate directory, never G5 or required sign-off). A successful inspection of `review-pending` alone does not prove release readiness. Verify the standardized folder (`delivery-manifest.json`, `publish_kit/publish-manifest.json`, 16:9 master, optional `-feed916` / `-textless`, `3:4` & `4:3` covers, post copy, and SHA-256 hashes) before upload via:
 
-    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/deliver_episode.py" inspect --slug <slug> --tier release-candidate
+    python -X utf8 "<production-root>/scripts/deliver_episode.py" inspect --slug <slug> --tier release-candidate
 - **Authorization & duplicate guard:** Verify existing specific authorization covers the exact account, version, and destinations (reuse still-valid authorization; never ask repeatedly for standing defaults in [publishing-profile.json](config/publishing-profile.json)). Check local release records or user-supplied evidence for duplicate/pending submissions before uploading.
 - **Public copy hygiene, anti-spoiler rule & off-video engagement CTA (mandatory):** Keep title (`<= 30` codepoints), description (`<= 1000` codepoints, zero `@` friend mentions), tags, and pinned comments strictly audience-focused. Strip software/render credits or generic “原理示意” disclaimers from public copy; use platform AI disclosure controls instead. **Never spoil the complete mechanism answer in the first two lines of a vertical-feed post description** (mobile players overlay those lines over the playing video, letting viewers read the answer and swipe away); write the opening lines as curiosity-preserving everyday resonance + observation cues. To protect in-video completion rate (`<= 3.5 s` clean ending with zero video-tail questions or CTAs), **every public feed release MUST package one ready-to-use engagement / continuation prompt inside the pinned comment (`置顶评论`) and/or description closing line (below line 2)** using one concrete, natural move:
   1. **Experience-based extension question:** invite viewers to share a real observation or related everyday snag (`你平时有没有遇到过……？评论区聊聊你的观察`),
   2. **Same-collection next-episode teaser:** create anticipation tied to the video's standing collection (`下一条拆解……，想先看哪一个可以在评论区点题`), or
   3. **Bonus everyday takeaway / observation tip** (strictly in the pinned comment, never tacked onto the video tail).
-  The pinned comment may also carry the episode's **sharer line** from the Topic Decision Card — the one sentence a viewer would send a friend with the link — so forwarding takes no effort; phrase it to name the surprise without spelling out the full mechanism, since comments are often opened mid-video.
+  The pinned comment may also carry the episode's **sharer line** from the reviewed production copy — the one sentence a viewer would send a friend with the link — so forwarding takes no effort; phrase it to name the surprise without spelling out the full mechanism, since comments are often opened mid-video.
 - **Read the final Chinese title on its own.** After any shortening, keyword edit or platform adaptation, hide the picture, topic label, description and tags. Find the name of the featured object or phenomenon from `public_copy.title_subject` in the actual title field. If the episode is about a bicycle, naming only the chain or shifter fails. Keep `自行车` in the sentence, for example `骑自行车换挡，链条为什么有时不能马上挂上大齿盘？`. Refuse wording that assigns the operator's action to the equipment, hides what changes or confuses use with replacement. For example, rewrite `电梯按了关门键，门怎么还没关？` as `按了关门键，电梯门为什么没马上关上？`. Read each cover and feed question across its line break, keeping the noun label separate. Correct the wording while preserving the film's exact scope and qualifiers.
 - **Search findability & creative tags:** Use familiar search words where they fit naturally. Move only secondary keywords to relevant description text or tags. Record the episode's creative tags (`hook.pattern`, `hook.format.id`, `narrative_frame`, dominant emotional payoff, `share_motive`, trust-cue type, timing tie-in, search words) in the release handoff so later retrospectives can compare patterns.
 
 ## 2. Video format routing & vertical feed packaging
 
 - **Landscape platforms (Xiaohongshu & YouTube).** Use the accepted `1920×1080` `16:9` landscape master directly. Pair it with the finished `4:3` landscape cover `cover_4_3` for Xiaohongshu and an optional `16:9` cover for YouTube.
-- **Vertical feed platform (Douyin composer group — 抖音 / 西瓜视频 / 今日头条 / 番茄小说):** Compose the `1080×1920` dark night-viewing derivative (`-feed916.mp4`) from the accepted `-textless` 16:9 master + formal `.srt` captions using `science-video-production`'s shared script:
+- **Vertical feed platform (Douyin composer group — 抖音 / 西瓜视频 / 今日头条 / 番茄小说):** Compose the `1080×1920` dark night-viewing derivative (`-feed916.mp4`) from one complete accepted textless master + formal `.srt` captions. Use native 9:16 for Douyin-primary work (full bleed, dark text zones, no zoom); otherwise use a permitted 16:9 source. Compose outside the sealed package using `science-video-production`'s shared script:
 
-    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/feed_package.py" compose <textless-master.mp4> --captions <captions.srt> --topic <concrete-object-noun> --question <line1\nline2> --output <episode-feed916.mp4> --report <new-feed-report.json>
+    python -X utf8 "<production-root>/scripts/feed_package.py" compose <textless-master.mp4> --captions <captions.srt> --topic <concrete-object-noun> --question <line1\nline2> --output <episode-feed916.mp4> --report <new-feed-report.json>
 
-- **Pre-publish feed checks for first releases and changed editions (mandatory even for batch renders):** (1) `--topic` MUST name the **concrete everyday object or visible event** matching the cover (`钢化玻璃`, `饮料瓶盖`), never an abstract textbook discipline label (`材料力学`, `磁性物理`, `流体气压`); (2) verify exact **three-way alignment** across Douyin title, `-feed916` header question, and the film's actual `0–10 s` opening; (3) confirm the film ends cleanly (`<= 3.5 s` after the core mechanism answer, zero post-answer life-tip tail); (4) confirm `opening_hook.py` cold test is completed (never `pending`) and skim the rendered `-feed916.mp4` at phone scale for header legibility, caption line breaks, visible `0–1.5 s` action, zero mid-video black/blank clip-through frames, and safe `--zoom` framing (up to `1.333` when center-safe). This derivative does NOT reopen G5 video acceptance. Place the verified `-feed916.mp4` beside the master in `release-candidate/` and record its SHA-256.
+- **Pre-publish feed checks for first releases and changed editions (mandatory even for batch renders):** (1) `--topic` MUST name the **concrete everyday object or visible event** matching the cover (`钢化玻璃`, `饮料瓶盖`), never an abstract textbook discipline label (`材料力学`, `磁性物理`, `流体气压`); (2) verify exact **three-way alignment** across Douyin title, `-feed916` header question, and the film's actual `0–10 s` opening; (3) confirm the film ends cleanly (`<= 3.5 s` after the core mechanism answer, zero post-answer life-tip tail); (4) confirm `opening_hook.py` cold test is completed (never `pending`) and skim the rendered `-feed916.mp4` at phone scale for header legibility, caption line breaks, visible `0–1.5 s` action, zero mid-video black/blank clip-through frames, and safe framing (only a center-safe 16:9 input permits `--zoom` up to `1.333`). Packaging an unchanged accepted picture and soundtrack does not reopen G5. Include the verified derivative via `deliver_episode.py stage --feed916 <path>` with all applicable inputs and destination approval, then inspect the staged tier. If a package exists, restage the complete package with `--replace` only when replacement is authorized. Never add files by hand to a sealed directory.
 
 ## 3. Platform submission & handoff rules
 
@@ -92,25 +93,25 @@ Once an authorized submit/schedule click is dispatched — or a ready composer i
 
 ## 4. Verified archive lifecycle (`review-pending` → `release-candidate` → `archive`)
 
-Read `archive_root` from `<CODEX_HOME>/skills/science-video-production/config/video-storage.local.json`:
+Resolve `archive_root` via `--archive-root`, then `SCIENCE_VIDEO_ARCHIVE_ROOT`, then gitignored `config/video-storage.local.json`:
 - **Three-tier layout:** `review-pending/<slug>/` (`待评审`, awaiting creator sign-off) → `release-candidate/<slug>/` (`待发布`, creator-approved release bundle with `delivery-manifest.{json,md}` + `publish_kit/publish-manifest.{json,md}`) → `archive/<slug>/` (`已发布`, publication-confirmed long-term archive with `archive-manifest.{json,md}`). Scheduled or moderation-pending works stay in `release-candidate/<slug>/`.
-- **Mandatory interactive confirmation before archival:** Once publication is confirmed (by the creator, or via a separate authorized live check when `archive_on_verified_publication` is enabled in the publishing profile — the submission stop in Section 3.6 still applies), confirm archival with the creator via the host's **native interactive Q&A tool (`ask_question` / `request_user_input`)** unless archival was explicitly authorized in the current turn. Never silently move or overwrite NAS folders.
-- **Single-command verified archival (`scripts/deliver_episode.py archive`):** Run `deliver_episode.py archive` (which performs SMB-safe atomic transfer, full per-file source-vs-destination SHA-256 read-back verification, emits standardized **Manifest #4: `archive-manifest.json` + `archive-manifest.md`**, updates `<archive_root>/已制作科普选题索引.md` to `已发布`, and deletes `release-candidate/<slug>/` ONLY after verification succeeds):
+- **Confirm archival:** Record the actual confirmed destinations. The submit handoff stops all automatic checks. Use `creator_confirmed` for creator-supplied confirmation or `authorized_live_check` for evidence from a separately authorized live check, never an automatic follow-up. Confirm the archive move via native interactive Q&A unless already explicitly authorized for this transfer. Submission alone is not publication.
+- **Verified archival (`scripts/deliver_episode.py archive`):** The command checks hashes by read-back, writes **Manifest #4: `archive-manifest.json` + `archive-manifest.md`**, updates the made-topics index to `已发布` and vacates the official source path. Report retained recovery paths; cleanup is separate and must not be automatic:
 
-    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/deliver_episode.py" archive --slug <slug> --platforms douyin toutiao xigua fanqie_novel xiaohongshu --yes
-    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/deliver_episode.py" inspect --slug <slug> --tier archive
+    python -X utf8 "<production-root>/scripts/deliver_episode.py" archive --slug <slug> --platforms <confirmed-platforms...> --confirmation-basis <creator_confirmed|authorized_live_check> --yes
+    python -X utf8 "<production-root>/scripts/deliver_episode.py" inspect --slug <slug> --tier archive
 
   If `archive` is run without `--yes`, it safely exits `2` (`status="confirmation_required"`) with a structured `native_qa_prompt`. If storage is unavailable or verification fails, keep the source intact and log a pending move.
 - To validate any moved final offline (standardized `<tier>/<slug>/<video.mp4>` or legacy flat `<tier>/<video.mp4>`) against an episode record, pass `--stored-video`:
 
-    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/check_episode.py" <episode.json> --stage publish_ready --stored-video <absolute-stored-video> --report <new-receipt.json>
+    python -X utf8 "<production-root>/scripts/check_episode.py" <episode.json> --stage publish_ready --stored-video <absolute-stored-video> --report <new-receipt.json>
 
 - **Made-topics index (`<archive_root>/已制作科普选题索引.md`):** `deliver_episode.py` keeps the index synced automatically; for manual inspection or legacy folder imports, use `topic_index.py`:
 
-    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" status
-    python -X utf8 "<CODEX_HOME>/skills/science-video-production/scripts/topic_index.py" init-index
+    python -X utf8 "<production-root>/scripts/topic_index.py" status
+    python -X utf8 "<production-root>/scripts/topic_index.py" init-index
 
-Record release settings and moves in `publish_kit/publish-manifest.{json,md}` and [release-handoff-template.md](assets/release-handoff-template.md).
+Keep release notes and the [handoff](assets/release-handoff-template.md) outside the sealed package. Read the generated `publish_kit/publish-manifest.{json,md}`; never edit hashed records in place.
 
 ## 5. Post-publish data retrospective (on demand)
 

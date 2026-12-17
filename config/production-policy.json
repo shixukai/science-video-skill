@@ -273,7 +273,7 @@
   },
   "feed_package": {
     "owner": "references/viral-appeal-and-packaging.md#package-the-landscape-master-for-vertical-feeds",
-    "classification": "Delivery derivative of the accepted 16:9 master for vertical-feed destinations. It does not reopen G5 picture/sound approval; header legibility, the first 5 s and any zoom crop need actual phone-size viewing.",
+    "classification": "Package one complete accepted native 9:16 or permitted 16:9 source for vertical feeds. Zoom applies only to 16:9. It does not reopen G5 picture/sound approval; header legibility, the first 5 s and any zoom crop need actual phone-size viewing.",
     "canvas": [1080, 1920],
     "destinations": ["douyin_composer_group"],
     "master_destinations": ["xiaohongshu", "youtube", "release_queue_master", "archive"],

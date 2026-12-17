@@ -457,8 +457,8 @@
         "G4",
         "G5"
       ],
-      "adopt": "Agent-selected full-episode or per-shot code-authored 3D rendering, invisible physical field/wave/heatmap visualization, Slang GPU simulations/custom shaders, tracked-plate 3D relighting composites and glTF passes",
-      "limitations": "Agent selects vork automatically when fields/waves/simulations/shaders or clean parametric/glTF scenes fit and a local hardware-ray-query GPU (NVIDIA RTX Vulkan or Apple Silicon Metal) is verified; routes to Blender for complex CAD/boolean cutaways/rigging/lip-sync, keeps MoneyPrinterTurbo for realistic-route multi-shot assembly, and requires std/path or higher sample counts when 4/8-sample OIDN softens fine detail.",
+      "adopt": "Agent-selected independent assets or supporting code-authored 3D passes, invisible physical field/wave/heatmap visualization, Slang GPU simulations/custom shaders, tracked-plate 3D relighting composites and glTF passes",
+      "limitations": "Not a replacement for controlled 3D episode review evidence. Agent selects vork automatically when fields/waves/simulations/shaders or clean parametric/glTF scenes fit and a local hardware-ray-query GPU (NVIDIA RTX Vulkan or Apple Silicon Metal) is verified; routes to Blender for complex CAD/boolean cutaways/rigging/lip-sync, keeps MoneyPrinterTurbo for local realistic-route multi-shot assembly, and requires std/path or higher sample counts when 4/8-sample OIDN softens fine detail.",
       "license": {
         "classification": "vork_preview_source_available_commercial_media_permitted_version_scoped",
         "evidence": [

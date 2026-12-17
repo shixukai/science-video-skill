@@ -4,7 +4,7 @@ The mandatory Mandarin voice across **all routes** ([series profile](../config/s
 
 ## Invocation location and hard stop on missing clone assets
 
-**Run `python -X utf8 scripts/synthesize_indextts2.py --check-only` or `python -X utf8 scripts/synthesize_qwen3_clone.py --check-only` (matching `CODEX_HOME/data/science-video-production/voice-baseline.json`) at G1 BEFORE drafting voice timings or rendering.** Confirm the active local runtime, weights/checkpoints, and private reference prompt (+ verbatim `ref_text` for `local_qwen3_tts_clone`) from `voice-baseline.json` or explicit request overrides. If any component is missing, relocated, or fails verification (`status == "missing"`), **STOP immediately** and report the exact missing path(s) to the creator so they can restore or repoint their voice clone — **never** silently substitute `edge-tts` (`zh-CN-YunxiNeural`), never propose `edge-tts` as the recommended Mandarin voice in option prompts, never hard-code private local paths or prompts into the public Skill, never auto-create environments or download weights, and record actual model identifiers honestly in `model_version_reference`. Non-clone Mandarin synthesis requires an explicit user-authorized `--allow-chinese-fallback` flag (on `synthesize_edge_tts.py`) plus a recorded `narration.voice_override` object, and is otherwise rejected by `synthesize_edge_tts.py`, `check_episode.py`, `google_flow_audit.py`, and `deliver_episode.py`.
+**Run `python -X utf8 scripts/synthesize_indextts2.py --check-only` or `python -X utf8 scripts/synthesize_qwen3_clone.py --check-only` (matching `CODEX_HOME/data/science-video-production/voice-baseline.json`) at G1 BEFORE drafting voice timings or rendering.** Confirm the active local runtime, weights/checkpoints, and private reference prompt (+ verbatim `ref_text` for `local_qwen3_tts_clone`) from `voice-baseline.json` or explicit request overrides. If any component is missing, relocated, or fails verification (`status == "missing"`), **STOP immediately** and report the exact missing path(s) to the creator so they can restore or repoint their voice clone — **never** silently substitute `edge-tts` (`zh-CN-YunxiNeural`), never propose `edge-tts` as the recommended Mandarin voice in option prompts, never hard-code private local paths or prompts into the public Skill, never auto-create environments or download weights, and record actual model identifiers honestly in `model_version_reference`. A one-off non-clone Mandarin exception requires explicit creator authorization and a recorded `narration.voice_override`. The `--allow-chinese-fallback` switch belongs to `synthesize_edge_tts.py` only. Do not send Mandarin to another backend without independently verifying a supported pre-submission gate. A later audit cannot prevent an earlier request.
 
 ## Check the script before full-episode synthesis
 
@@ -116,7 +116,7 @@ Build ONE continuous narration master before cutting picture; every shot referen
 # #5 speech polish + two-pass loudness (IndexTTS-2.5 Mandarin clone):
 python -X utf8 scripts/prepare_voice_master.py --polish --episode-dir <dir> --input <raw.wav> --output <master.wav> --record <postprocess.json> [--boundaries <s1,s2>]
 
-# Linear gain only (edge-tts English / cloud fallback):
+# Linear gain only (edge-tts English / explicitly authorized one-off Mandarin override):
 python -X utf8 scripts/prepare_voice_master.py --episode-dir <dir> --input <raw.wav> --output <master.wav> --record <postprocess.json> [--boundaries <s1,s2>]
 
 # Read-only continuity preflight:

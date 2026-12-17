@@ -7,13 +7,13 @@
     {
       "owner_id": "topic",
       "file": "references/topic-contract.md",
-      "sha256": "dc59f41834781f940525c9524823e1f1d7dff22453ef55981bc1d1d9f8de0c88",
+      "sha256": "9daafc205bb96b7551f0361ab9b151f0091b5daad9356255c9e535e351871cf2",
       "anchors": [
         "preserve-the-original-topic-question-type-and-delivery-scope-during-local-revisions",
         "preserve-the-original-anchor",
         "complete-chains-and-duration-for-engineering-and-manufacturing-topics",
         "separate-episodes-chapters-and-local-samples",
-        "topic-selection-for-adult-audiences",
+        "topic-selection-for-all-audiences",
         "opening-and-audience-scope",
         "recheck-the-original-question-in-four-places-without-keyword-box-ticking",
         "continuously-check-the-covers-question-against-the-actual-opening",
@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "43abcd40c6b1cb5c7eac79ed83a6ba20755c9fc04cbd8518bf81ef1dc70c8189",
+      "sha256": "8fd97f64f8cb198354dcc30e137307d927cd4e3912c2974993367e400df11c15",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -93,7 +93,7 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "e3364d364fc86a88bfe5db12b2be1149be08fa9c29a8dce5924205e604d543fe",
+      "sha256": "2df863b0d009e683426d56b0303d843cf7d0d3d73df51fe30f069edde8c0fbed",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
@@ -109,7 +109,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "855a5301af1ec0ef62a963ee4481a8c27112e89a03f391ecf3fce26c441e39e8",
+      "sha256": "1efd03a8c718cb042e92ad2e390c7e1ebe31d293afd41cd17b751f4f74af0926",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "22abb5dfb923b1a07a8e165747d1de239e879ba7eb2c5a8fe209c466e127a2e7",
+      "sha256": "9d8441dfced173ece2c6a8cbcb2ecd250df2b92bfcbeec04cca88fbe9cc5de1c",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
@@ -197,7 +197,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "ca60f25dc9fb0aaf79c6969714002d758cda43a6d28d59081e5120937a8fd9fa",
+      "sha256": "56e6f516d06c541978e847e70fc68511a9b83656c3a2a58890d1935edefe8423",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
@@ -243,7 +243,7 @@
     {
       "owner_id": "visual",
       "file": "references/animation-scene-design.md",
-      "sha256": "66f6c3f8d11fb1d36b6ccff075ebc5b2086fd6029f024e4627d1864fb1053755",
+      "sha256": "c545a896866c7e2717952d44e2eebab41a639afe9fc54f9c7401389d164550b9",
       "anchors": [
         "animation-scene-design-from-physical-state-to-complete-shots",
         "diagnose-what-is-missing-first",
@@ -278,7 +278,7 @@
     {
       "owner_id": "visual",
       "file": "references/art-direction.md",
-      "sha256": "87c3fa39f6fdfef517da863d8a95293757fdff8002e945e85c1db97e54fccec1",
+      "sha256": "20c92e4d1bac6e028a856a46d7ed48e99512746bb22a381018b0fee93f1de21b",
       "anchors": [
         "professional-art-direction-and-clean-rendering",
         "bright-style-and-premium-materials",
@@ -295,7 +295,7 @@
     {
       "owner_id": "visual",
       "file": "assets/style/bright-premium-palettes.json",
-      "sha256": "b5e7ac57411ab08b247d7cf5463148c858d69b90426f7b73c264dc168abf433c",
+      "sha256": "1ae21dbfbd24918a48760e417e5caaf4e95bd17fa334547e978454ae76cb0c4a",
       "anchors": []
     },
     {
@@ -316,7 +316,7 @@
     {
       "owner_id": "visual",
       "file": "references/material-rendering.md",
-      "sha256": "f95e68096903d8c4d547b209ece15fb11646e88de73da279d8cbda495304ea01",
+      "sha256": "b0e374ca6650b154d275fd6c14999a192465978063ab90c09afbabe9c5169397",
       "anchors": [
         "general-material-rendering-standard-for-3d-video",
         "1-define-each-material-and-its-finish",
@@ -332,7 +332,7 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "9b29d5728840c5bfff4d41bafcfc06741e3b118403cddbe6de49769fff3fa9b9",
+      "sha256": "c88839cfc388d11c8f20a526b3c451417543a169f4e727364b1b4efe210f09f4",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",
@@ -344,7 +344,7 @@
         "continuous-narration-and-synthesis-units",
         "one-narration-master-and-one-shared-processing-chain",
         "5-speech-polish-+-two-pass-loudness-indextts-25-mandarin-clone",
-        "linear-gain-only-edge-tts-english--cloud-fallback",
+        "linear-gain-only-edge-tts-english--explicitly-authorized-one-off-mandarin-override",
         "read-only-continuity-preflight",
         "run-records-and-audio-binding",
         "ordered-multisource-manifest-for-necessary-segmentation",
@@ -375,7 +375,7 @@
     {
       "owner_id": "quality",
       "file": "references/quality-acceptance.md",
-      "sha256": "8d140268dd263ecb3258231f900acb0f34f5e57e58c8013271d0fe779e3810ac",
+      "sha256": "1ca57dcd7c593051a7c98ef8e1e7654088b8d28056c2a44e476663e0bc32c2a1",
       "anchors": [
         "quality-acceptance-references-behavior-evidence-and-return-conditions",
         "establish-traceable-references-first",
@@ -468,10 +468,10 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "ecd875ec7551362cc75f3fc2c10b2dec92edcac86fcd8f1f01bbe0c743086800",
+      "sha256": "e5def85bcbd968b576e131baa1c23a538d8626382214e1a1e229d140d7802f08",
       "anchors": [
-        "3d-animation-production-high-poly-industrial-blender--visual-first-craft-v20",
-        "five-iron-laws-of-controlled-3d-zero-exceptions",
+        "3d-animation-production-high-poly-industrial-blender--visual-first-craft",
+        "five-iron-laws-of-controlled-3d",
         "scope-of-asset-only-tasks",
         "high-poly-industrial-modeling-standard-for-colab-3d",
         "real-life-grounded-provenance-draw-scenes-from-real-life-never-imaginary-void-sets",
@@ -494,7 +494,7 @@
     {
       "owner_id": "engineering",
       "file": "references/blender-execution.md",
-      "sha256": "31a89f7021a8980f40c28645f3ebe7028c36132ee3029c365d3465e8ae866f09",
+      "sha256": "de99fe17dda8a53b2acb7d34e22d3180ee0358589f38be13f15839fc680459a3",
       "anchors": [
         "reusable-blender-sequence-execution",
         "prepare-one-job-per-shot-or-coherent-scene",
@@ -525,7 +525,7 @@
     {
       "owner_id": "tools",
       "file": "references/tool-routing.md",
-      "sha256": "a14563f5e952af82dc0d20f15affcbc701eeb1e01ef23209c7cc7ed3b7d09386",
+      "sha256": "c4d634fbaf812b2e87e36d26b18bbf46fe2c87012f578013b67628cfa29dd4fb",
       "anchors": [
         "invoke-tools-by-production-scenario",
         "lock-the-primary-tool-by-final-film-style",
@@ -551,7 +551,7 @@
     {
       "owner_id": "tools",
       "file": "references/video-skills-curation.md",
-      "sha256": "2c8bb9d0a90534d379575345238b0b07083088d6f0eb8566ac75c9226a0db691",
+      "sha256": "dd33eff81adc0914dd684d33eb88d170f04045db913d80f4e908325da845e629",
       "anchors": [
         "external-video-skills-adopted-methods-and-licenses",
         "active-external-tools-and-references",
@@ -573,7 +573,7 @@
     {
       "owner_id": "tools",
       "file": "references/subagent-orchestration.md",
-      "sha256": "0c5fb07ef58317816fcc13f86254b6e5c5d9e0cc23a93e22272cea6d32836104",
+      "sha256": "4f8c6bcd27b4d46e189f15a3d0510e4445f654e20373be77b9e21fafdb541c08",
       "anchors": [
         "video-subagents",
         "roles-and-ownership",

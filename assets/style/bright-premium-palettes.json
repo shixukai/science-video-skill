@@ -8,7 +8,7 @@
     {
       "id": "LOOK_A",
       "name": "Bright precision workstation",
-      "use_when": "Evidence-based equipment, manufacturing operations, precision mechanisms or assembly environments. Applicable to either realism or controlled 3D (Blender or vork) without automatically switching tools.",
+      "use_when": "Evidence-based equipment, manufacturing operations, precision mechanisms or assembly environments. Applicable to either realism or controlled 3D without automatically switching tools.",
       "palette": [
         {
           "hex": "#E7E2D7",

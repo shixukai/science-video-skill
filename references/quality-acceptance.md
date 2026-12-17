@@ -81,7 +81,7 @@ Standalone 3D asset tasks follow [asset-task scope](engineering-blender.md#scope
 
 ## Records and Technical Checks
 
-Applicability follows task scope (`video_only` skips covers; local `delivery` skips platform checks). Keep `qa.visual_frames`, `qa.audio`/`narration` (`final_export` vs `short_sample` vs `pending`), `qa.comprehension` (`editor_reviewed` vs genuine `audience_checked`), `qa.topic_alignment`, `qa.shotbook`, `qa.mobile_preview`, and `qa.reviewed_sha256` honest and current; never refresh hashes to fake re-review.
+Applicability follows task scope (`video_only` skips delivery covers, not the internal visual-review cover; local `delivery` skips platform checks). Keep `qa.visual_frames`, `qa.audio`/`narration` (`final_export` vs `short_sample` vs `pending`), `qa.comprehension` (`editor_reviewed` vs genuine `audience_checked`), `qa.topic_alignment`, `qa.shotbook`, `qa.mobile_preview`, and `qa.reviewed_sha256` honest and current; never refresh hashes to fake re-review.
 
 - `scripts/check_episode.py` (`--stage plan|G1..G7|covers|delivery|publish_ready --report <new.json>`) validates structure, stream decode, dimensions, copy limits, and digests offline (exit `0` pass / `1` blocked / `2` error) without certifying science, art, or voice quality.
 - `scripts/check_reference_system.py` checks Skill structure/config/links only.

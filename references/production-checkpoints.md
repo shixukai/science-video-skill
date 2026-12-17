@@ -6,11 +6,11 @@ Follow the single commissioned route under [SKILL.md's Route Isolation gate](../
 
 Lock the original topic and audience under the [topic contract](topic-contract.md). Put three sentences in the brief: what viewers already encounter, what deserves a question, and what they can explain or judge afterward.
 
-Complete G1's six topic-selection groups inside the existing brief/storyboard (no second form): (1) main question and necessary sub-questions, (2) target audience and starting knowledge, (3) one-sentence answer and takeaway, (4) relations/changes the picture must show, (5) required vs out-of-scope boundaries, and (6) misconceptions and prohibited depictions.
+After topic confirmation, complete G1's six production planning groups inside the existing brief/storyboard (no second form): (1) main question and necessary sub-questions, (2) target audience and starting knowledge, (3) one-sentence answer and takeaway, (4) relations/changes the picture must show, (5) required vs out-of-scope boundaries, and (6) misconceptions and prohibited depictions.
 
 Check every new concept: which step toward the answer it supports, where its prerequisites appear, and what visible object corresponds to it. Remove unused terms and explain necessary ones nearby in everyday speech.
 
-For complete feed films, run the [hook lab](viral-appeal-and-packaging.md#run-the-hook-lab-at-g1) first, then write the opening's final sentence/image together with the body's first observation under [context and bridging](viewer-retention-design.md#connect-the-opening-to-the-first-body-observation). Before full narration synthesis or batch refinement, verify whole-film coherence under [whole-film direction](viewer-retention-design.md#direct-the-whole-film-before-polishing-its-parts): restate the question and answer using only what is in the script and fix any structural break first.
+For complete feed films, run the [hook lab](viral-appeal-and-packaging.md#run-the-hook-lab-at-g1) first, then write the opening's final sentence/image together with the body's first observation under [context and bridging](viewer-retention-design.md#connect-the-opening-to-the-first-body-observation). Before any episode still, motion test or synthesis, [independently verify the complete script](voice-reference.md#check-the-meaning-at-each-pause) and check whole-film coherence under [whole-film direction](viewer-retention-design.md#direct-the-whole-film-before-polishing-its-parts): restate the question and answer using only what is in the script and fix any structural break first.
 
 ## 2. Make explanatory relationships visible
 
@@ -43,7 +43,7 @@ Frameworks in [explanation recipes](../assets/explanation-recipes.json) may be a
 
 ### Match each section's picture, sound and in-picture text
 
-Write each semantic section as: **narration sentence → object/relationship → visible action/state → necessary marker (3D: single-letter only; other media follow their text rules) → actual audio time**.
+Write each semantic section as: **narration sentence → object/relationship → visible action/state → necessary marker (3D: see [markers and built-in readouts](spatial-typography.md); other media follow their text rules) → actual audio time**.
 
 | Narrated content | Picture implementation | Check & repair |
 | --- | --- | --- |
@@ -75,15 +75,15 @@ Declare `reference_source` on the film baseline, the cover baseline and `design.
 
 ### Start lock and actual rendering entry
 
-This entry governs assembled stage media (`roughcut`, `sample`, `full`). Intermediate silent assets (single frames, stems, model checks) keep source/task receipts without requiring narration or prior G3, and cannot masquerade as voiced approvals.
+This entry governs assembled stage media (`roughcut`, `sample`, `full`). Intermediate silent assets (single frames, stems, model checks) keep source/task receipts without requiring a synthesized track or prior G3. Episode renders still require the independently verified script and cannot masquerade as voiced approvals.
 
 - **Rule lock:** Create a write-once lock per session via `render_gate.py lock` (`execution.skill_lock`) invoking the [single global Skill](global-skill-installation.md); never copy executable Skill snapshots into projects. Explicitly migrate on resume after global rule changes.
 - **Style baseline (`design.approved_film_reference`):** Default to a viewed original trial still made for this episode (`kind=initial_style_reference`, `reference_source=current_episode`, `actually_opened=true` and an observation). An approved finished film needs [separate explicit permission for this use](#prior-episode-permissions) before opening it. Keep `method=frame_samples` and `purpose=appearance_only` for visual-only inspection. G3 sample validation still applies.
-- **Adapter & phase receipts (`execution.entrypoint` + `render_gate.py run`):** Accepts `--episode`, `--phase roughcut|sample|full`, `--shot-ids`, `--output`. Nonzero exit blocks bypassing the gate; exit 0 records `rendered_unreviewed` only.
+- **Adapter & phase receipts (`execution.entrypoint` + `render_gate.py run`):** Use `render_gate.py run <episode.json>` (positional episode). The adapter receives `--episode`, `--phase roughcut|sample|full`, `--shot-ids`, `--output`. Nonzero exit blocks bypassing the gate; exit 0 records `rendered_unreviewed` only.
   - `roughcut` (`execution.roughcut_receipt`, `contract_version=2`): full voiced rough cut after G1; apply [moving animatics](quality-acceptance.md#moving-animatics-and-user-review) before user review.
   - `sample` (`execution.sample_receipt`): high-risk representative segment (for feed films, first build the 0–5 s [hook sample](viral-appeal-and-packaging.md#produce-and-test-the-hook-first), measured via `opening_hook.py` and cold-tested before G3 expansion).
   - `full` (`execution.full_receipt`): requires current G3 pass, matching style comparison, and zero blocking failures across all episode shots.
-- **Google Flow route:** Follow [Google Flow production](google-flow-production.md) directly (`gemini_api_cli` via `scripts/gemini_api_cli.py` or `google_flow_web`, disk prompt ledger, `>= 1080p` / `1080p Upscaled`, `24 fps` CFR, paired `zh`/`en` records, IndexTTS-2.5 `#5` Mandarin clone / Edge English whole-track mastering, `google_flow_audit.py` + `check_episode.py` on both sibling editions).
+- **Google Flow route:** Follow [Google Flow production](google-flow-production.md) directly (`gemini_api_cli` via `scripts/gemini_api_cli.py` or `google_flow_web`, disk prompt ledger, `>= 1080p` / `1080p Upscaled`, `24 fps` CFR, paired `zh`/`en` records, configured local Mandarin clone (IndexTTS-2.5 or Qwen3-TTS) with `#5` polish / Edge English whole-track mastering, `google_flow_audit.py` + `check_episode.py` on both sibling editions).
 - **Failure discipline:** Diagnose concrete causes before rerunning; never blindly repeat identical failing runs or invent unsupported wrapper gates.
 
 ## 5. Sole entry for quality judgments
@@ -100,25 +100,25 @@ Record preview surface honestly in `qa.mobile_preview` (`actual_device` or `desk
 
 Deliver strictly to `delivery_scope`:
 - `release_package` (default): narrated captioned HD video (paired `zh` and `en` for complete Google Flow films), title/description/tags, independently composed 3:4 and 4:3 covers, provenance/rights statement, acceptance & pending list.
-- `video_only`: record `delivery_scope_note`, omit covers, still deliver provenance and full-film QA.
+- `video_only`: record `delivery_scope_note`, omit delivery covers (not the required internal visual-review cover), still deliver provenance and full-film QA.
 - Single cover: set `requested_cover_keys=["cover_3_4"]` or `["cover_4_3"]`.
 
 Keep public copy focused on the episode: strip production credits, render notes, or generic “原理示意” disclaimers at G6; keep provenance internal and use platform AI disclosure controls. For direct publication of an existing finished file, follow SKILL.md's direct-publication route (skipping G1–G6 production records while keeping the handoff rules below).
 
 ### Move accepted and published videos
 
-Follow the full directory, manifest, and confirmation contract in [Delivery, Directory Layout, Manifests & Interactive Confirmation](delivery-and-manifests.md). Use `<archive_root>` from gitignored `config/video-storage.local.json` with three lifecycle tiers:
-- **`review-pending/<slug>/` (`待评审`):** default destination immediately after G5 acceptance while awaiting creator review.
+Follow the full directory, manifest, and confirmation contract in [Delivery, Directory Layout, Manifests & Interactive Confirmation](delivery-and-manifests.md). Resolve `<archive_root>` from `--archive-root`, then `SCIENCE_VIDEO_ARCHIVE_ROOT`, then gitignored `config/video-storage.local.json` with three lifecycle tiers:
+- **`review-pending/<slug>/` (`待评审`):** default destination immediately after G5 acceptance while awaiting creator review. Explicitly `blocked` or `unverified` drafts can also be staged here; they have not passed G5.
 - **`release-candidate/<slug>/` (`待发布`):** creator-approved episodes ready for multi-platform publishing (scheduled or moderation-pending works stay here).
 - **`archive/<slug>/` (`已发布`):** publication-confirmed episodes with verified read-back archive receipts.
 
 Mandatory rules for every lifecycle move:
-- **Mandatory native interactive Q&A confirmation (NEVER move silently):** After EVERY finished G5 episode — and before promoting to `release-candidate/` or archiving to `archive/` — present clickable local preview links + QA summary, then invoke the host's native interactive multiple-choice Q&A (`ask_question` / `request_user_input`) so the creator chooses the target directory (`review-pending/<slug>/`, `release-candidate/<slug>/`, `archive/<slug>/`, or local-only). `scripts/deliver_episode.py` enforces this via `--yes` (exits `2` with `status="confirmation_required"` and a `native_qa_prompt` payload if omitted).
+- **Confirm each move:** Present preview links and the QA summary after G5. Use native interactive Q&A for the destination unless the creator explicitly specified that destination in the current turn. Retain each transition's review and publication requirements. `--yes` records an already confirmed choice, not authorization by itself.
 - **Single-command staging, promotion & archival with 4 standard dual-format manifests (`.json` + `.md`):** Run all moves exclusively through `scripts/deliver_episode.py` (never ad-hoc manual copies):
   1. `topic-manifest` → `topic-decision.json` + `topic-decision.md` (选题立项清单)
   2. `stage` → copies 16:9 master(s), `-feed916`, `-textless`, `publish_kit/` covers & copy, `qa/` receipts, and `materials/{script,captions,records,audio}` into `<tier>/<slug>/` via SMB-safe temp sibling + SHA-256 read-back, emitting `delivery-manifest.{json,md}` (审核交付清单) + `publish_kit/publish-manifest.{json,md}` (发布包清单) and syncing `已制作科普选题索引.md`.
   3. `approve` → verifies every tracked SHA-256 and promotes `review-pending/<slug>/` → `release-candidate/<slug>/`, updating `delivery-manifest.{json,md}` and `已制作科普选题索引.md` (`待发布`).
-  4. `archive` → verifies SHA-256, moves `release-candidate/<slug>/` → `archive/<slug>/`, emits `archive-manifest.{json,md}` (归档回执清单), updates `已制作科普选题索引.md` (`已发布`), and deletes source ONLY after verified integrity.
+  4. `archive` → verifies SHA-256, moves `release-candidate/<slug>/` → `archive/<slug>/`, emits `archive-manifest.{json,md}` (归档回执清单), updates `已制作科普选题索引.md` (`已发布`), and vacates the official source path after verification. Report isolated recovery copies from `approve` and `archive`; do not automatically delete them.
 - **Offline verification across all three tiers:** Keep original review records intact and pass any moved final (standardized `<tier>/<slug>/<video.mp4>` or legacy `<tier>/<video.mp4>`) explicitly via `--stored-video`:
 
     python -X utf8 scripts/deliver_episode.py inspect --slug <slug>
@@ -257,7 +257,7 @@ Preserve a traceable baseline and exact inputs each round, changing only design 
 
 Reuse static environment/tool provenance only when original records bind checksums/versions and nothing changed; recheck immediately on any change or frozen-entry requirement. Scope ordinary checks to files actually used (authored scene/helpers, models, textures, caches, executor identity) — do not recursively hash Python/NumPy or OS DLLs on routine previews.
 
-Use a stable verified executor with per-job immutable parameters (on Controlled 3D Blender routes, default to Colab GPU `scripts/colab_cli.py blender-render` with automatic local GPU fallback via [reusable runner](blender-execution.md)). Measured comparison is required before claiming time saved; collect dynamic resource observations afresh each time.
+Use a stable verified executor with per-job immutable parameters (on Controlled 3D Blender routes, default to Colab GPU `scripts/colab_cli.py blender-render` with [permitted fallback](blender-execution.md) only within its supported scope, never as a substitute for Colab still evidence). Measured comparison is required before claiming time saved; collect dynamic resource observations afresh each time.
 
 Bind executor identity locally via controlled launch/lock evidence (preserving full fractional-second UTC timestamps without losing precision). Refresh resource headroom, service identity, queue ownership, and execution budget immediately before launch. **GPU utilization is telemetry, not a launch blocker:** never stall, wait for idle, or force CPU from utilization metrics or invented VRAM ceilings; refusals must cite a real requirement/OOM/fault. When no real resource blocker exists, proceed within authorization without inventing another resource approval step.
 

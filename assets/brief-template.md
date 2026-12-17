@@ -5,8 +5,8 @@
 ## 1. Commission & Route
 - **Episode / version / stage**:
 - **Class (`R/N/B`) & delivery scope**: `release_package` | `video_only` | requested covers (`3:4`, `4:3`, `1:1`) | platform actions (`yes/no`)
-- **Production route**: `google_flow` (`24 fps` CFR, paired `zh`/`en`) | `controlled_3d` (Blender/Colab or `vork`) | `local_realistic`
-- **Voice setup**: Default Mandarin = local IndexTTS-2.5 clone (`scripts/synthesize_indextts2.py` + `#5` polish `mandarin-clone-polish-v1`, zero echo); English/fallback = `edge-tts` (`en-US-AndrewMultilingualNeural` / `zh-CN-YunxiNeural`, `+4%`). Warm conversational tone; no harsh imperatives or sarcastic openings.
+- **Production route**: `google_flow` (`24 fps` CFR, paired `zh`/`en`) | `controlled_3d` (Blender/Colab; record supporting passes separately) | `local_realistic`
+- **Voice setup**: [Verify the configured local Mandarin clone at G1](../references/voice-reference.md#invocation-location-and-hard-stop-on-missing-clone-assets) (IndexTTS-2.5 or Qwen3-TTS + `#5` polish). Stop if missing. Edge for paired English; Mandarin override only with explicit one-off authorization and matching evidence. Warm conversational tone; no harsh imperatives or sarcastic openings.
 - **Owners (`brief.roles`)**: producer / science / director / art / audio / independent reviewer / publisher (if releasing)
 
 ## 2. Topic, Audience & Science (G1)
@@ -36,15 +36,16 @@
 ## 4. Silent Visual Storyboard, Script & Route Execution
 - [ ] [Layered 2.5D environment](../references/visual-system.md#layered-environment): near/far setting IDs and roles, camera and occlusion test by shot, actual verification. Any exception: affected IDs and private user grant, limits and visible loss.
 - **Silent causal visual plan (design BEFORE locking prose):** 4–6 continuous visual cause-and-effect beats inside the planned layered 2.5D environment (`>= 2` distinct near/far setting layers) & recognizable physical host (name the real host asset / open-licensed glTF, the in-situ cutaway showing driver + mechanism + outcome + host anchor in `28–60 mm` storytelling lenses, the controlled side-by-side comparison, and per-shot `camera_move` + `timing_arc` — eased motivated camera moves `push_to_reveal` / `follow_action` / `15°–30° arc_parallax` / `rack_focus_shift` with anticipation → snap → settle → hold on 3D, or `[0-2s]/[2-5s]/[5-8s]` timed beats + clear start→end delta on Flow; zero flat gray/black void backdrops, zero box hero substitutes, zero blind `> 75 mm` 2 cm slivers, zero dead-tripod/blanket-`LINEAR` timelines, zero legacy episode template reuse).
-- **Script & audio master (lean narration pointing to verified visuals):** path / hash / actual spoken duration (time shots from real audio after muted visual preflight passes, never write prose to patch unreadable visuals)
+- **Script & audio master**: Independently [review and verify the complete script](../references/voice-reference.md#check-the-meaning-at-each-pause) before any episode still, render or TTS. Record path / hash. After visual approval, synthesize the verified text and time shots to the actual audio. Re-review any rewrite; never patch unreadable visuals with prose.
 - **Key expression difficulties (`expression_cards`):** fixed vs changed variables, visible outcome, low-cost comparison if `uncertain=true`
 - **Route artifacts:**
   - *Google Flow*: cloud backend (`gemini_api_cli` via `scripts/gemini_api_cli.py` | `google_flow_web`), disk prompt ledger (with `response_id` or card index), `>= 1080p` clip probes, paired `episode.zh.json` & `episode.en.json` (`max(span_zh, span_en)`), `48 kHz` audio disposition (`keep foley` vs `mute`), `google_flow_audit.py` report
-  - *Controlled 3D / Local Realistic*: locked tool/project version, open-licensed 3D host & CAD silhouette manifest, `scripts/colab_cli.py audit-blend --strict` report (Frame 0 + body frames), muted `1920×1080` Colab `blender-stills` preflight + `build_visual_review.py beat-board` receipt, `render_gate.py` receipts
+  - *Controlled 3D*: licensed host and CAD silhouette, frozen G1, strict audit, [opening-only then follow-up stills and visual sign-off](../references/visual-gate.md), beat-board and phase receipts
+  - *Local realistic*: locked assembly project and version, authorized assets and actual composite evidence; retain applicable phase receipts.
 - **Text deletion test (`presentation_text`):** list only kept in-picture items and required notices (default AI disclosure off-frame / platform control).
 
 ## 5. Review, Packaging & Delivery
 - **Hook sample (0–5 s) & G3 representative sample**: file, `opening_hook.py` report, cold 2 s test, continuous audiovisual notes
-- **Final candidate (G5)**: full-resolution `1920×1080` inspection, dual listening (headphones + phone speaker), independent explanation & expression review, `feed_package.py` 9:16 dark-band derivative (for vertical feeds), `compose_cover.py` covers (`3:4` / `4:3`)
+- **Final candidate (G5)**: full-resolution `1920×1080` inspection, dual listening (headphones + phone speaker), independent explanation & expression review, [vertical feed](../references/viral-appeal-and-packaging.md#package-the-landscape-master-for-vertical-feeds) where commissioned (native 9:16 planned at G1 for Douyin-primary), `compose_cover.py` covers (`3:4` / `4:3`)
 - **Delivery & release handoff (G6/G7)**: `check_episode.py` receipt, archive move (`release-candidate` → `archive` after user confirms publish), Douyin standing collection (`透视日常造物` / `解码巅峰工程` / `丈量天地寰宇` / `探秘生命法则`), `#科普` tag, no-download toggle, AI disclosure.
 - **Unresolved gaps / pending items**:

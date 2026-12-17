@@ -17,7 +17,7 @@ Provisional identity: a nature-documentary feel; warm-white text, dark-gray tran
 <a id="脚本与镜头"></a>
 ## Script and shots
 
-Every video requires Mandarin narration. Follow the series default voice setup in `config/series-profile.json` (`IndexTTS-2.5` local clone + `#5` speech polish, or `edge-tts` cloud fallback). No narration has been generated or actually heard; this is only a historical test fixture awaiting production. Align captions sentence by sentence to narration and actually listen to verify naturalness, term/number pronunciation, pauses and music masking.
+Historical offline fixture: no narration has been generated or heard. For new work follow the [configured Mandarin clone and review requirements](../../references/voice-reference.md). Align captions sentence by sentence to narration and listen for naturalness, term/number pronunciation, pauses and music masking.
 
 Determine duration after actual narration and explanation samples. Preserve necessary mechanisms first, then remove repetition/branches, without a fixed duration or equal-length shots.
 

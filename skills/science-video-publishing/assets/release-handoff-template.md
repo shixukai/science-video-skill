@@ -21,7 +21,7 @@
   - Monetization (`广告分成` / Xigua) & `原创`:
   - Save / Download disabled (`不允许`): `verified / unavailable`
   - AI disclosure (`内容由 AI 生成`, optional category OFF): `verified`
-  - Scheduled local time (if scheduled, respecting `>= 6 h` spacing):
+  - Scheduled local time (honor explicit timing; otherwise recommend at least 6 hours between releases):
   - Action taken: `submitted, creator review pending` | `ready for user submission`
 - **Xiaohongshu** (Agent submission by default)
   - Account, duplicate check, `16:9` master and `4:3` cover preview

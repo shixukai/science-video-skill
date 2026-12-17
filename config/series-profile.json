@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "bright-nature-series",
   "version": "2.5.1",
-  "status": "working_baseline_v2_4",
+  "status": "working_baseline",
   "adoption_scope": "Guidance and implementation defaults; not media, motion, science, platform or publication approval.",
   "editorial_positioning": {
     "schema_version": 1,
@@ -13,7 +13,7 @@
     ]
   },
   "design": {
-    "direction": "Visual-first science videos — never illustrated audiobooks or procedural toy-block schematics. Route strictly by physical morphology and commission, with layered 2.5D environments (>= 2 distinct near/far setting layers per body shot, distinct from the subject; explicit user-authorized scoped downgrade required for any exception) as the mandatory body-shot default across ALL routes: (A) hard-surface rigid mechanisms (valves, locks, ratchets, levers, gears, switches) use Controlled 3D (Blender + Colab Cycles) with verified high-poly CAD/glTF hosts staged inside layered 2.5D environments with sculpted high-contrast subject lighting on the 3D cutaway; (B) natural fluids, weather, and everyday real-life contrasts use Google Flow / Gemini API cloud realism (1080p) + clean 2D precision vector annotations inside layered 2.5D settings; (C) invisible physical fields (acoustics, thermodynamics, phase change, EM) combine realistic host footage (Google Flow / local realism) with CG optical field layers (vork GPU particle-density/volumetric shaders or 2D precision wave/thermal overlays) inside layered 2.5D environments — NEVER solid plastic tubes/noodles, egg-head mannequins, white soap-bar appliances, standalone dark-studio fallbacks without downgrade approval, or cheap procedural checkerboard toy rooms. Series covers are decoupled from body brightness and locked strictly to the unified dark high-contrast baseline (dark_terracotta / dark_ocean_gold, upper-left luma <= 0.22).",
+    "direction": "Visual-first science videos — never illustrated audiobooks or procedural toy-block schematics. Route strictly by physical morphology and commission, with layered 2.5D environments (>= 2 distinct near/far setting layers per body shot, distinct from the subject; explicit user-authorized scoped downgrade required for any exception) as the mandatory body-shot default across ALL routes: (A) hard-surface rigid mechanisms (valves, locks, ratchets, levers, gears, switches) use Controlled 3D (Blender + Colab Cycles) with verified high-poly CAD/glTF hosts staged inside layered 2.5D environments with sculpted high-contrast subject lighting on the 3D cutaway; (B) natural fluids, weather, and everyday real-life contrasts use Google Flow / Gemini API cloud realism (1080p) + clean 2D precision vector annotations inside layered 2.5D settings; (C) invisible physical fields (acoustics, thermodynamics, phase change, EM) combine realistic host footage (Google Flow / local realism) with CG optical field layers (route-compatible particle-density/volumetric shaders or 2D precision wave/thermal overlays) inside layered 2.5D environments — NEVER solid plastic tubes/noodles, egg-head mannequins, white soap-bar appliances, standalone dark-studio fallbacks without downgrade approval, or cheap procedural checkerboard toy rooms. Series covers are decoupled from body brightness and locked strictly to the unified dark high-contrast baseline (dark_terracotta / dark_ocean_gold, upper-left luma <= 0.22).",
     "design_board": "project_specific_board_based_on_selected_style",
     "design_board_scope": "record the actual current board version/hash and reviewed scope; palettes and art guides set direction only",
     "lighting_material_standard": {
@@ -48,14 +48,14 @@
     "runtime_policy": "reuse_existing_confirmed_project_workflow_environment_and_weights",
     "voice_policy": "reuse_confirmed_full_narration",
     "repository_policy": "bind_user_selected_or_existing_checkout_origin_and_commit; do_not_replace_or_clone_by_name",
-    "routing_precedence": "current_explicit_user_instruction > commissioned_production_route > physics_morphology_router (Type_A_rigid_mechanics -> controlled_3d; Type_B_natural_fluids_weather_everyday_realism -> google_flow + 2D_precision_overlays; Type_C_invisible_fields_acoustics_thermodynamics -> google_flow_host + vork_or_2D_optical_field_layers) > default_style",
+    "routing_precedence": "current_explicit_user_instruction > commissioned_production_route > physics_morphology_router (Type_A_rigid_mechanics -> controlled_3d; Type_B_natural_fluids_weather_everyday_realism -> google_flow + 2D_precision_overlays; Type_C_invisible_fields_acoustics_thermodynamics -> google_flow_host + route_compatible_optical_or_2D_field_layers) > default_style",
     "cloud_route": {
       "id": "google_flow",
       "production_project": "Google Flow",
       "execution_modes": ["gemini_api_cli", "google_flow_web"],
       "video_sources": "generated_in_google_flow_or_gemini_api_cli",
-      "audio_sources": "continuous_whole_script_indextts2_clone_polished_zh_edge_tts_en_and_google_flow_foley",
-      "zh_narration_source": "indextts2_local_voice_clone_polished_continuous_whole_script",
+      "audio_sources": "continuous_whole_script_configured_local_clone_polished_zh_edge_tts_en_and_google_flow_foley",
+      "zh_narration_source": "configured_local_indextts2_or_qwen3_tts_clone_polished_continuous_whole_script",
       "delivery_languages": ["zh", "en"],
       "native_clip_fps": 24,
       "min_staged_clip_quality": "1080p_upscaled",
@@ -93,16 +93,16 @@
           "real_footage",
           "controlled_3d"
         ],
-        "generation_backend_when_needed": "existing_confirmed_local_video_model_or_agent_selected_vork_supporting_pass",
+        "generation_backend_when_needed": "existing_confirmed_local_video_model",
         "guide": "references/ai-generated-video.md"
       },
       "three_d_animation": {
-        "production_project": "Blender_or_vork_agent_selected",
+        "production_project": "Blender",
         "required_operation": "actual_scene_animation_and_render",
         "modality": "controlled_3d",
         "includes_photorealistic_3d": true,
         "ai_failure_trial_required": false,
-        "engine_selection": "agent_automatic_by_mechanism_simulation_and_asset_fit_unless_user_specifies",
+        "engine_selection": "Blender_for_controlled_3d_with_optional_vork_support_where_allowed",
         "blender_render_compute_policy": "colab_first_with_local_fallback",
         "blender_colab_entrypoint": "scripts/colab_cli.py blender-render",
         "colab_default_access_mode": "google_colab_cli",
@@ -123,7 +123,7 @@
           "ban_primitive_box_hero_substitutes": true,
           "ban_blind_contextless_macro_slivers": true,
           "ban_legacy_episode_template_reuse": true,
-          "visual_benchmark": "True high-poly industrial 3D teardown caliber for Type-A rigid mechanical assemblies (Apple Keynote teardown / Branch Education / precision automotive & mechanical CAD — aligned with the approved fuel-nozzle, washer-balance-ring, gas-stove-thermocouple, and turn-signal benchmarks): import verified open-licensed high-poly glTF/CAD hosts FIRST (e.g. CarConcept.glb, Poly Haven CC0) + multi-part curved/cast/CNC sculpted mechanisms (>=64-segment hero cylinders, 96-128 hero rings, real 0.15-0.8 mm machined chamfers & 1-3 mm cast fillets, WeightedNormal/EdgeSplit, real wall thickness, 0.15-0.5 mm panel shadow gaps, applied uniform scale, authentic ISO fasteners/knurling/fittings; ZERO rectangular box substitutes, soap-bar appliances, egg-head mannequins, or solid plastic wave/airflow noodles); anchor Frame 0 in the recognizable real host and stage every body shot inside a layered 2.5D environment (>= 2 distinct near/far setting layers registered to the camera, distinct from the subject, paired with sculpted high-contrast subject lighting and in-situ host anchoring; any non-layered or studio-only exception requires explicit user-authorized scoped downgrade; ZERO cheap procedural checkerboard/box-furniture toy rooms and ZERO 2-triangle gray cardboard cards); frame driver + mechanism + outcome + host anchor together in 28-60 mm storytelling lenses; require human visual approval on 3-4 full-res 1920x1080 sample stills + dark cover before full-sequence Colab rendering.",
+          "visual_benchmark": "True high-poly industrial 3D teardown caliber for Type-A rigid mechanical assemblies (Apple Keynote teardown / Branch Education / precision automotive & mechanical CAD): import verified open-licensed high-poly glTF/CAD hosts FIRST (e.g. CarConcept.glb, Poly Haven CC0) + multi-part curved/cast/CNC sculpted mechanisms (>=64-segment hero cylinders, 96-128 hero rings, real 0.15-0.8 mm machined chamfers & 1-3 mm cast fillets, WeightedNormal/EdgeSplit, real wall thickness, 0.15-0.5 mm panel shadow gaps, applied uniform scale, authentic ISO fasteners/knurling/fittings; ZERO rectangular box substitutes, soap-bar appliances, egg-head mannequins, or solid plastic wave/airflow noodles); anchor Frame 0 in the recognizable real host and stage every body shot inside a layered 2.5D environment (>= 2 distinct near/far setting layers registered to the camera, distinct from the subject, paired with sculpted high-contrast subject lighting and in-situ host anchoring; any non-layered or studio-only exception requires explicit user-authorized scoped downgrade; ZERO cheap procedural checkerboard/box-furniture toy rooms and ZERO 2-triangle gray cardboard cards); frame driver + mechanism + outcome + host anchor together in 28-60 mm storytelling lenses; require human visual approval on 3-4 full-res 1920x1080 sample stills + dark cover before full-sequence Colab rendering.",
           "geometry_standards": {
             "hero_cylinder_min_segments": 64,
             "macro_hero_ring_segments": [96, 128],
@@ -149,15 +149,15 @@
             "denoising_input_passes": "RGB_ALBEDO_NORMAL",
             "strided_physics_mode": "baked_quaternion_fcurves_without_active_rigidbody_world"
           },
-          "preflight_requirement": "Visual-First + Human Sample-Frame Gate: (1) verify Type-A rigid-mechanical fit (route fluids, weather, acoustics, thermodynamics, and human/everyday exteriors to google_flow + CG optical/2D layers instead of procedural Blender); (2) lock open-licensed 3D host silhouettes + sculpted high-poly CAD mechanism + layered 2.5D environment plan (design.cinematic_2d_background with mode=layered and >= 2 independently inspectable near/far setting layers per body shot, zero cheap toy rooms, zero standalone studio fallbacks without user downgrade, zero solid wave/airflow noodles, zero box appliances), freeze episode-g1.json, pass independent story_gate.py verify (--story-script) + check_episode.py --stage G1 + visual_gate.py plan + local scripts/colab_cli.py audit-blend --strict BEFORE GPU stills; (3) render 3-4 full-resolution 1920x1080 Colab sample stills (Frame 0 + core cutaway aha frame + comparison/climax + dark cover) via scripts/colab_cli.py blender-stills and present clickable local links to the creator for human visual sign-off BEFORE full-sequence Colab GPU rendering or multi-episode expansion; (4) synthesize lean continuous narration + timed captions.srt, run scripts/build_visual_review.py beat-board, verify the 0-5 s hook sample, then dispatch full-sequence Colab GPU renders."
+          "preflight_requirement": "Plan silent visual proof before drafting narration. Verify Type-A rigid-mechanical fit, cleared host and high-poly mechanism, layered 2.5D setting (design.cinematic_2d_background mode=layered with >= 2 inspectable near/far setting layers per body shot unless explicitly downgraded by the user) and sculpted light. No toy rooms, plastic wave noodles or box appliances. Before GPU stills verify the complete script independently (story_gate.py verify; --story-script on live jobs), freeze episode-g1.json, run check_episode.py --stage G1, audit-blend --strict and visual_gate.py plan. Follow references/visual-gate.md: render only the intact first frame; only a passed host check permits follow-up stills. Reuse that frame in the 3-4 full-resolution 1920x1080 story stills and create a separate dark cover. After independent review, present the linked set to the creator for explicit approval, then verify the packet. Synthesize continuous narration and align captions, review the beat board and 0-5 s hook, and pass G2 and G3 before full expansion."
         },
         "postproduction": "existing_audio_caption_mix_encode_tools; not_a_replacement_for_controlled_3d_rendering",
         "guide": "references/engineering-blender.md"
       }
     },
     "mixed_style": "Only within explicit project scope; each segment follows its style route and records its actual production evidence.",
-    "unavailable_tool": "Report the concrete missing capability; fall back automatically from vork to Blender when local ray-query GPU or mechanism fit is absent, and never silently replace a required style route.",
-    "evidence_boundary": "Bind actual MoneyPrinterTurbo assembly, Blender/vork rendering, or Google Flow generation and production evidence according to the route. Media quality requires actual review."
+    "unavailable_tool": "Report the concrete missing capability; fall back automatically from a compatible vork supporting pass to Blender when local ray-query GPU or mechanism fit is absent, and never silently replace a required style route.",
+    "evidence_boundary": "Bind actual MoneyPrinterTurbo assembly, Blender rendering with any permitted supporting passes, or Google Flow generation and production evidence according to the route. Media quality requires actual review."
   },
   "audio": {
     "model": "IndexTTS-2.5",
@@ -256,7 +256,7 @@
     "voice_preset_id": "mandarin-indextts25-clone-polished-v1",
     "speech_polish_preset": {
       "id": "mandarin-clone-polish-v1",
-      "scope": "default_whole_track_speech_polish_for_local_indextts2_clone_narration; not per visual shot; preserve raw clone source separately",
+      "scope": "default_whole_track_speech_polish_for_local_indextts2_or_qwen3_tts_clone_narration; not per visual shot; preserve raw clone source separately",
       "processing_mode": "whole_track_speech_polish",
       "target_i_lufs": -18.0,
       "true_peak_ceiling_dbtp": -2.0,
@@ -309,7 +309,7 @@
     "no_friend_mentions": true,
     "aspect_ratio": "16:9",
     "caption_layout": "landscape_captions",
-    "default_scope": "New productions default to 1920x1080 landscape; vertical feeds derive a 1080x1920 feed package."
+    "default_scope": "New productions default to 1920x1080 landscape; use a full native 1080x1920 source for Douyin-primary work or a permitted 16:9 source for landscape-derived feeds."
   },
   "permissions": "Follow the current task, version approvals, pauses and cancellations; config adoption grants none.",
   "operations": {
@@ -419,8 +419,7 @@
       "select_all_relevant_eligible_available_options": true,
       "applies_to_all_intended_destinations": true,
       "verify_before_submission": true,
-      "verify_obtainable_after_submission": true,
-      "scope": "For each authorized work enable all eligible per-video revenue and incentive controls supported by the account, work and program, including “广告分成” on Toutiao when available and all eligible options on Xigua Video. Apply this standing preference to routine per-video settings. Report ineligible/unavailable/exclusive choices or new enrollment/identity/payout prerequisites truthfully; do not infer revenue or treat unsupported rights claims and paid promotion as revenue options."
+      "scope": "For each authorized work enable all eligible per-video revenue and incentive controls supported by the account, work and program, including “广告分成” on Toutiao when available and all eligible options on Xigua Video. Apply this standing preference to routine per-video settings. Stop after submission; rely on creator-supplied confirmation for post-submit evidence, not an automatic follow-up. Report ineligible/unavailable/exclusive choices or new enrollment/identity/payout prerequisites truthfully; do not infer revenue or treat unsupported rights claims and paid promotion as revenue options."
     }
   },
   "landscape_captions": {

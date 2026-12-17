@@ -11,11 +11,11 @@ Delegate to specialized roles only when complex production, parallel independent
 | [`video_researcher`](../agents/video_researcher.toml) | Mechanisms, primary sources, analogies, titles/covers, Hook Lab, or platform-data analysis | Source-backed mechanism notes, title/cover proposals, 3+ hook candidates, script fixes |
 | [`video_visual_artist`](../agents/video_visual_artist.toml) | Hook frame-0 look, covers (`compose_cover.py`), shot cards/prompts, geometry/materials/lighting | Assigned asset/cover/lookdev files, interfaces, preview requests |
 | [`video_animator`](../agents/video_animator.toml) | Frame-0 hook motion, causal process animation, camera choreography, or character rigs | Assigned motion/rig modules, event/time mappings, preview requests |
-| [`video_audio_editor`](../agents/video_audio_editor.toml) | Warm conversational script edit, hard-start hook, IndexTTS-2.5 `#5` / Edge master, sound design, captions | Assigned narration/audio/edit/caption files, `continuity_diagnostics`, mix/encode requests |
+| [`video_audio_editor`](../agents/video_audio_editor.toml) | Warm conversational script edit, hard-start hook, configured Mandarin clone with `#5` polish / Edge English master, sound design, captions | Assigned narration/audio/edit/caption files, `continuity_diagnostics`, mix/encode requests |
 | [`video_producer_windows`](../agents/video_producer_windows.toml) | Local/cloud execution queue, hook-first rendering/audits, storage moves, authorized release prep | Verified exports, `opening_hook.py` / `google_flow_audit.py` / `check_episode.py` receipts, verified local links |
 | [`video_reviewer`](../agents/video_reviewer.toml) | Independent explanation, expression, cold 2 s hook test, or scroll-viewer appeal review | Scoped time-coded report bound to exact media/SHA-256 and stated perception capability |
 
-For [Google Flow](google-flow-production.md), the parent owns backend selection (`gemini_api_cli` via `scripts/gemini_api_cli.py` vs `google_flow_web`), preflight/UI lock, the disk prompt ledger, headless CLI `video`/`image`/`resume` jobs or strict 1-by-1 serial Web UI submission/upscaling/download, and immediate stop on anti-bot/CAPTCHA or auth gates; coordinate IndexTTS-2.5 `#5` Mandarin clone / Edge English whole-track mastering, FFmpeg compositing, audits, and independent bilingual review across roles as needed.
+For [Google Flow](google-flow-production.md), the parent owns backend selection (`gemini_api_cli` via `scripts/gemini_api_cli.py` vs `google_flow_web`), preflight/UI lock, the disk prompt ledger, headless CLI `video`/`image`/`resume` jobs or strict 1-by-1 serial Web UI submission/upscaling/download, and immediate stop on anti-bot/CAPTCHA or auth gates; coordinate configured Mandarin clone (IndexTTS-2.5 or Qwen3-TTS) with `#5` polish / Edge English whole-track mastering, FFmpeg compositing, audits, and independent bilingual review across roles as needed.
 
 ## Shared assignment contract
 
@@ -26,8 +26,8 @@ For [Google Flow](google-flow-production.md), the parent owns backend selection 
 
 ## Scheduling and handoff
 
-1. **Lock narrative & route first:** Parent settles topic, package, Hook Lab, whole-script coherence, and the single active route under [SKILL.md](../SKILL.md#route-isolation-load-only-the-active-route).
-2. **Hook sample first:** Build the 0–5 s hook at target HD quality first (artist/animator → audio hard start → producer `opening_hook.py` → fresh reviewer cold 2 s test) before refining or expanding the body.
+1. **Lock narrative & route first:** Parent settles topic, package, Hook Lab, whole-script coherence, and the single active route under [SKILL.md](../SKILL.md#route-isolation-load-only-the-active-route). Complete independent script verification before any episode still, motion test or synthesis.
+2. **Hook sample first:** After the applicable visual checks and creator approval, build the 0–5 s hook at target HD quality first (artist/animator → audio hard start → producer `opening_hook.py` → fresh reviewer cold 2 s test) before refining or expanding the body.
 3. **Parallel disjoint authoring, single execution queue:** Visual, motion, and audio work run on separate files; heavy renders/syntheses/encodes queue through `video_producer_windows` in consolidated packages (reusing verified results without needless silent intermediate encodes or per-frame relays).
 4. **Independent review & recovery:** Send finished outputs to fresh `video_reviewer` contexts (separate reviewer identities for G5 explanation vs expression). On exhausted 3D repair budgets or recurring defect families, return one cause/cost packet for the parent's changed-method decision.
 
