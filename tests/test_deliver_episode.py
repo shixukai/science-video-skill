@@ -268,6 +268,147 @@ class DeliverEpisodeTests(unittest.TestCase):
                  "--qa-dir", str(files["qa_dir"]), "--yes"]
         return files, base, stage
 
+    def test_stage_uses_final_title_in_both_manifests_and_index_not_the_working_label(self):
+        reviewed = "电水壶为什么水开就自动断电？"
+        current = "电水壶是怎么知道水开了的？"
+        explicit = "电水壶靠什么自动断电？"
+        for root_title, override, expected in ((reviewed, None, reviewed), ("  ", None, current),
+                                                (reviewed, explicit, explicit)):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                ep = json.loads(files["ep_json"].read_bytes())
+                ep.update(title=root_title, topic={"current": {"title": current, "title_subject": "电水壶"}})
+                deliver.write_json_atomic(files["ep_json"], ep)
+                self._write_receipt(files)
+                decision = root / "topic-decision.json"
+                deliver.write_json_atomic(decision, {"title": "双金属片", "title_subject": "双金属片"})
+                stage += ["--topic-decision", str(decision)]
+                if override:
+                    stage += ["--title", override]
+                rc, result = _run_cli(stage)
+                self.assertEqual(rc, 0, result)
+                package = root / "out/review-pending/case"
+                self.assertEqual(json.loads((package / "delivery-manifest.json").read_bytes())["title"], expected)
+                copy = json.loads((package / "publish_kit/publish-manifest.json").read_bytes())["public_copy"]
+                self.assertEqual((copy["title"], copy["title_subject"]), (expected, "电水壶"))
+                self.assertEqual(topic_index.read_topic_index(root / "out" / topic_index.TOPIC_INDEX_FILENAME)[0]["title"], expected)
+                self.assertEqual((package / "materials/records/episode.json").read_bytes(), files["ep_json"].read_bytes())
+                self.assertEqual(_run_cli(["inspect", *base])[0], 0)
+
+    def test_title_swap_during_copy_fails_even_with_a_new_valid_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, _, stage = self._delivery_case(root)
+            copy = deliver.copy_file_verified
+
+            def swap_before_copy(source, destination):
+                if source == files["master"]:
+                    ep = json.loads(files["ep_json"].read_bytes())
+                    ep["title"] = "电水壶的开关为什么会跳起来？"
+                    deliver.write_json_atomic(files["ep_json"], ep)
+                    self._write_receipt(files)
+                return copy(source, destination)
+
+            with mock.patch.object(deliver, "copy_file_verified", swap_before_copy):
+                rc, result = _run_cli(stage)
+            self.assertEqual(rc, 2, result)
+            self.assertIn("metadata changed", result["message"])
+            self.assertFalse((root / "out/review-pending/case").exists())
+
+    def test_working_label_does_not_clear_missing_or_mismatched_final_title(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            decision = root / "topic-decision.json"
+            deliver.write_json_atomic(decision, {"title": "电水壶", "title_subject": "电水壶"})
+            stage += ["--topic-decision", str(decision)]
+            for title in ("  ", "电水壶" * 11, "电水壶@作者", "双金属片为什么会弯曲？"):
+                self.assertEqual(_run_cli(stage + ["--title", title])[0], 2)
+            ep = json.loads(files["ep_json"].read_bytes())
+            del ep["title"]
+            deliver.write_json_atomic(files["ep_json"], ep)
+            receipt = self._write_receipt(files)
+            for target in ("review-pending", "release-candidate"):
+                for flags in ([], ["--dry-run"]):
+                    rc, result = _run_cli(stage + ["--target", target, "--force", *flags])
+                    self.assertEqual(rc, 2, result)
+                    self.assertIn("Missing final episode title", str(result))
+            self.assertFalse((root / "out").exists())
+            receipt.unlink()
+            self.assertEqual(_run_cli(stage)[0], 0)
+            publish = root / "out/review-pending/case/publish_kit/publish-manifest.json"
+            self.assertEqual(json.loads(publish.read_bytes())["public_copy"]["title"], "")
+            self.assertEqual(_run_cli(["approve", *base, "--yes", "--force"])[0], 2)
+
+    def _rewrite_public_copy(self, package, **fields):
+        # Keep hashes and Markdown consistent so the CLI must check the actual bindings.
+        path = package / "delivery-manifest.json"
+        manifest = json.loads(path.read_bytes())
+        publish = json.loads((package / "publish_kit/publish-manifest.json").read_bytes())
+        publish["public_copy"].update(fields)
+        refreshed = {r["rel_path"]: r for r in deliver._write_publish_pair(package, publish)}
+        for row in manifest["publish_kit"]["files"]:
+            row.update(refreshed.get(row["rel_path"], {}))
+        deliver.write_json_atomic(path, manifest)
+        deliver.write_md_atomic(path.with_suffix(".md"), deliver.render_delivery_manifest_md(manifest))
+
+    def test_copy_tracks_only_real_files_and_never_inherits_legacy_spoiler_pass(self):
+        for include in (False, True):
+            with self.subTest(include=include), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                files, base, stage = self._delivery_case(root)
+                expected = "publish_kit/copy.zh.md" if include else None
+                if include:
+                    stage += ["--publish-copy", str(files["copy_md"].rename(root / "copy.zh.md"))]
+                self.assertEqual(_run_cli(stage)[0], 0)
+                for tier, command in (("review-pending", "approve"), ("release-candidate", "archive"), ("archive", None)):
+                    package = root / "out" / tier / "case"
+                    path = package / "publish_kit/publish-manifest.json"
+                    copy = json.loads(path.read_bytes())["public_copy"]
+                    self.assertEqual(copy["copy_file"], expected)
+                    self.assertIsNone(copy["lines_1_2_non_spoiling"])
+                    md = path.with_suffix(".md").read_text(encoding="utf-8")
+                    self.assertIn("未检查", md)
+                    self.assertIn(expected or "未提供", md)
+                    if command:
+                        self._rewrite_public_copy(package, copy_file=expected or "publish_kit/publish_copy.md",
+                                                  lines_1_2_non_spoiling=True)
+                    before = path.read_bytes()
+                    rc, result = _run_cli(["inspect", *base, "--tier", tier])
+                    self.assertEqual(rc, 0, result)
+                    self.assertEqual(path.read_bytes(), before)
+                    if command:
+                        rc, result = _run_cli([command, *base, "--yes"])
+                        self.assertEqual(rc, 0, result)
+
+    def test_mismatched_publish_fields_block_promotion_despite_matching_hashes(self):
+        for fields in ({"title": "旧标题"}, {"copy_file": "publish_kit/missing.md"},
+                       {"lines_1_2_non_spoiling": True}, {"lines_1_2_non_spoiling": "True"}):
+            with self.subTest(fields=fields), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                _, base, stage = self._delivery_case(root)
+                self.assertEqual(_run_cli(stage)[0], 0)
+                self._rewrite_public_copy(root / "out/review-pending/case", **fields)
+                self.assertEqual(_run_cli(["inspect", *base])[0], 1)
+                self.assertEqual(_run_cli(["approve", *base, "--force", "--yes"])[0], 2)
+                self.assertFalse((root / "out/release-candidate/case").exists())
+
+    def test_status_uses_the_same_tier_overrides_and_batch_filter_as_discovery(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(deliver.os.environ, {"SCIENCE_VIDEO_ARCHIVE_ROOT": ""}):
+            root = Path(tmp)
+            custom = root / "custom"
+            (custom / "batch_empty").mkdir(parents=True)
+            (custom / "batch_episode").mkdir()
+            (custom / "batch_episode/master.mp4").write_bytes(b"synthetic")
+            cfg = root / "storage.json"
+            deliver.write_json_atomic(cfg, {"archive_root": str(root), "review_dir": str(custom)})
+            code, result = _run_cli(["status", "--config", str(cfg)])
+            self.assertEqual(code, 0, result)
+            self.assertEqual(result["tiers"]["review-pending"]["episodes"], ["batch_episode"])
+            _, other = _run_cli(["status", "--config", str(cfg), "--archive-root", str(root)])
+            self.assertEqual(other["tiers"]["review-pending"]["episodes"], [])
+
     def test_supplied_cover_must_match_the_reviewed_primary_master_and_ratio(self):
         for mode in ("replaced", "wrong-ratio", "secondary-only", "missing-hash", "video-only", "other-ratio"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
@@ -927,6 +1068,12 @@ class DeliverEpisodeTests(unittest.TestCase):
             parsed = json.loads(j_text)
             self.assertEqual(parsed["manifest_type"], m_type)
             self.assertEqual(parsed["schema_version"], 1)
+            if m_type == "publish_manifest":
+                self.assertIsNone(parsed["public_copy"]["copy_file"])
+                self.assertIsNone(parsed["public_copy"]["lines_1_2_non_spoiling"])
+                self.assertIn("未检查", m_text)
+            if m_type == "delivery_manifest":
+                self.assertNotIn("publish_kit/publish_copy.md", j_text + m_text)
             self.assertIsNone(private_re.search(j_text), f"Private path in {jp}")
             self.assertIsNone(private_re.search(m_text), f"Private path in {mp}")
 

@@ -14,8 +14,8 @@
 ## 2. 公开文案与防剧透检查
 - **发布标题（`<= 30` 字）**　`<video title naming the subject>`
 - **标题中要写明的对象**（`title_subject`）　遮住封面和标签，确认标题本身写明了这期讲的对象。
-- **文案文件**: `publish_kit/publish_copy.md`
-- **前两行防剧透检查**: `true`
+- **文案文件**: `未提供`
+- **前两行防剧透检查**: `未检查`
 - **置顶评论草稿（含互动问题 / 转发金句）**: `<pinned comment draft>`
 
 ## 3. 创意复盘标签（Creative Tags）

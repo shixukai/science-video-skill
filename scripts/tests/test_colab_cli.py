@@ -58,7 +58,27 @@ class ColabCliTests(unittest.TestCase):
         self.assertEqual(rem2, "/content/out.mp4")
         self.assertEqual(loc2, r"D:\renders\out.mp4")
 
-        self.assertEqual(colab_cli.windows_to_wsl_path(r"C:\SvColabUnitTest\clip.mp4"), "/mnt/c/SvColabUnitTest/clip.mp4")
+        with mock.patch.object(colab_cli, "os") as host:
+            host.name = "posix"
+            with mock.patch.object(colab_cli.Path, "resolve", side_effect=AssertionError("foreign drive hit local filesystem")):
+                for raw, mapped in (
+                    (r"C:\SvColabUnitTest\clip.mp4", "/mnt/c/SvColabUnitTest/clip.mp4"),
+                    ("d:/assets/sub/../test scene.blend", "/mnt/d/assets/test scene.blend"),
+                    ("Z:/", "/mnt/z/"),
+                ):
+                    with self.subTest(raw=raw):
+                        self.assertEqual(colab_cli.windows_to_wsl_path(raw), mapped)
+
+    def test_native_and_wsl_paths_keep_host_resolution(self):
+        with mock.patch.object(colab_cli, "os") as host, mock.patch.object(colab_cli.Path, "resolve") as resolve:
+            host.name = "nt"
+            resolve.return_value = r"D:\assets\scene.blend"
+            self.assertEqual(colab_cli._host_path_for_cli("scene.blend", "wsl"), "/mnt/d/assets/scene.blend")
+            self.assertEqual(colab_cli._host_path_for_cli("scene.blend", "native"), resolve.return_value)
+            host.name = "posix"
+            resolve.return_value = "/tmp/scene.blend"
+            self.assertEqual(colab_cli.windows_to_wsl_path("scene.blend"), resolve.return_value)
+            self.assertEqual(colab_cli._host_path_for_cli("scene.blend", "native"), resolve.return_value)
 
     def test_secret_redaction_strips_bearer_and_oauth_tokens(self):
         raw = "Authorization: Bearer super_secret_tok123 ya29.a0AfB_secret_token_99999999 ?access_token=abc123&x=1"

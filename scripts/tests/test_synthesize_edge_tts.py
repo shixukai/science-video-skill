@@ -1,6 +1,7 @@
 """Offline unit tests for scripts/synthesize_edge_tts.py default voice adapter."""
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import subprocess
@@ -14,6 +15,38 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import synthesize_edge_tts as edge_adapter
 
 HAS_FFMPEG = bool(shutil.which("ffmpeg"))
+
+
+class EdgeApprovalTests(unittest.TestCase):
+    def test_cloud_approval_guard_precedes_stream_and_output_creation(self):
+        from tests_story_fixture import fixture
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(edge_adapter, "_stream_edge_tts") as stream:
+            script = Path(tmp) / "script.txt"
+            out = Path(tmp) / "blocked"
+            argv = ["--text-file", str(script), "--output", str(out / "raw.wav"), "--record", str(out / "gen.json")]
+            for text, flags, ref in (
+                ("A test 中文。", ["--language", "en"], "series default English"),
+                ("中文。", ["--language", "English", "--allow-chinese-fallback"], "test-order:42"),
+                ("A test.", ["--language", "en", "--voice", "zh-CN-YunxiNeural"], "series default English"),
+                ("A test.", ["--language", "en"], " "),
+                ("中文。", ["--allow-chinese-fallback"], "<approval>"),
+                ("中文。", ["--allow-chinese-fallback"], "not_reviewed"),
+                ("中文。", ["--allow-chinese-fallback"], "unknown"),
+                ("中文。", ["--allow-chinese-fallback"], "ＰＥＮＤＩＮＧ"),
+                ("中文。", ["--allow-chinese-fallback"], "not approved"),
+                ("中文。", ["--allow-chinese-fallback"], "no approval"),
+                ("中文。", ["--allow-chinese-fallback"], "未批准"),
+                ("中文。", ["--allow-chinese-fallback"], "待批准"),
+                ("中文。", ["--allow-chinese-fallback"], "gemini-api-cli explicit tts invocation"),
+            ):
+                with self.subTest(flags=flags, ref=ref), mock.patch("sys.stderr", io.StringIO()) as err:
+                    script.write_text(text, encoding="utf-8")
+                    fixture(script)
+                    rc = edge_adapter.main([*argv, *flags, "--confirmation-reference", ref])
+                    self.assertEqual(rc, 1)
+                    self.assertRegex(err.getvalue(), "Chinese|Mandarin|confirmation-reference")
+                    stream.assert_not_called()
+                    self.assertFalse(out.exists())
 
 
 @unittest.skipUnless(HAS_FFMPEG, "ffmpeg unavailable")

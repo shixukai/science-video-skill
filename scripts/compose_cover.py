@@ -21,8 +21,10 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 if __package__:
+    from .series_fonts import NOTO_SC_FAMILIES, apply_weight, load_face, matching_faces
     from .title_wording import title_wording_issue
 else:
+    from series_fonts import NOTO_SC_FAMILIES, apply_weight, load_face, matching_faces
     from title_wording import title_wording_issue
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +44,7 @@ RATIO_ALIASES = {
     "cover_16_9": "cover_16_9",
 }
 HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+FONT_LOCK = {"zh": "Noto Sans SC", "en": "Noto Sans / Noto Sans SC"}
 
 
 def load_spec(policy_path: Path = POLICY_PATH) -> dict:
@@ -82,39 +85,41 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def resolve_font_path(font_spec: dict, explicit_font: Path | None = None) -> Path:
+def resolve_font_face(font_spec: dict, explicit_font: Path | None = None) -> tuple[Path, int, str]:
+    """Trust the actual FreeType family, not a filename or a collection's first face."""
+    family = font_spec["family"]
+    allowed = NOTO_SC_FAMILIES
+    if family == FONT_LOCK["en"]:
+        allowed = allowed | {"Noto Sans"}
+    if explicit_font is not None and not explicit_font.is_file():
+        raise FileNotFoundError(f"explicit font file not found: {explicit_font}")
+    candidates = [explicit_font] if explicit_font is not None else font_spec.get("candidates", [])
+    for raw in candidates:
+        path = Path(raw)
+        if not path.is_file():
+            continue
+        for index, face in matching_faces(path, allowed):
+            try:
+                for key in ("main_weight", "subtitle_weight"):
+                    apply_weight(face, font_spec[key])
+            except ValueError:
+                continue
+            return path, index, face.getname()[0]
     if explicit_font is not None:
-        if not explicit_font.is_file():
-            raise FileNotFoundError(f"explicit font file not found: {explicit_font}")
-        return explicit_font
-    for raw in font_spec.get("candidates", []):
-        p = Path(raw)
-        if p.is_file():
-            return p
-    family = font_spec.get("family", "required font")
+        raise ValueError(f"explicit font requires a readable bold or weight-configurable face of locked family {family!r}")
     raise FileNotFoundError(
-        f"Locked cover font family {family!r} not found in configured candidates "
+        f"Locked cover font family {family!r} has no usable bold or weight-configurable face in configured candidates "
         f"(allow_fallback_family=false; install {family} or pass --font pointing to that family)."
     )
 
 
-def load_truetype(font_path: Path, size: int, weight: int) -> ImageFont.FreeTypeFont:
-    font = ImageFont.truetype(str(font_path), size=size)
-    if "VF" in font_path.name.upper() or hasattr(font, "set_variation_by_axes"):
-        try:
-            axes = font.get_variation_axes() if hasattr(font, "get_variation_axes") else []
-            if axes:
-                # Set wght axis cleanly when variable font exposes it
-                vals = []
-                for ax in axes:
-                    name = (ax.get("name") or b"").decode("utf-8", errors="ignore").lower() if isinstance(ax.get("name"), bytes) else str(ax.get("name") or "").lower()
-                    if "weight" in name or name == "wght":
-                        vals.append(max(ax["minimum"], min(ax["maximum"], weight)))
-                    else:
-                        vals.append(ax["default"])
-                font.set_variation_by_axes(vals)
-        except Exception:
-            pass
+def resolve_font_path(font_spec: dict, explicit_font: Path | None = None) -> Path:
+    return resolve_font_face(font_spec, explicit_font)[0]
+
+
+def load_truetype(font_path: Path, size: int, weight: int, index: int = 0) -> ImageFont.FreeTypeFont:
+    font = load_face(font_path, size, index)
+    apply_weight(font, weight)
     return font
 
 
@@ -182,7 +187,7 @@ def compose_cover(
         raise FileExistsError(f"report already exists; use a new receipt filename: {report}")
     if ratio_key not in spec["ratios"]:
         raise ValueError(f"unsupported ratio {ratio_key!r}; expected one of {sorted(spec['ratios'])}")
-    if lang not in spec["fonts"]:
+    if lang not in FONT_LOCK or lang not in spec["fonts"]:
         raise ValueError(f"unsupported lang {lang!r}; expected one of {sorted(spec['fonts'])}")
 
     palette_id = palette or spec["default_palette"]
@@ -217,7 +222,9 @@ def compose_cover(
     ratio_cfg = spec["ratios"][ratio_key]
     lang_sizes = ratio_cfg[lang]
     font_cfg = spec["fonts"][lang]
-    resolved_font = resolve_font_path(font_cfg, explicit_font=font_path)
+    if font_cfg.get("family") != FONT_LOCK[lang] or font_cfg.get("allow_fallback_family") is not False:
+        raise ValueError(f"expected locked cover font family {FONT_LOCK[lang]!r} without fallback")
+    resolved_font, face_index, face_family = resolve_font_face(font_cfg, explicit_font=font_path)
 
     out_w, out_h = int(ratio_cfg["canvas"][0]), int(ratio_cfg["canvas"][1])
     margin_x = int(ratio_cfg["margin_x"])
@@ -230,8 +237,10 @@ def compose_cover(
     main_weight = int(font_cfg["main_weight"])
     sub_weight = int(font_cfg["subtitle_weight"])
 
-    f_main = load_truetype(resolved_font, main_size, main_weight)
-    f_sub = load_truetype(resolved_font, sub_size, sub_weight)
+    f_main = load_truetype(resolved_font, main_size, main_weight, face_index)
+    f_sub = load_truetype(resolved_font, sub_size, sub_weight, face_index)
+    if any(font.getname()[0] != face_family for font in (f_main, f_sub)):
+        raise ValueError("cover font face changed during composition")
 
     raw_img = Image.open(raw_image).convert("RGB")
     # Refuse aspect ratio mismatch that would silently stretch the artwork (>2% tolerance)
@@ -333,6 +342,8 @@ def compose_cover(
         "spec_version": spec["version"],
         "lang": lang,
         "font_family": font_cfg["family"],
+        "font_face_family": face_family,
+        "font_face_index": face_index,
         "font_file": str(resolved_font),
         "main_weight": main_weight,
         "subtitle_weight": sub_weight,

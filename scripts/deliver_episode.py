@@ -123,36 +123,8 @@ def resolve_storage(
     archive_root: str | Path | None = None,
     config_path: str | Path | None = None,
 ) -> dict[str, Path]:
-    """Resolve archive_root and the three lifecycle tier directories."""
-    root = topic_index.resolve_archive_root(archive_root=archive_root, config_path=config_path)
-    cfg_file = Path(config_path) if config_path else (SCRIPT_DIR.parent / topic_index.DEFAULT_CONFIG_REL)
-    raw_cfg: dict[str, Any] = {}
-    if cfg_file.is_file():
-        try:
-            parsed = json.loads(cfg_file.read_text(encoding="utf-8-sig"))
-            if isinstance(parsed, dict):
-                raw_cfg = parsed
-        except (OSError, ValueError):
-            raw_cfg = {}
-
-    def _tier_dir(cfg_key: str, default_sub: str) -> Path:
-        if archive_root or os.environ.get("SCIENCE_VIDEO_ARCHIVE_ROOT", "").strip():
-            return root / default_sub
-        override = raw_cfg.get(cfg_key)
-        if isinstance(override, str) and override.strip():
-            p = Path(override.strip())
-            if not p.is_absolute():
-                raise ValueError(f"{cfg_key} in {cfg_file.name} must be an absolute path")
-            return p
-        return root / default_sub
-
-    return {
-        "root": root,
-        "review-pending": _tier_dir("review_dir", "review-pending"),
-        "release-candidate": _tier_dir("release_candidate_dir", "release-candidate"),
-        "archive": _tier_dir("archive_dir", "archive"),
-        "topic_index": root / topic_index.TOPIC_INDEX_FILENAME,
-    }
+    """Use the same tier paths for delivery, inventory and duplicate checks."""
+    return topic_index.resolve_storage(archive_root=archive_root, config_path=config_path)
 
 
 def probe_video_stream(path: Path) -> dict[str, Any] | None:
@@ -782,6 +754,7 @@ def render_delivery_manifest_md(manifest: dict[str, Any]) -> str:
 def render_publish_manifest_md(manifest: dict[str, Any]) -> str:
     slug = manifest["slug"]
     copy_blk = manifest.get("public_copy") or {}
+    spoiler_check = copy_blk.get("lines_1_2_non_spoiling")
     tags = manifest.get("creative_tags") or {}
     platforms = manifest.get("platforms") or {}
     dy = platforms.get("douyin_composer_group") or {}
@@ -806,8 +779,8 @@ def render_publish_manifest_md(manifest: dict[str, Any]) -> str:
         "## 2. 公开文案与防剧透检查",
         f"- **发布标题（`<= 30` 字）**: {copy_blk.get('title', '')}",
         *([f"- **标题中要写明的对象**　{copy_blk['title_subject']}"] if copy_blk.get("title_subject") else []),
-        f"- **文案文件**: `{copy_blk.get('copy_file', 'publish_kit/publish_copy.md')}`",
-        f"- **前两行防剧透检查**: `{copy_blk.get('lines_1_2_non_spoiling', True)}`",
+        f"- **文案文件**: `{copy_blk.get('copy_file') or '未提供'}`",
+        f"- **前两行防剧透检查**: `{spoiler_check if spoiler_check is not None else '未检查'}`",
         f"- **置顶评论草稿（含互动问题 / 转发金句）**: {copy_blk.get('pinned_comment', '')}",
         "",
         "## 3. 创意复盘标签（Creative Tags）",
@@ -876,7 +849,8 @@ def _read_optional_json(path: Path | None) -> dict[str, Any]:
         return {}
 
 
-def _extract_episode_meta(episode_json: Path | None, topic_decision_json: Path | None) -> dict[str, Any]:
+def _extract_episode_meta(episode_json: Path | None, topic_decision_json: Path | None, *,
+                          local_preview: bool = False) -> dict[str, Any]:
     ep = _read_optional_json(episode_json)
     td = _read_optional_json(topic_decision_json)
     ta = ep.get("topic_alignment") if isinstance(ep.get("topic_alignment"), dict) else {}
@@ -888,7 +862,10 @@ def _extract_episode_meta(episode_json: Path | None, topic_decision_json: Path |
     cur_topic = topic_blk.get("current") if isinstance(topic_blk.get("current"), dict) else {}
     pull = td.get("audience_pull") if isinstance(td.get("audience_pull"), dict) else {}
 
-    title = td.get("title") or ep.get("title") or cur_topic.get("title") or ""
+    # The platform preview and release approval bind the primary packet's top-level
+    # title. A topic decision can be just a working label, never a release fallback.
+    candidates = (ep.get("title"), cur_topic.get("title"), td.get("title") if local_preview else None)
+    title = next((value for value in candidates if isinstance(value, str) and value.strip()), "")
     topic_name = td.get("topic") or ep.get("cover_topic") or cur_topic.get("subject") or ""
     collection = td.get("collection") or (ep.get("douyin_collection") or {}).get("title", "") if isinstance(ep.get("douyin_collection"), dict) else (td.get("collection") or "")
     route = design.get("production_route") or td.get("recommended_route") or ""
@@ -899,9 +876,9 @@ def _extract_episode_meta(episode_json: Path | None, topic_decision_json: Path |
         mechs_str = str(raw_mechs or "")
     return {
         "topic": str(topic_name or ""),
-        "title_subject": title_subject_for(td.get("topic") or cur_topic.get("subject"),
-                                           td.get("title_subject") or cur_topic.get("title_subject")),
-        "title": str(title or ""),
+        "title_subject": title_subject_for(cur_topic.get("subject") or td.get("topic"),
+                                           cur_topic.get("title_subject") or td.get("title_subject")),
+        "title": title,
         "mechanisms": mechs_str,
         "collection": str(collection or ""),
         "production_route": str(route or ""),
@@ -1135,21 +1112,42 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
         raise ValueError("Gate status or creator override does not match the current evidence; restage and review")
 
     pj, pm = (f"publish_kit/{name}" for name in MANIFEST_FILENAMES["publish_manifest"])
-    if not {pj, pm}.issubset({r["rel_path"] for r in kit.get("files", [])}):
+    kit_files = {r["rel_path"] for r in kit.get("files", [])}
+    if not {pj, pm}.issubset(kit_files):
         raise ValueError("Both publish manifests must be tracked")
-    publish = _read_optional_json(src / pj)
+    publish, _ = _read_bundle_manifest(src / "publish_kit", "publish_manifest", slug)
     platforms = publish.get("platforms")
     xhs = platforms.get("xiaohongshu") if isinstance(platforms, dict) else None
-    if (publish.get("slug") != slug or publish.get("manifest_type") != "publish_manifest"
-            or publish.get("covers") != kit["covers"] or not isinstance(xhs, dict)
+    if (publish.get("covers") != kit["covers"] or not isinstance(xhs, dict)
             or publish.get("landscape_master") != manifest["videos"]["masters"][0]
             or publish.get("vertical_feed_video") != (manifest["videos"].get("feed_packages") or [{}])[0]):
         raise ValueError("Publish manifest does not match the staged video or cover bindings")
+    copy = publish.get("public_copy")
+    if (not isinstance(copy, dict) or copy.get("title") != manifest.get("title")
+            or (manifest.get("tier") != "local" and not meaningful(copy.get("title")))):
+        raise ValueError("Missing or conflicting release title; restage with the reviewed --title")
     status = _xiaohongshu_status(kit["covers"], gate)
+    if ((not grant and xhs.get("status") != status)
+            or (src / pm).read_text(encoding="utf-8") != render_publish_manifest_md(publish)):
+        raise ValueError("Publish manifest status or Markdown does not match the verified package")
     if grant:
         xhs["status"] = status
-    elif xhs.get("status") != status or (src / pm).read_text(encoding="utf-8") != render_publish_manifest_md(publish):
-        raise ValueError("Publish manifest status or Markdown does not match the verified package")
+
+    # Compare the original pair before normalizing old v1 defaults in memory. The
+    # source is never edited. Only a verified transfer writes a regenerated pair.
+    copy_paths = kit_files - {pj, pm}
+    check = copy.get("lines_1_2_non_spoiling")
+    if check is True:
+        # Old stage always emitted True, even without a file. It is not proof.
+        if not copy_paths:
+            if copy.get("copy_file") != "publish_kit/publish_copy.md":
+                raise ValueError("First-two-lines check has no publish copy")
+            copy["copy_file"] = None
+        copy["lines_1_2_non_spoiling"] = None
+    elif check is not None and check is not False:
+        raise ValueError("Invalid first-two-lines check in publish manifest")
+    if len(copy_paths) > 1 or copy.get("copy_file") != next(iter(copy_paths), None):
+        raise ValueError("Publish copy must match the tracked copy file")
     return publish
 
 
@@ -1684,7 +1682,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     for tier in TIER_NAMES:
         d = st[tier]
         folders = (
-            sorted(p.name for p in d.iterdir() if p.is_dir() and not p.name.startswith(".") and not is_os_metadata(p))
+            sorted(p.name for p in d.iterdir() if topic_index.is_episode_folder(p))
             if d.is_dir()
             else []
         )
@@ -1891,9 +1889,13 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 environment_errors.extend(check.errors)
         ep_json = episodes[0] if episodes else None
         td_json = Path(args.topic_decision).resolve() if args.topic_decision else None
-        meta = _extract_episode_meta(ep_json, td_json)
+        meta = _extract_episode_meta(ep_json, td_json, local_preview=args.local_only)
         topic_name = args.topic or meta["topic"] or slug
-        title = args.title or meta["title"]
+        title = args.title if args.title is not None else meta["title"]
+        if args.title is not None and not title.strip():
+            raise ValueError("--title cannot be blank")
+        if not args.local_only and (len(title) > 30 or "@" in title or "＠" in title):
+            raise ValueError("Release title must be at most 30 code points without @ mentions")
         title_subject = meta.get("title_subject") or title_subject_for(args.topic)
         if issue := title_wording_issue(title, title_subject=title_subject):
             raise ValueError(issue)
@@ -1932,6 +1934,8 @@ def cmd_stage(args: argparse.Namespace) -> int:
             tracked=planned, voice_bindings=voice_bindings, asserted=args.gate_status, bind_inputs=True,
         )
         # Preserve blocked diagnostic quarantine; it cannot be promoted as a cleared package.
+        if not args.local_only and initial_gate == "local_checks_pass" and not meaningful(title):
+            raise ValueError("Missing final episode title; provide the reviewed --title, not a topic label")
         if environment_errors and (release or initial_gate != "blocked"):
             raise ValueError(" / ".join(environment_errors))
         if args.dry_run:
@@ -1987,11 +1991,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
             feed_rows = _copy_list(feeds, "", probe=True)
             textless_rows = _copy_list(textless, "", probe=True)
             cover_rows = _copy_list(covers, "publish_kit", cover=True)
-            pk_files: list[dict[str, Any]] = []
-            if copy_file and copy_file.is_file():
-                rel = f"publish_kit/{copy_file.name}"
-                info = copy_file_verified(copy_file, tmp_dir / rel)
-                pk_files.append({"rel_path": rel, "bytes": info["bytes"], "sha256": info["sha256"]})
+            pk_files = _copy_list([copy_file] if copy_file else [], "publish_kit")
 
             qa_rows = _copy_list(qa_inputs, "qa")
             script_rows = _copy_list(script_inputs, "materials/script")
@@ -2014,6 +2014,13 @@ def cmd_stage(args: argparse.Namespace) -> int:
             )
             if (gate_status, scopes) != (initial_gate, initial_scopes):
                 raise ValueError("Evidence or required exceptions changed during staging; review the inputs again")
+            copied_meta = _extract_episode_meta(
+                tmp_dir / packet_paths[0] if packet_paths else None,
+                tmp_dir / "materials/script" / td_json.name if td_json else None,
+                local_preview=args.local_only,
+            )
+            if copied_meta != meta:
+                raise ValueError("Episode or topic metadata changed during staging; review the inputs again")
 
             now_iso = utc_now_iso()
             # Standard Manifest #3: publish_kit/publish-manifest.json + .md
@@ -2029,8 +2036,9 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 "public_copy": {
                     "title": title,
                     "title_subject": title_subject,
-                    "copy_file": pk_files[0]["rel_path"] if pk_files else "publish_kit/publish_copy.md",
-                    "lines_1_2_non_spoiling": True,
+                    "copy_file": pk_files[0]["rel_path"] if pk_files else None,
+                    # Packaging verifies bytes, not the meaning of the opening lines.
+                    "lines_1_2_non_spoiling": None,
                     "pinned_comment": args.pinned_comment or meta["pinned_comment"],
                 },
                 "creative_tags": meta["creative_tags"],
@@ -2408,7 +2416,7 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--episode-json", action="append", default=[], help="One reviewed packet per --master in order; use distinct filenames")
     p_st.add_argument("--topic-decision", default=None, help="Path to topic-decision.json (extracts metadata + copies to materials/script)")
     p_st.add_argument("--topic", default=None)
-    p_st.add_argument("--title", default=None)
+    p_st.add_argument("--title", default=None, help="Reviewed final title; overrides the primary episode, not its approvals")
     p_st.add_argument("--mechanisms", default=None)
     p_st.add_argument("--collection", default=None)
     p_st.add_argument("--route", default=None)

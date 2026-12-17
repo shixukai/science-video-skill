@@ -27,10 +27,52 @@ class AssetLookupTests(unittest.TestCase):
         return root
 
     def lookup(self, *args):
+        return self.run_lookup('--root', str(self.root), *args)
+
+    def run_lookup(self, *args):
         stream = io.StringIO()
         with contextlib.redirect_stdout(stream):
-            code = finder.main(['--root', str(self.root), *args])
+            code = finder.main(list(args))
         return code, json.loads(stream.getvalue())
+
+    def test_library_root_precedence_and_legacy_profile(self):
+        cli, env, local, legacy = (self.root / name for name in ('cli', 'env', 'local', 'legacy'))
+        for directory in (cli, env, local, legacy):
+            directory.mkdir()
+        profile = self.root / 'series-profile.json'
+        profile.write_text(json.dumps({'shared_3d_library': {'root': str(legacy)}}), encoding='utf-8')
+        storage = self.root / 'video-storage.local.json'
+        storage.write_text(json.dumps({'shared_3d_library_root': str(local)}), encoding='utf-8')
+        with patch.object(finder, 'CONFIG_DIR', self.root), patch.dict(finder.os.environ, {finder.ROOT_ENV: str(env)}):
+            self.assertEqual(self.run_lookup('--root', str(cli))[1]['root'], str(cli))
+            self.assertEqual(self.run_lookup()[1]['root'], str(env))
+            del finder.os.environ[finder.ROOT_ENV]
+            self.assertEqual(self.run_lookup()[1]['root'], str(local))
+            storage.write_text('{}', encoding='utf-8')
+            self.assertEqual(self.run_lookup()[1]['root'], str(legacy))
+
+    def test_missing_or_invalid_root_never_scans_other_directories(self):
+        self.assertIsNone(finder.read_json(finder.CONFIG_DIR / 'series-profile.json')['shared_3d_library']['root'])
+        profile = self.root / 'series-profile.json'
+        profile.write_text(json.dumps({'shared_3d_library': {'root': None}}), encoding='utf-8')
+        storage = self.root / 'video-storage.local.json'
+        storage.write_text(json.dumps({'archive_root': str(self.root)}), encoding='utf-8')
+        with (patch.object(finder, 'CONFIG_DIR', self.root), patch.dict(finder.os.environ),
+              patch.object(finder, 'scan') as scan):
+            finder.os.environ.pop(finder.ROOT_ENV, None)
+            code, result = self.run_lookup()
+            self.assertEqual((code, result['status']), (1, 'library_unavailable_or_not_visible'))
+            self.assertIsNone(result['root'])
+            self.assertIn(finder.ROOT_ENV, result['errors'][0]['error'])
+            self.assertFalse(result['catalog_read'])
+            storage.write_text(json.dumps({'shared_3d_library_root': str(self.root)}), encoding='utf-8')
+            for invalid in ('', 'relative', str(self.root / 'missing')):
+                with self.subTest(invalid=invalid):
+                    finder.os.environ[finder.ROOT_ENV] = invalid
+                    self.assertEqual(self.run_lookup()[0], 1)
+            finder.os.environ[finder.ROOT_ENV] = str(self.root)
+            self.assertEqual(self.run_lookup('--root', '')[0], 1)
+            scan.assert_not_called()
 
     def test_generic_current_asset_and_exact_category(self):
         self.bundle('chip', kind='chip-manufacturing', current_asset={'file': 'model.blend', 'name': '晶圆工位'})

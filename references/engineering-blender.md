@@ -144,6 +144,8 @@ Qualify the hero mechanism's true silhouette, real-host mounting fit, and key mo
 
 ## Archive used 3D assets in one library
 
+For read-only lookup, give `scripts/find_3d_assets.py` an absolute `--root`, set `SCIENCE_VIDEO_3D_LIBRARY_ROOT`, or set `shared_3d_library_root` in gitignored `config/video-storage.local.json` (in that order). An existing local `shared_3d_library.root` is a last resort; keep the public value null. Missing or inaccessible storage means library unavailable, not an empty catalog. Never substitute the delivery archive. A configured path grants no write permission.
+
 ### Standing authorization for library archiving
 
 Read local `shared_3d_library.standing_authorization` in `config/series-profile.json`; when authorized and matching `target_root`, archive reusable verified models cleanly under `<category>/<asset-name>/<version>/` with SHA-256 manifests and license notes without overwriting prior versions.

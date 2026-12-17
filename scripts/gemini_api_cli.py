@@ -38,6 +38,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 SOURCE_ID = "google-gemini-api-cli"
@@ -264,9 +265,10 @@ def _ensure_new_output_path(raw: str | None, label: str) -> Path | None:
     return p
 
 
-def _write_json(path: Path, payload: Any) -> None:
+def _write_json(path: Path, payload: Any, *, exclusive: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    with path.open("x" if exclusive else "w", encoding="utf-8", newline="\n") as out:
+        out.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
 
 
 def _load_or_init_ledger(path: Path) -> dict[str, Any]:
@@ -1110,15 +1112,6 @@ def cmd_music(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
     return 0 if proc.returncode == 0 else (proc.returncode or 1)
 
 
-def _canonical_language_name(raw_lang: str | None) -> str:
-    val = (raw_lang or "").strip().lower()
-    if val.startswith("en"):
-        return "English"
-    if val.startswith("zh") or val in ("chinese", "mandarin", ""):
-        return "Chinese"
-    return raw_lang.strip() if raw_lang else "Chinese"
-
-
 def cmd_tts(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
     receipt_path = _ensure_new_output_path(args.receipt, "receipt")
     script_file = Path(args.script_file).resolve() if args.script_file else None
@@ -1127,10 +1120,46 @@ def cmd_tts(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
     inline_text = " ".join(args.text or []).strip()
     if not script_file and not inline_text:
         raise ValueError("Provide --script-file or text arguments for tts")
-    if not args.dry_run:
+    if script_file and inline_text:
+        raise ValueError("Use either --script-file or inline text, not both.")
+    raw = script_file.read_bytes() if script_file else inline_text.encode("utf-8")
+    text = raw.decode("utf-8-sig").strip()
+    if not text:
+        raise ValueError("Input script text is empty.")
+    if __package__:
+        from .story_gate import require
+        from .voice_provenance import require_cloud_tts_approval
+    else:
         from story_gate import require
-        require(script_file or getattr(args, "story_script", None),
-                None if script_file else inline_text.encode("utf8"))
+        from voice_provenance import require_cloud_tts_approval
+    if not args.dry_run:
+        require(script_file or getattr(args, "story_script", None), raw)
+    lang_name, override = require_cloud_tts_approval(
+        text, args.language, args.confirmation_reference,
+        allow_chinese_fallback=args.allow_chinese_fallback,
+    )
+    language_code = (args.language or "").strip().replace("_", "-")
+    if language_code.lower() in ("", "mandarin", "chinese", "english"):
+        language_code = "en-US" if lang_name == "English" else "zh-CN"
+
+    evidence_path = None
+    if receipt_path and not args.dry_run:
+        evidence_path = receipt_path.with_name(f"{receipt_path.stem}.cloud-evidence.json")
+        if evidence_path.exists() or evidence_path.is_symlink():
+            raise FileExistsError(f"Refusing to overwrite existing cloud evidence file: {evidence_path}")
+
+    if not args.dry_run and not str(args.out or "").strip():
+        raise ValueError("Gemini TTS requires --out pointing to a new audio file or an output directory.")
+    out_p = Path(args.out).resolve() if args.out else None
+    directory = out_p and (out_p.is_dir() or str(args.out).endswith(("/", "\\")))
+    existing = set()
+    if out_p and not args.dry_run:
+        if out_p in (receipt_path, evidence_path):
+            raise ValueError("The TTS audio output must be separate from its receipt and cloud evidence.")
+        if directory and out_p.is_dir():
+            existing = set(out_p.iterdir())
+        elif out_p.exists() or Path(args.out).is_symlink():
+            raise FileExistsError(f"Refusing to overwrite existing TTS output: {out_p}")
 
     bin_info = resolve_binary(args.binary)
     if not bin_info["available"]:
@@ -1139,43 +1168,53 @@ def cmd_tts(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
 
     model = args.model or DEFAULT_TTS_MODEL
     subargs = ["tts", "--model", model]
-    if script_file:
-        subargs.extend(["--file", str(script_file)])
-    else:
-        subargs.append(inline_text)
     if args.voice:
         subargs.extend(["--voice", args.voice])
     if args.style:
         subargs.extend(["--style", args.style])
-    if args.language:
-        subargs.extend(["--language", args.language])
-    if args.out:
-        out_p = Path(args.out).resolve()
-        if not args.dry_run and not str(args.out).endswith(("/", "\\")):
-            out_p.parent.mkdir(parents=True, exist_ok=True)
+    subargs.extend(["--language", language_code])
+    if out_p:
+        if not args.dry_run:
+            (out_p if directory else out_p.parent).mkdir(parents=True, exist_ok=True)
         subargs.extend(["--out", str(out_p)])
 
-    cmd = build_cli_cmd(
-        bin_info["binary"],
-        subargs,
-        output_format="json",
-        dry_run=args.dry_run,
-        api_version=args.api_version,
-        timeout=args.timeout,
-        no_keyring=args.no_keyring,
-    )
-    proc = runner(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
+    # Send exactly the checked bytes, not a mutable pathname or inline CLI flags.
+    with tempfile.TemporaryDirectory(prefix="gemini-tts-") as workspace:
+        checked = Path(workspace) / "script.txt"
+        checked.write_bytes(raw)
+        cmd = build_cli_cmd(
+            bin_info["binary"], [*subargs, "--file", str(checked)],
+            output_format="json", dry_run=args.dry_run, api_version=args.api_version,
+            timeout=args.timeout, no_keyring=args.no_keyring,
+        )
+        proc = runner(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
     parsed = _parse_json_stdout(proc.stdout)
-    artifact_path = _extract_artifact_path(parsed, proc.stdout, args.out) if proc.returncode == 0 and not args.dry_run else None
-    probe = ffprobe_media(artifact_path, runner=runner) if artifact_path and artifact_path.is_file() and not args.skip_probe else None
-
-    lang_name = _canonical_language_name(args.language)
-    evidence_path: Path | None = None
+    generated = proc.returncode == 0 and not args.dry_run
+    artifact_path = probe = None
+    if generated:
+        artifact_path = _extract_artifact_path(parsed, proc.stdout, args.out)
+        if not artifact_path:
+            raise RuntimeError("Gemini TTS returned no audio output.")
+        if (artifact_path in (receipt_path, evidence_path) or artifact_path in existing
+                or (out_p and (artifact_path.parent if directory else artifact_path) != out_p)):
+            raise RuntimeError("Gemini TTS did not return a new file at the requested output location.")
+        if not artifact_path.is_file() or not artifact_path.stat().st_size:
+            raise RuntimeError("Gemini TTS returned no nonempty audio file; no generation receipt issued.")
+        if args.skip_probe:
+            # Skipping ffprobe does not turn non-audio bytes into a valid WAV.
+            import wave
+            try:
+                with wave.open(str(artifact_path), "rb") as wav:
+                    if not wav.readframes(1):
+                        raise RuntimeError("Gemini TTS returned an empty WAV.")
+            except (EOFError, wave.Error) as exc:
+                raise RuntimeError("Gemini TTS returned no readable WAV.") from exc
+        else:
+            probe = ffprobe_media(artifact_path, runner=runner)
+            if not probe["has_audio"]:
+                raise RuntimeError("Gemini TTS output has no audio stream.")
     cloud_evidence: dict[str, str] | None = None
-    if receipt_path and proc.returncode == 0 and not args.dry_run:
-        evidence_path = receipt_path.with_name(f"{receipt_path.stem}.cloud-evidence.json")
-        if evidence_path.exists():
-            raise FileExistsError(f"Refusing to overwrite existing cloud evidence file: {evidence_path}")
+    if evidence_path and generated:
         _write_json(evidence_path, {
             "tool": "scripts/gemini_api_cli.py",
             "source_id": SOURCE_ID,
@@ -1183,8 +1222,8 @@ def cmd_tts(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
             "endpoint": DEFAULT_API_ENDPOINT,
             "model_id": model,
             "cli_response": parsed,
-        })
-        ep_dir = Path(args.episode_dir).resolve() if args.episode_dir else receipt_path.parent
+        }, exclusive=True)
+        ep_dir = Path(args.episode_dir).resolve() if args.episode_dir else evidence_path.parent
         try:
             ev_rel = evidence_path.resolve().relative_to(ep_dir).as_posix()
         except ValueError:
@@ -1194,6 +1233,7 @@ def cmd_tts(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
             "sha256": sha256_file(evidence_path),
         }
 
+    input_hash = hashlib.sha256(raw).hexdigest()
     # Emit a check_episode.py / google_flow_audit.py compatible cloud generation record.
     record: dict[str, Any] = {
         "schema_version": 1,
@@ -1203,21 +1243,21 @@ def cmd_tts(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
         "model_id": model,
         "source_id": SOURCE_ID,
         "execution": {
-            "status": "confirmed",
+            "status": "confirmed" if generated else ("failed" if proc.returncode else "dry_run"),
             "mode": "service",
             "location": DEFAULT_API_ENDPOINT,
-            "confirmation_reference": args.confirmation_reference or "gemini-api-cli explicit tts invocation",
+            "confirmation_reference": args.confirmation_reference.strip() if generated else None,
         },
         "voice": {
             "language": lang_name,
             "speaker": args.voice or "Kore",
-            "language_code": args.language or ("en-US" if lang_name == "English" else "zh-CN"),
+            "language_code": language_code,
             "style": args.style or None,
         },
         "input": (
-            {"file": str(script_file), "sha256": sha256_file(script_file)}
+            {"file": str(script_file), "sha256": input_hash}
             if script_file
-            else {"text_sha256": hashlib.sha256(inline_text.encode("utf-8")).hexdigest()}
+            else {"text_sha256": input_hash, "sha256": input_hash}
         ),
         "output": (
             {
@@ -1232,10 +1272,12 @@ def cmd_tts(args: argparse.Namespace, *, runner: Any = subprocess.run) -> int:
         "cloud_evidence": cloud_evidence,
         "cli_response": parsed,
         "stderr": redact_secrets((proc.stderr or "").strip()) or None,
-        "review_status": "generated_unreviewed",
+        "review_status": "generated_unreviewed" if generated else "not_generated",
     }
+    if generated and override:
+        record["voice_override"] = override
     if receipt_path:
-        _write_json(receipt_path, record)
+        _write_json(receipt_path, record, exclusive=True)
     print(json.dumps(record, ensure_ascii=False, indent=2))
     return 0 if proc.returncode == 0 else (proc.returncode or 1)
 
@@ -1338,9 +1380,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_tts.add_argument("--voice", "-v", help="Prebuilt voice name or custom voice_<id>.")
     p_tts.add_argument("--style", help="Delivery direction (text is spoken verbatim).")
     p_tts.add_argument("--language", help="BCP-47 language hint (e.g. zh-CN or en-US).")
-    p_tts.add_argument("--confirmation-reference", help="Confirmation reference stored in execution metadata.")
+    p_tts.add_argument("--confirmation-reference", help="Required reference to the creator's actual Gemini TTS approval.")
+    p_tts.add_argument("--allow-chinese-fallback", action="store_true",
+                       help="Only with explicit episode-specific approval for non-clone Chinese cloud TTS.")
     p_tts.add_argument("--episode-dir", help="Optional episode root directory for relative cloud_evidence paths.")
-    p_tts.add_argument("--out", help="Output WAV path or directory.")
+    p_tts.add_argument("--out", help="New WAV path or output directory (required except for --dry-run).")
     p_tts.add_argument("--receipt", help="Write check_episode.py-compatible generation record JSON (refuses overwrite).")
     p_tts.add_argument("--story-script", help="Full independently reviewed narration")
     p_tts.add_argument("--dry-run", action="store_true", help="Validate and preview HTTP request offline.")

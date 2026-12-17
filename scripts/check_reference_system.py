@@ -391,13 +391,16 @@ def check(root):
         cov_fonts = cov_t.get("fonts", {})
         need(isinstance(cov_fonts, dict) and {"zh", "en"} <= set(cov_fonts)
              and cov_fonts["zh"].get("family") == "Noto Sans SC"
+             and cov_fonts["en"].get("family") == "Noto Sans / Noto Sans SC"
              and cov_fonts["zh"].get("allow_fallback_family") is False
              and cov_fonts["en"].get("allow_fallback_family") is False
              and all(type(cov_fonts[l].get(k)) is int and cov_fonts[l][k] > 0
                      for l in ("zh", "en") for k in ("main_weight", "subtitle_weight"))
              and all(isinstance(cov_fonts[l].get("candidates"), list) and bool(cov_fonts[l]["candidates"]) for l in ("zh", "en"))
              and all(isinstance(cov_fonts[l].get("family"), str) and PROPRIETARY_FONT.search(cov_fonts[l].get("family", "")) is None for l in ("zh", "en"))
-             and all(isinstance(c, str) and PROPRIETARY_FONT.search(c) is None for l in ("zh", "en") for c in cov_fonts[l].get("candidates", [])),
+             and all(isinstance(c, str) and PROPRIETARY_FONT.search(c) is None
+                     and re.match(r"(?i)^noto[ _-]*sans", c.replace("\\", "/").rsplit("/", 1)[-1])
+                     for l in ("zh", "en") for c in cov_fonts[l].get("candidates", [])),
              "cover_typography must lock commercially cleared Noto Sans SC (zh) and en font specs without proprietary fonts or silent fallback")
         cov_ratios = cov_t.get("ratios", {})
         need(isinstance(cov_ratios, dict) and {"cover_1_1", "cover_3_4", "cover_4_3", "cover_16_9"} <= set(cov_ratios)

@@ -44,11 +44,22 @@ STORAGE_BUCKETS = (
     ("release-candidate", "待发布"),
     ("review-pending", "待评审"),
 )
+_TIER_KEYS = {
+    "review-pending": "review_dir",
+    "release-candidate": "release_candidate_dir",
+    "archive": "archive_dir",
+}
 
 _STRIP_RE = re.compile(
     r"[\s《》〈〉「」『』“”\"'‘’【】\[\]()（）？?！!，,。、：:；;·•・\-_—/+]+"
 )
 _BACKTICK_RE = re.compile(r"`([^`]+)`")
+_ALIAS_GROUP_RE = re.compile(
+    r"(?:(?:^|(?<=[;；]))\s*(?:含|替代(?:旧版)?|旧版|别名|alias(?:es)?|supersedes)"
+    r"|(?<=[（(])\s*替代旧版)\s*[:：]?\s*"
+    r"(`[^`]+`(?:\s*[,，、]\s*`[^`]+`)*)(?=\s*(?:$|[;；）)]))",
+    re.IGNORECASE,
+)
 _TOKEN_SPLIT_RE = re.compile(r"[、,，/；;\s（）()]+")
 _SLUG_PREFIX_RE = re.compile(r"^(?:\d{8}-|ep\d+-|w\d+[_-])", re.IGNORECASE)
 _SLUG_GENERIC = {
@@ -63,37 +74,48 @@ _GENERIC_WORDS = {
 } | _SLUG_GENERIC
 
 
+def resolve_storage(
+    archive_root: str | Path | None = None,
+    config_path: str | Path | None = None,
+) -> dict[str, Path]:
+    """Resolve the same tier paths for delivery and discovery, from one config read."""
+    env_val = os.environ.get("SCIENCE_VIDEO_ARCHIVE_ROOT", "").strip()
+    data: dict[str, Any] = {}
+    if archive_root is not None or env_val:
+        # Explicit roots isolate all tiers from machine-local configuration.
+        root = Path(archive_root if archive_root is not None else env_val)
+        source = "--archive-root" if archive_root is not None else "SCIENCE_VIDEO_ARCHIVE_ROOT"
+    else:
+        cfg = Path(config_path) if config_path is not None else Path(__file__).resolve().parents[1] / DEFAULT_CONFIG_REL
+        if not cfg.is_file():
+            raise ValueError(f"Archive root not configured: set SCIENCE_VIDEO_ARCHIVE_ROOT or create {cfg.name}")
+        data = json.loads(cfg.read_text(encoding="utf-8-sig"))
+        raw = data.get("archive_root") if isinstance(data, dict) else None
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError(f"{cfg} must define a non-empty archive_root")
+        root = Path(raw.strip())
+        source = f"archive_root in {cfg}"
+    if not root.is_absolute():
+        raise ValueError(f"{source} must be an absolute path: {root}")
+
+    storage = {"root": root, "topic_index": root / TOPIC_INDEX_FILENAME}
+    for tier, key in _TIER_KEYS.items():
+        override = data.get(key)
+        if override is not None and not isinstance(override, str):
+            raise ValueError(f"{key} must be an absolute path")
+        value = (override or "").strip()
+        path = Path(value) if value else root / tier
+        if not path.is_absolute():
+            raise ValueError(f"{key} must be an absolute path")
+        storage[tier] = path
+    return storage
+
+
 def resolve_archive_root(
     archive_root: str | Path | None = None,
     config_path: str | Path | None = None,
 ) -> Path:
-    """Resolve archive_root from CLI arg, env override, or gitignored local config."""
-    if archive_root:
-        root = Path(archive_root)
-        if not root.is_absolute():
-            raise ValueError(f"--archive-root must be an absolute path: {root}")
-        return root
-
-    env_val = os.environ.get("SCIENCE_VIDEO_ARCHIVE_ROOT", "").strip()
-    if env_val:
-        root = Path(env_val)
-        if not root.is_absolute():
-            raise ValueError(f"SCIENCE_VIDEO_ARCHIVE_ROOT must be an absolute path: {root}")
-        return root
-
-    cfg = Path(config_path) if config_path else (Path(__file__).resolve().parents[1] / DEFAULT_CONFIG_REL)
-    if not cfg.is_file():
-        raise ValueError(
-            f"Archive root not configured: set SCIENCE_VIDEO_ARCHIVE_ROOT or create {cfg.name}"
-        )
-    data = json.loads(cfg.read_text(encoding="utf-8-sig"))
-    raw = data.get("archive_root", "") if isinstance(data, dict) else ""
-    if not isinstance(raw, str) or not raw.strip():
-        raise ValueError(f"{cfg} must define a non-empty archive_root")
-    root = Path(raw.strip())
-    if not root.is_absolute():
-        raise ValueError(f"archive_root in {cfg} must be an absolute path: {root}")
-    return root
+    return resolve_storage(archive_root, config_path)["root"]
 
 
 def normalize_text(text: str) -> str:
@@ -124,13 +146,10 @@ def _row_sort_key(row: dict[str, str]) -> tuple[int, str, str]:
     return (1, "", (row.get("slug") or row.get("topic") or "").lower())
 
 
-def _extract_backtick_aliases(notes: str) -> list[str]:
-    aliases: list[str] = []
-    for token in _BACKTICK_RE.findall(notes or ""):
-        t = token.strip()
-        if t and ("-" in t or "_" in t or t.startswith("ep")):
-            aliases.append(t)
-    return aliases
+def _aliases(notes: str) -> set[str]:
+    """Only marked alias lists and legacy replacement notes identify episodes."""
+    return {token.strip() for group in _ALIAS_GROUP_RE.findall(notes or "")
+            for token in _BACKTICK_RE.findall(group) if token.strip()}
 
 
 def _is_cjk_char(ch: str) -> bool:
@@ -175,9 +194,9 @@ def _merge_notes(old: str, new: str) -> str:
     b = (new or "").strip()
     if not a:
         return b
-    if not b or b in a:
+    if not b or re.search(rf"(?:^|[;；])\s*{re.escape(b)}(?=\s*(?:$|[;；]))", a):
         return a
-    if a in b:
+    if re.search(rf"(?:^|[;；])\s*{re.escape(a)}(?=\s*(?:$|[;；]))", b):
         return b
     return f"{a}；{b}"
 
@@ -328,56 +347,84 @@ def write_topic_index(index_path: Path, rows: list[dict[str, str]]) -> dict[str,
 
 
 def indexed_slug_set(rows: list[dict[str, str]]) -> set[str]:
+    """Keep episode IDs literal: station-x, station_x and stationx are distinct."""
     covered: set[str] = set()
     for row in rows:
-        slug_norm = normalize_text(row.get("slug", ""))
-        if slug_norm:
-            covered.add(slug_norm)
-        for alias in _extract_backtick_aliases(row.get("notes", "")):
-            alias_norm = normalize_text(alias)
-            if alias_norm:
-                covered.add(alias_norm)
+        if slug := row.get("slug", "").strip():
+            covered.add(slug)
+        covered.update(_aliases(row.get("notes", "")))
     return covered
+
+
+_PACKAGE_FILES = (
+    "delivery-manifest.json",
+    "publish_kit/publish-manifest.json",
+)
+_WORKING_FILES = (
+    "materials/script/topic-decision.json",
+    "materials/records/topic-anchor.json",
+    "topic-decision.json",
+    "topic-anchor.json",
+)
+_METADATA_FILES = (
+    *_PACKAGE_FILES,
+    "materials/records/episode.zh.json",
+    "materials/records/episode.json",
+    "episode.zh.json",
+    "episode.json",
+    *_WORKING_FILES,
+)
+
+
+def is_episode_folder(path: Path) -> bool:
+    """A batch_ prefix can identify a legacy container or a legitimate episode slug."""
+    if path.name.startswith(".") or path.name.lower() in {"@eadir", "#recycle", "thumbs.db", "desktop.ini"}:
+        return False
+    if not path.is_dir():
+        return False
+    if not path.name.startswith("batch_"):
+        return True
+    return (any((path / name).is_file() for name in _METADATA_FILES)
+            or any(p.suffix.lower() in {".mp4", ".mov", ".mkv"} and p.is_file() for p in path.iterdir()))
 
 
 def _extract_folder_metadata(ep_dir: Path) -> dict[str, str]:
     title = ""
+    packaged = False
     topic = ""
     mechanisms = ""
     collection = ""
-    candidates = (
-        "delivery-manifest.json",
-        "publish_kit/publish-manifest.json",
-        "materials/script/topic-decision.json",
-        "materials/records/topic-anchor.json",
-        "materials/records/episode.zh.json",
-        "materials/records/episode.json",
-        "topic-anchor.json",
-        "episode.zh.json",
-        "episode.json",
-    )
-    for candidate in candidates:
+    for candidate in _METADATA_FILES:
         fp = ep_dir / candidate
         if not fp.is_file():
             continue
+        packaged = packaged or candidate in _PACKAGE_FILES
         try:
             data = json.loads(fp.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
         if not isinstance(data, dict):
             continue
-        if not title:
-            t = data.get("title")
-            if not t and isinstance(data.get("topic"), dict):
-                t = (data["topic"].get("current") or {}).get("title")
-            if isinstance(t, str) and t.strip():
-                title = t.strip()
+        nested = data["topic"].get("current") if isinstance(data.get("topic"), dict) else None
+        current = nested if isinstance(nested, dict) else {}
+        public = data.get("public_copy") if candidate in _PACKAGE_FILES else None
+        public = public if isinstance(public, dict) else {}
+        if not title and not (packaged and candidate in _WORKING_FILES):
+            # A working label may identify a legacy project, not fill a blank
+            # release title. Read the public copy and actual episode first.
+            titles = (public.get("title"), data.get("title"), current.get("title"),
+                      current.get("question") if not packaged else None)
+            title = next((t.strip() for t in titles if isinstance(t, str) and t.strip()), "")
         if not topic:
             ct = data.get("cover_topic")
             if isinstance(ct, str) and ct.strip():
                 topic = ct.strip()
             elif isinstance(data.get("topic"), str) and data["topic"].strip():
                 topic = data["topic"].strip()
+            elif isinstance(current.get("subject"), str):
+                topic = current["subject"].strip()
+            elif isinstance(public.get("title_subject"), str):
+                topic = public["title_subject"].strip()
         if not mechanisms:
             mechs = data.get("mechanisms")
             if isinstance(mechs, list):
@@ -405,20 +452,27 @@ def _extract_folder_metadata(ep_dir: Path) -> dict[str, str]:
 def scan_storage_folders(
     archive_root: Path,
     local_episodes: Path | None = None,
+    *,
+    storage: dict[str, Path] | None = None,
 ) -> list[dict[str, str]]:
     """Scan archive/, release-candidate/, review-pending/, and optional local episodes dir."""
-    dirs: list[tuple[str, str, Path]] = []
-    for folder_name, status_label in STORAGE_BUCKETS:
-        dirs.append((folder_name, status_label, archive_root / folder_name))
+    if storage is None:
+        storage = resolve_storage(archive_root)
+    dirs = [(tier, label, storage[tier]) for tier, label in STORAGE_BUCKETS]
     if local_episodes is not None:
         dirs.append(("local_episodes", "本地成片/制作中", Path(local_episodes)))
 
     entries: list[dict[str, str]] = []
     for source_label, status_label, base in dirs:
         if not base.is_dir():
-            continue
+            # Empty installations may not have created default tiers yet. A missing
+            # explicit path, broken mount or non-directory is not an empty queue.
+            if (source_label in _TIER_KEYS and base == archive_root / source_label
+                    and not base.exists() and not base.is_symlink()):
+                continue
+            raise OSError(f"Cannot scan {source_label} directory: {base}")
         for sub in sorted(base.iterdir()):
-            if not sub.is_dir() or sub.name.startswith(".") or sub.name.startswith("batch_"):
+            if not is_episode_folder(sub):
                 continue
             meta = _extract_folder_metadata(sub)
             dt = datetime.fromtimestamp(sub.stat().st_mtime).strftime("%Y-%m-%d")
@@ -436,6 +490,35 @@ def scan_storage_folders(
     return entries
 
 
+def _index_target(rows: list[dict[str, str]], slug: str, topic: str, title: str) -> int | None:
+    """Decide identity across the entire index, never from the first subject hit."""
+    def unique(indices: list[int]) -> int | None:
+        if len(indices) > 1:
+            raise ValueError("Ambiguous topic index entry; resolve the conflicting episode identities first")
+        return indices[0] if indices else None
+
+    if slug:
+        exact = [i for i, row in enumerate(rows) if row["slug"] == slug]
+        if exact:
+            return unique(exact)
+        prior = [i for i, row in enumerate(rows) if slug in _aliases(row["notes"])]
+        if prior:
+            return unique(prior)
+
+    subject, question = normalize_text(topic), normalize_text(title)
+    if not subject:
+        return None
+    same_subject = [i for i, row in enumerate(rows) if normalize_text(row["topic"]) == subject]
+    if slug:
+        # Only a specific question can connect a new ID to an old, unkeyed row.
+        if not question or question == subject:
+            return None
+        same_subject = [i for i in same_subject if not rows[i]["slug"]]
+    if question:
+        return unique([i for i in same_subject if normalize_text(rows[i]["title"]) == question])
+    return unique(same_subject)
+
+
 def upsert_topic_index(
     archive_root: Path,
     *,
@@ -451,10 +534,11 @@ def upsert_topic_index(
 ) -> dict[str, Any]:
     index_path = archive_root / TOPIC_INDEX_FILENAME
     lock_path = archive_root / LOCK_FILENAME
-    norm_cand_slug = normalize_text(slug)
-    norm_cand_topic = normalize_text(topic)
-    if not norm_cand_slug and not norm_cand_topic:
+    slug = slug.strip()
+    if not slug and not normalize_text(topic):
         raise ValueError("At least one of topic or slug is required")
+    if any(re.search(r"[|\r\n`]", value) for value in [slug, *(aliases or [])] if value):
+        raise ValueError("Episode IDs must round-trip through the topic index")
 
     final_notes = (notes or "").strip()
     if aliases:
@@ -465,17 +549,10 @@ def upsert_topic_index(
 
     with exclusive_file_lock(lock_path):
         rows = read_topic_index(index_path)
-        matched_idx: int | None = None
-        for idx, row in enumerate(rows):
-            row_slug = normalize_text(row.get("slug", ""))
-            row_topic = normalize_text(row.get("topic", ""))
-            row_aliases = {normalize_text(a) for a in _extract_backtick_aliases(row.get("notes", ""))}
-            if norm_cand_slug and (norm_cand_slug == row_slug or norm_cand_slug in row_aliases):
-                matched_idx = idx
-                break
-            if norm_cand_topic and row_topic and norm_cand_topic == row_topic:
-                matched_idx = idx
-                break
+        matched_idx = _index_target(rows, slug, topic, title)
+        new_aliases = _aliases(final_notes)
+        if new_aliases and new_aliases & indexed_slug_set([r for i, r in enumerate(rows) if i != matched_idx]):
+            raise ValueError("Ambiguous alias: another episode already owns this ID")
 
         if matched_idx is not None:
             cur = rows[matched_idx]
@@ -487,8 +564,10 @@ def upsert_topic_index(
                 cur["mechanisms"] = _merge_delimited(cur.get("mechanisms", ""), mechanisms.strip())
             if collection.strip():
                 cur["collection"] = collection.strip()
-            if slug.strip():
-                cur["slug"] = slug.strip()
+            if slug and slug != cur["slug"]:
+                if cur["slug"]:
+                    final_notes = _merge_notes(final_notes, f"含 `{cur['slug']}`")
+                cur["slug"] = slug
             if status.strip():
                 cur["status"] = status.strip()
             if (date or "").strip():
@@ -540,28 +619,28 @@ def match_topic(
     rec: dict[str, str],
 ) -> str | None:
     """Compare candidate topic against an index row or scanned folder record."""
-    c_slug = normalize_text(cand_slug)
-    r_slug = normalize_text(rec.get("slug", ""))
-    r_aliases = {normalize_text(a) for a in _extract_backtick_aliases(rec.get("notes", ""))}
-    if c_slug and ((r_slug and c_slug == r_slug) or c_slug in r_aliases):
+    c_slug = cand_slug.strip()
+    if c_slug and (c_slug == rec.get("slug", "").strip() or c_slug in _aliases(rec.get("notes", ""))):
         return "exact"
 
     c_topic = normalize_text(cand_topic)
     r_topic = normalize_text(rec.get("topic", ""))
-    if c_topic and r_topic and c_topic == r_topic:
-        return "exact"
-
     c_title = normalize_text(cand_title)
     r_title = normalize_text(rec.get("title", ""))
-
-    if c_topic and len(c_topic) >= 2:
-        if (r_topic and (c_topic in r_topic or (len(r_topic) >= 2 and r_topic in c_topic))) or (
-            r_title and c_topic in r_title
-        ):
-            return "likely"
-    if c_title and len(c_title) >= 4:
-        if r_title and (c_title == r_title or c_title in r_title or (len(r_title) >= 4 and r_title in c_title)):
-            return "likely"
+    if c_title and c_title == r_title:
+        return "exact"
+    same_topic = bool(c_topic) and c_topic == r_topic
+    related_topic = len(c_topic) >= 2 and (
+        c_topic in r_topic or (len(r_topic) >= 2 and r_topic in c_topic) or c_topic in r_title
+    )
+    if same_topic or related_topic:
+        # A subject alone (including its use as a placeholder title) cannot
+        # distinguish episodes. Two different questions need a reviewed distinction.
+        if c_title and r_title and c_title != c_topic and r_title != r_topic:
+            return "possible_overlap"
+        return "exact" if same_topic else "likely"
+    if len(c_title) >= 4 and len(r_title) >= 4 and (c_title in r_title or r_title in c_title):
+        return "likely"
 
     c_mech_kws = _clean_keywords(cand_mechanisms)
     r_mech_kws = _clean_keywords(rec.get("mechanisms", ""))
@@ -584,13 +663,8 @@ def match_topic(
 
 
 def cmd_status(args: argparse.Namespace) -> int:
-    try:
-        root = resolve_archive_root(args.archive_root, args.config)
-    except (OSError, ValueError) as exc:
-        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
-        return 2
-
-    index_path = root / TOPIC_INDEX_FILENAME
+    storage = resolve_storage(args.archive_root, args.config)
+    root, index_path = storage["root"], storage["topic_index"]
     rows = read_topic_index(index_path)
     counts = {
         "published": sum(1 for r in rows if _status_bucket(r.get("status", "")) == "published"),
@@ -602,16 +676,13 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     covered = indexed_slug_set(rows)
     local_dir = Path(args.local_episodes) if args.local_episodes else None
-    scanned = scan_storage_folders(root, local_episodes=local_dir)
+    scanned = scan_storage_folders(root, local_episodes=local_dir, storage=storage)
     unindexed = [
         {"source": e["source"], "slug": e["slug"], "title": e["title"]}
         for e in scanned
-        if normalize_text(e["slug"]) not in covered
+        if e["slug"] not in covered
     ]
 
-    archive_dir = root / "archive"
-    rc_dir = root / "release-candidate"
-    rp_dir = root / "review-pending"
     out = {
         "status": "ok",
         "archive_root": str(root),
@@ -620,9 +691,9 @@ def cmd_status(args: argparse.Namespace) -> int:
         "index_exists": index_path.is_file(),
         "index_count": len(rows),
         "status_counts": counts,
-        "archive_folder_count": sum(1 for p in archive_dir.iterdir() if p.is_dir() and not p.name.startswith(".")) if archive_dir.is_dir() else 0,
-        "release_candidate_folder_count": sum(1 for p in rc_dir.iterdir() if p.is_dir() and not p.name.startswith(".") and not p.name.startswith("batch_")) if rc_dir.is_dir() else 0,
-        "review_pending_folder_count": sum(1 for p in rp_dir.iterdir() if p.is_dir() and not p.name.startswith(".") and not p.name.startswith("batch_")) if rp_dir.is_dir() else 0,
+        "archive_folder_count": sum(e["source"] == "archive" for e in scanned),
+        "release_candidate_folder_count": sum(e["source"] == "release-candidate" for e in scanned),
+        "review_pending_folder_count": sum(e["source"] == "review-pending" for e in scanned),
         "unindexed_folders": unindexed,
     }
     print(json.dumps(out, ensure_ascii=False, indent=2))
@@ -630,13 +701,8 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_init_index(args: argparse.Namespace) -> int:
-    try:
-        root = resolve_archive_root(args.archive_root, args.config)
-    except (OSError, ValueError) as exc:
-        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
-        return 2
-
-    index_path = root / TOPIC_INDEX_FILENAME
+    storage = resolve_storage(args.archive_root, args.config)
+    root, index_path = storage["root"], storage["topic_index"]
     lock_path = root / LOCK_FILENAME
     local_dir = Path(args.local_episodes) if args.local_episodes else None
 
@@ -644,13 +710,12 @@ def cmd_init_index(args: argparse.Namespace) -> int:
         existed = index_path.is_file()
         rows = read_topic_index(index_path)
         covered = indexed_slug_set(rows)
-        scanned = scan_storage_folders(root, local_episodes=local_dir)
+        scanned = scan_storage_folders(root, local_episodes=local_dir, storage=storage)
         synced: list[str] = []
         for item in scanned:
-            norm_s = normalize_text(item["slug"])
-            if not norm_s or norm_s in covered:
+            if item["slug"] in covered:
                 continue
-            covered.add(norm_s)
+            covered.add(item["slug"])
             rows.append({
                 "topic": item["topic"],
                 "title": item["title"],
@@ -706,18 +771,13 @@ def cmd_index_add(args: argparse.Namespace) -> int:
 
 
 def cmd_check_duplicate(args: argparse.Namespace) -> int:
-    try:
-        root = resolve_archive_root(args.archive_root, args.config)
-    except (OSError, ValueError) as exc:
-        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
-        return 2
-
-    index_path = root / TOPIC_INDEX_FILENAME
+    storage = resolve_storage(args.archive_root, args.config)
+    root, index_path = storage["root"], storage["topic_index"]
     rows = read_topic_index(index_path)
     covered = indexed_slug_set(rows)
     local_dir = Path(args.local_episodes) if args.local_episodes else None
-    scanned = scan_storage_folders(root, local_episodes=local_dir)
-    unindexed = [e for e in scanned if normalize_text(e["slug"]) not in covered]
+    scanned = scan_storage_folders(root, local_episodes=local_dir, storage=storage)
+    unindexed = [e for e in scanned if e["slug"] not in covered]
 
     if args.list_all:
         print(json.dumps({
@@ -841,7 +901,11 @@ def main(argv: list[str] | None = None) -> int:
     p_dup.set_defaults(func=cmd_check_duplicate)
 
     args = ap.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "error", "message": str(exc)}, ensure_ascii=False))
+        return 2
 
 
 if __name__ == "__main__":

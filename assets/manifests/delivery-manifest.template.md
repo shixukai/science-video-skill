@@ -4,7 +4,7 @@
 - **当前生命周期目录**: `review-pending`（待评审） | `release-candidate`（待发布） | `archive`（已发布）
 - **状态 (`stage`)**: `pending_review` | `release_candidate` | `archived` | `local_preview`
 - **主题对象**: `<concrete everyday object or physical phenomenon>`
-- **视频标题**: `<video title <= 30 chars>`
+- **视频标题**: `<reviewed final title naming the subject, <= 30 code points>`
 - **制作路线**: `google_flow` | `controlled_3d` | `local_realistic`
 - **合集分类**: `<standing Douyin collection title>`
 - **交付时间 (UTC)**: `YYYY-MM-DDTHH:MM:SS+00:00`
@@ -23,7 +23,6 @@
 | --- | --- | --- | --- |
 | 封面 (3:4) | `publish_kit/cover_3x4.png` | `0.0` | `<sha256_prefix>` |
 | 封面 (4:3) | `publish_kit/cover_4x3.png` | `0.0` | `<sha256_prefix>` |
-| 发布文档 | `publish_kit/publish_copy.md` | `0.0` | `<sha256_prefix>` |
 | 发布文档 | `publish_kit/publish-manifest.json` | `0.0` | `<sha256_prefix>` |
 | 发布文档 | `publish_kit/publish-manifest.md` | `0.0` | `<sha256_prefix>` |
 

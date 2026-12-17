@@ -23,9 +23,11 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from .narration_wording import narration_wording_issue
+    from .story_gate import require
+    from .voice_provenance import require_cloud_tts_approval
 else:
-    from narration_wording import narration_wording_issue
+    from story_gate import require
+    from voice_provenance import require_cloud_tts_approval
 
 EDGE_TTS_ENDPOINT = "https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
 SKILL_ROOT = Path(__file__).resolve().parent.parent
@@ -230,40 +232,22 @@ def synthesize_edge(
         if p.exists():
             raise FileExistsError(f"Refusing to overwrite existing output: {p}")
     raw_bytes = text_file.read_bytes()
-    text = raw_bytes.decode("utf-8").strip()
+    text = raw_bytes.decode("utf-8-sig").strip()
     if not text:
         raise ValueError("Input script text is empty.")
 
-    defaults = load_profile_defaults(profile_path)
-    is_en = language.lower().startswith(("en", "english"))
-    norm_lang = "English" if is_en else "Chinese"
-    if norm_lang == "Chinese":
-        if not allow_chinese_fallback:
-            raise ValueError(
-                "Refusing silent Chinese fallback to Microsoft Edge edge-tts: Mandarin narration MUST use the "
-                "creator's local IndexTTS-2.5 cloned voice (scripts/synthesize_indextts2.py + voice-baseline.json). "
-                "If the local runtime or reference prompt is missing, STOP and ask the user instead of falling back; "
-                "pass --allow-chinese-fallback only with explicit user authorization for this episode."
-            )
-        conf_norm = str(confirmation_reference or "").strip().lower()
-        if (
-            not conf_norm
-            or conf_norm in {"pending", "auto", "fallback", "default", "n/a", "none"}
-            or "series default" in conf_norm
-        ):
-            raise ValueError(
-                "Explicit creator authorization reference required for --allow-chinese-fallback "
-                "(generic series default references cannot bypass the Mandarin clone lock)."
-            )
-        issue = narration_wording_issue(text)
-        if issue:
-            raise ValueError(issue)
-    if __package__:
-        from .story_gate import require
-    else:
-        from story_gate import require
+    norm_lang, override = require_cloud_tts_approval(
+        text, language, confirmation_reference,
+        allow_chinese_fallback=allow_chinese_fallback, edge=True,
+    )
     require(text_file, raw_bytes)
+
+    defaults = load_profile_defaults(profile_path)
+    is_en = norm_lang == "English"
     eff_voice = voice or (defaults["en_speaker"] if is_en else defaults["speaker"])
+    expected_locale = "en-" if is_en else "zh-"
+    if not eff_voice.lower().startswith(expected_locale):
+        raise ValueError(f"Edge TTS voice locale must match the {norm_lang} narration setting; Chinese voices require a Mandarin override.")
     eff_rate = rate if rate is not None else defaults["rate"]
     eff_pitch = pitch if pitch is not None else defaults["pitch"]
     eff_volume = volume if volume is not None else defaults["volume"]
@@ -346,7 +330,7 @@ def synthesize_edge(
             "status": "confirmed",
             "mode": "service",
             "location": EDGE_TTS_ENDPOINT,
-            "confirmation_reference": confirmation_reference,
+            "confirmation_reference": confirmation_reference.strip(),
         },
         "voice": {
             "speaker": eff_voice,
@@ -372,7 +356,7 @@ def synthesize_edge(
         },
         "input": {
             "file": _rel(text_file),
-            "sha256": sha256_file(text_file),
+            "sha256": hashlib.sha256(raw_bytes).hexdigest(),
             "text_transformation": "none",
         },
         "output": {
@@ -381,12 +365,8 @@ def synthesize_edge(
         },
         "listening": {"status": "pending", "scope": "source_voice_track", "heard": False},
     }
-    if norm_lang == "Chinese":
-        record["voice_override"] = {
-            "authorized_chinese_fallback": True,
-            "reason": "explicit_user_authorized_chinese_fallback",
-            "user_authorization_reference": confirmation_reference,
-        }
+    if override:
+        record["voice_override"] = override
     record_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return record
 
@@ -397,7 +377,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--text-file", type=Path, required=True, help="Complete UTF-8 narration script file.")
     p.add_argument("--output", type=Path, required=True, help="Output 48kHz FLOAT32 WAV path.")
     p.add_argument("--record", type=Path, required=True, help="Output JSON generation record path.")
-    p.add_argument("--confirmation-reference", required=True, help="Commission or series default reference.")
+    p.add_argument("--confirmation-reference", required=True, help="Confirmed commission or English series default reference; Mandarin needs episode-specific approval.")
     p.add_argument("--language", default="Chinese", choices=("Chinese", "English", "zh", "en"))
     p.add_argument("--voice", help="Override neural voice name (defaults to series-profile speaker / en_speaker).")
     p.add_argument("--rate", help="Override rate (defaults to series-profile rate '+4%').")

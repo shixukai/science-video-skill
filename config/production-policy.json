@@ -411,7 +411,7 @@
           "C:/Windows/Fonts/Noto Sans SC Bold (TrueType).otf",
           "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
           "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+          "/usr/share/fonts/truetype/noto/NotoSansSC-Bold.ttf",
           "/Library/Fonts/NotoSansSC-VF.ttf"
         ]
       }

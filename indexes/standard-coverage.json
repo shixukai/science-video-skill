@@ -93,7 +93,7 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "2df863b0d009e683426d56b0303d843cf7d0d3d73df51fe30f069edde8c0fbed",
+      "sha256": "df75ab3cb3f4077535587d5724111f44e7e0dc141f70263256bb9dd1533e325e",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
@@ -182,7 +182,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "9d8441dfced173ece2c6a8cbcb2ecd250df2b92bfcbeec04cca88fbe9cc5de1c",
+      "sha256": "1b861e5289df7c0f6190861d7388c0a706e2b82168ce078f16dea6f691e0bc6a",
       "anchors": [
         "standardized-delivery-directory-layout-manifests--interactive-confirmation",
         "1-streamlined-end-to-end-science-workflow",
@@ -332,7 +332,7 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "c88839cfc388d11c8f20a526b3c451417543a169f4e727364b1b4efe210f09f4",
+      "sha256": "efafbc3cd22ee1524e7ba0638334178841aa24136cd6d76bc098483a93ef8345",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",
@@ -468,7 +468,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "e5def85bcbd968b576e131baa1c23a538d8626382214e1a1e229d140d7802f08",
+      "sha256": "c85011b49cc0ea04c18cb52bef34350766859111c0d0474adb6ce6f595c2f75b",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft",
         "five-iron-laws-of-controlled-3d",

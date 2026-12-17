@@ -446,6 +446,8 @@ class GeminiApiCliTests(unittest.TestCase):
                     str(script_txt),
                     "--language",
                     "en-US",
+                    "--confirmation-reference",
+                    "test-order:40",
                     "--voice",
                     "Kore",
                     "--episode-dir",
@@ -475,6 +477,187 @@ class GeminiApiCliTests(unittest.TestCase):
 
         check_episode.check_cloud_voice_generation(record, need, evidence, "narration:", "English")
         self.assertEqual(errors, [])
+
+
+
+    def test_tts_rejects_unapproved_cloud_requests_and_previews_before_dispatch(self) -> None:
+        from tests_story_fixture import fixture
+
+        script = self.tmp / "script.txt"
+        output = self.tmp / "uncreated"
+        argv = ["--binary", str(self.fake_bin), "tts", "--script-file", str(script),
+                "--out", str(output / "audio.wav"), "--receipt", str(output / "receipt.json")]
+        reject = [
+            ("薄冰会浮起来。", [], None),
+            ("Ice can float.", ["--language", "zh-CN"], None),
+            ("A test 中文。", ["--language", "en-US"], "test-order:42"),
+            ("薄冰会浮起来。", ["--language", "en-US", "--allow-chinese-fallback"], "test-order:42"),
+            ("A test 𠮷。", ["--language", "en-US"], "test-order:42"),
+            ("A test ㄅ。", ["--language", "en-US"], "test-order:42"),
+            ("薄冰会浮起来。", ["--allow-chinese-fallback"], None),
+            ("Ice can float.", ["--language", "en-US"], None),
+            ("Ice can float.", ["--language", "en-US"], "series default English"),
+            ("Ice can float.", ["--language", "en-US", "--dry-run"], None),
+        ]
+        reject.extend(
+            ("薄冰会浮起来。", ["--allow-chinese-fallback", "--language", "zh-CN"], reference)
+            for reference in (" ", "<approval>", "unknown", "not_reviewed", "n/a", "ＰＥＮＤＩＮＧ",
+                              "not approved", "no approval", "未批准", "待批准",
+                              "gemini-api-cli explicit tts invocation")
+        )
+        for content, flags, ref in reject:
+            with self.subTest(flags=flags, reference=ref), mock.patch("sys.stderr", io.StringIO()):
+                script.write_text(content, encoding="utf-8")
+                fixture(script)
+                runner = mock.Mock()
+                kwargs = ["--confirmation-reference", ref] if ref is not None else []
+                self.assertEqual(gemini_api_cli.main([*argv, *flags, *kwargs], runner=runner), 2)
+                runner.assert_not_called()
+                self.assertFalse(output.exists())
+
+    def test_tts_dry_run_and_failure_do_not_create_confirmed_evidence(self) -> None:
+        output = self.tmp / "not-generated.wav"
+        base = ["--binary", str(self.fake_bin), "tts", "--script-file", str(self.story),
+                "--language", "en-US", "--confirmation-reference", "test-order:43", "--out", str(output)]
+        for mode, code in ((["--dry-run"], 0), ([], 1)):
+            with self.subTest(code=code), mock.patch("sys.stdout", io.StringIO()):
+                receipt = self.tmp / f"record-{code}.json"
+
+                def fake_call(cmd, **_kwargs):
+                    self.assertEqual("--dry-run" in cmd, not code)
+                    return _FakeProc(code, stdout="{}")
+
+                self.assertEqual(gemini_api_cli.main([*base, "--receipt", str(receipt), *mode], runner=fake_call), code)
+                record = json.loads(receipt.read_text(encoding="utf-8"))
+                self.assertEqual(record["status"], "failed" if code else "dry_run")
+                self.assertEqual(record["review_status"], "not_generated")
+                self.assertNotEqual(record["execution"]["status"], "confirmed")
+                self.assertIsNone(record["execution"]["confirmation_reference"])
+                self.assertIsNone(record["cloud_evidence"])
+                self.assertNotIn("voice_override", record)
+                self.assertFalse(receipt.with_name(f"{receipt.stem}.cloud-evidence.json").exists())
+                self.assertFalse(output.exists())
+
+    def test_tts_never_certifies_old_missing_mismatched_or_colliding_outputs(self) -> None:
+        old = self.tmp / "old.wav"
+        old.write_bytes(b"pre-existing synthetic audio")
+        new = self.tmp / "new.wav"
+        rec = self.tmp / "tts-gen.json"
+        evidence = self.tmp / "tts-gen.cloud-evidence.json"
+        args = ["--binary", str(self.fake_bin), "tts", "--script-file", str(self.story),
+                "--language", "en-US", "--confirmation-reference", "test-order:43",
+                "--receipt", str(rec), "--out"]
+        with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            for out in (None, old, rec, evidence):
+                runner = mock.Mock(return_value=_FakeProc(stdout=json.dumps({"path": str(old)})))
+                argv = args[:-1] if out is None else [*args, str(out)]
+                self.assertEqual(gemini_api_cli.main(argv, runner=runner), 2)
+                runner.assert_not_called()
+            evidence.write_bytes(b"previous record")
+            runner = mock.Mock()
+            self.assertEqual(gemini_api_cli.main([*args, str(new)], runner=runner), 2)
+            runner.assert_not_called()
+            self.assertEqual(evidence.read_bytes(), b"previous record")
+            evidence.unlink()
+            for stdout in ("{}", json.dumps({"path": str(old)})):
+                runner = mock.Mock(return_value=_FakeProc(stdout=stdout))
+                self.assertEqual(gemini_api_cli.main([*args, str(new)], runner=runner), 2)
+                runner.assert_called_once()
+            for mode in ([], ["--skip-probe"]):
+                def no_audio(cmd, **_kwargs):
+                    if cmd[0] != "ffprobe":
+                        new.write_bytes(b"not audio")
+                    return _FakeProc(stdout="{}")
+                self.assertEqual(gemini_api_cli.main([*args, str(new), *mode], runner=no_audio), 2)
+                new.unlink()
+        self.assertEqual(old.read_bytes(), b"pre-existing synthetic audio")
+        self.assertFalse(rec.exists())
+        self.assertFalse(evidence.exists())
+
+    def test_tts_authorized_mandarin_binds_actual_bytes_and_reference_only_on_success(self) -> None:
+        import hashlib
+        import wave
+        from types import SimpleNamespace
+        from tests_story_fixture import fixture
+        from voice_provenance import check_single_generation
+
+        source = self.tmp / "story.zh.txt"
+        raw = "薄冰浮在水面上。\n".encode("utf-8")
+        source.write_bytes(raw)
+        fixture(source)
+        out = self.tmp / "voice.wav"
+        rec = self.tmp / "voice.generation.json"
+        ref = "https://example.invalid/approvals/episode-42"
+        seen = []
+
+        def fake_call(cmd, **_kwargs):
+            self.assertIn("--file", cmd)
+            staged = Path(cmd[cmd.index("--file") + 1])
+            self.assertNotEqual(staged, source)
+            self.assertEqual(staged.read_bytes(), raw)
+            self.assertEqual(cmd[cmd.index("--language") + 1], "zh-CN")
+            seen.append(staged)
+            with wave.open(str(out), "wb") as wav:
+                wav.setparams((1, 2, 24000, 0, "NONE", "not compressed"))
+                wav.writeframes(bytes(48000))
+            return _FakeProc(stdout=json.dumps({"path": str(out)}))
+
+        with mock.patch("sys.stdout", io.StringIO()):
+            argv = ["--binary", str(self.fake_bin), "tts", "--script-file", str(source),
+                    "--allow-chinese-fallback", "--confirmation-reference", ref,
+                    "--out", str(out), "--receipt", str(rec), "--skip-probe"]
+            self.assertEqual(gemini_api_cli.main(argv, runner=fake_call), 0)
+
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(seen[0].exists())
+        record = json.loads(rec.read_text(encoding="utf-8"))
+        self.assertEqual(record["execution"]["confirmation_reference"], ref)
+        self.assertEqual(record["voice_override"]["user_authorization_reference"], ref)
+        self.assertTrue(record["voice_override"]["authorized_chinese_fallback"])
+        self.assertEqual(record["input"]["sha256"], hashlib.sha256(raw).hexdigest())
+
+        def verify_evidence(link, label):
+            path = self.tmp / link["file"]
+            self.assertTrue(path.is_file(), label)
+            self.assertEqual(gemini_api_cli.sha256_file(path), link["sha256"])
+
+        checks = SimpleNamespace(errors=[], voice_evidence=verify_evidence)
+        check_single_generation(checks, {"execution": record["execution"], "script_sha256": record["input"]["sha256"]},
+                                record, cloud=True, language="Chinese")
+        self.assertEqual(checks.errors, [])
+
+    def test_tts_inline_requires_the_same_reviewed_bytes_and_records_their_hash(self) -> None:
+        from tests_story_fixture import fixture
+
+        text = "The disk moves across the surface."
+        script = self.tmp / "reviewed.txt"
+        script.write_text(text, encoding="utf-8")
+        fixture(script)
+        out = self.tmp / "sound.wav"
+        rec = self.tmp / "voice.generation.json"
+        argv = ["--binary", str(self.fake_bin), "tts", "--story-script", str(script),
+                "--language", "en-US", "--confirmation-reference", "test-order:44",
+                "--out", str(out), "--receipt", str(rec)]
+
+        def fake_call(cmd, **_kwargs):
+            if cmd[0] == "ffprobe":
+                return _FakeProc(stdout=_ffprobe_json(audio=True))
+            staged = Path(cmd[cmd.index("--file") + 1])
+            self.assertEqual(staged.read_bytes(), script.read_bytes())
+            self.assertNotIn(text, cmd)
+            out.write_bytes(b"synthetic audio")
+            return _FakeProc(stdout=json.dumps({"path": str(out)}))
+
+        with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            deny = mock.Mock()
+            self.assertEqual(gemini_api_cli.main([*argv, "An unreviewed sentence."], runner=deny), 2)
+            self.assertEqual(gemini_api_cli.main([*argv, "--script-file", str(script), text], runner=deny), 2)
+            deny.assert_not_called()
+            self.assertFalse(rec.exists())
+            self.assertEqual(gemini_api_cli.main([*argv, text], runner=fake_call), 0)
+        record = json.loads(rec.read_text(encoding="utf-8"))
+        self.assertEqual(record["input"]["sha256"], gemini_api_cli.sha256_file(script))
+        self.assertEqual(record["input"]["text_sha256"], record["input"]["sha256"])
 
 
 if __name__ == "__main__":

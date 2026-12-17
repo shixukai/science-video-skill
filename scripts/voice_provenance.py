@@ -9,9 +9,15 @@ from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import subprocess
+import unicodedata
 from urllib.parse import urlparse
 
-from scene_context_guard import concrete, obj
+if __package__:
+    from .narration_wording import narration_wording_issue
+    from .scene_context_guard import concrete, obj
+else:
+    from narration_wording import narration_wording_issue
+    from scene_context_guard import concrete, obj
 
 
 VOICE_RECORDS = {"generation_record", "generation_manifest", "postprocess_record", "upstream_record"}
@@ -266,6 +272,66 @@ def local_indextts2_execution(execution):
     )
 
 
+# Only an explicitly English, Han-free script is eligible for the English route.
+# Include Bopomofo, compatibility ideographs and supplementary CJK extensions.
+_CHINESE_SCRIPT = re.compile(
+    r"[\u3007\u3100-\u312f\u31a0-\u31bf\u3400-\u4dbf\u4e00-\u9fff"
+    r"\uf900-\ufaff\U00020000-\U0002fa1f\U00030000-\U00033fff]"
+)
+
+
+def _approval_reference(value, *, series_default=False):
+    """Check for a concrete pointer; the operator must verify the approval it points to."""
+    if not isinstance(value, str):
+        return False
+    ref = unicodedata.normalize("NFKC", value).strip().casefold()
+    if not concrete(ref) or not substantive(ref) or not ref.isprintable():
+        return False
+    words = re.sub(r"[\W_]+", " ", ref).strip()
+    if not concrete(words) or not substantive(words) or words in {
+        "n a", "auto", "fallback", "default", "null", "true", "false", "yes", "no",
+        "approved", "approval", "confirmed", "placeholder", "explicit", "已授权", "同意", "已批准",
+    }:
+        return False
+    if re.search(r"\b(?:pending|denied|rejected|blocked|unauthori[sz]ed|not reviewed|"
+                 r"(?:not|no|without) (?:yet |creator |user )?(?:approval|approved|permission|"
+                 r"consent|confirmed|authori[sz]ed|authori[sz]ation))\b"
+                 r"|(?:未|待|无|没有|禁止)(?:获(?:得)?|经)?(?:批准|确认|授权|同意)", words):
+        return False
+    return "explicit tts invocation" not in words and (series_default or "series default" not in words)
+
+
+def require_cloud_tts_approval(text, language, reference, *, allow_chinese_fallback, edge=False):
+    """Check script and declared route before either adapter prepares a cloud request."""
+    locale = (language or "").strip().lower().replace("_", "-")
+    english = bool(re.fullmatch(r"english|en(?:-[a-z0-9]{1,8})*", locale))
+    if english and not _CHINESE_SCRIPT.search(text):
+        if not _approval_reference(reference, series_default=edge):
+            raise ValueError("A concrete --confirmation-reference is required for English cloud TTS.")
+        return "English", None
+
+    if allow_chinese_fallback is not True:
+        raise ValueError(
+            "Refusing silent Chinese fallback: use the configured local Mandarin clone. "
+            "Only with explicit approval for this episode pass --allow-chinese-fallback "
+            "and --confirmation-reference."
+        )
+    if not _approval_reference(reference):
+        raise ValueError(
+            "Explicit creator authorization reference required via --confirmation-reference "
+            "(generic series default references cannot bypass the Mandarin clone lock)."
+        )
+    if locale and not re.fullmatch(r"chinese|mandarin|(?:zh|cmn|zho|yue)(?:-[a-z0-9]{1,8})*", locale):
+        raise ValueError("Use the Chinese language setting for Chinese or mixed narration, not an English label.")
+    if issue := narration_wording_issue(text):
+        raise ValueError(issue)
+    return "Chinese", {
+        "authorized_chinese_fallback": True,
+        "reason": "explicit_user_authorized_chinese_fallback",
+        "user_authorization_reference": reference.strip(),
+    }
+
+
 def _has_explicit_mandarin_voice_override(narration, generated=None):
     """Return True iff Mandarin non-clone fallback carries an explicit non-placeholder user override."""
     placeholders = {"", "pending", "not_reviewed", "blocked", "auto", "fallback", "default", "n/a", "none", "待审", "待验"}
@@ -282,13 +348,7 @@ def _has_explicit_mandarin_voice_override(narration, generated=None):
         reason = ov.get("reason")
         auth_ref = ov.get("user_authorization_reference") or ov.get("confirmation_reference")
         reason_ok = concrete(reason) and substantive(reason) and str(reason).strip().lower() not in placeholders
-        ref_str = str(auth_ref or "").strip().lower()
-        ref_ok = (
-            concrete(auth_ref) and substantive(auth_ref)
-            and ref_str not in placeholders
-            and "series default" not in ref_str
-        )
-        if flag and reason_ok and ref_ok:
+        if flag and reason_ok and _approval_reference(auth_ref):
             return True
     return False
 

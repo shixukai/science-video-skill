@@ -25,6 +25,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import ntpath
 import os
 from pathlib import Path
 import platform
@@ -77,7 +78,12 @@ def sha256_file(path: Path) -> str:
 
 
 def windows_to_wsl_path(raw: str | Path) -> str:
-    text = str(Path(raw).resolve())
+    # A foreign drive path is relative to pathlib on POSIX. Normalize it
+    # lexically before a host cwd can be prepended. Native paths still resolve.
+    if os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]", str(raw)):
+        text = ntpath.normpath(raw)
+    else:
+        text = str(Path(raw).resolve())
     m = re.match(r"^([A-Za-z]):[\\/](.*)$", text)
     if not m:
         return text.replace("\\", "/")

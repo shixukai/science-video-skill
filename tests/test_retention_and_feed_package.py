@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -169,6 +170,11 @@ class FontResolutionTests(unittest.TestCase):
         pal, _ = feed_package.check_palette(FEED, FEED["default_palette"])
         renderer = feed_package.Renderer(FEED, font_path, pal)
         self.assertGreater(renderer.width("浮冰", renderer.topic_font), 0)
+        self.assertIn(renderer.font_family, {"Noto Sans SC", "Noto Sans CJK SC"})
+        self.assertTrue(all(
+            face.getname()[0] == renderer.font_family and face.index == renderer.face_index
+            for face in (renderer.topic_font, renderer.question_font, renderer.caption_font)
+        ))
         vf = next((Path(c) for c in FEED["font_candidates"] if "VF" in c and Path(c).is_file()), None)
         if vf is not None and hasattr(renderer.topic_font, "get_variation_axes"):
             vf_renderer = feed_package.Renderer(FEED, vf, pal)
@@ -178,6 +184,79 @@ class FontResolutionTests(unittest.TestCase):
             ImageDraw.Draw(img_bold).text((10, 10), "浮冰", font=vf_renderer.topic_font, fill=255)
             ImageDraw.Draw(img_thin).text((10, 10), "浮冰", font=default_thin, fill=255)
             self.assertGreater(sum(img_bold.tobytes()), sum(img_thin.tobytes()) * 2)
+
+    def test_collection_uses_sc_bold_face_not_jp_or_sc_regular(self):
+        from PIL import ImageFont
+
+        with tempfile.TemporaryDirectory() as directory:
+            wrong = Path(directory) / "NotoSansSC-Bold.ttf"
+            coll = Path(directory) / "NotoSansCJK.ttc"
+            wrong.touch()
+            coll.touch()
+            names = {
+                wrong: [("DejaVu Sans", "Bold"), ("Noto Sans SC", "Regular")],
+                coll: [("Noto Sans CJK JP", "Bold"), ("Noto Sans CJK SC", "Regular"),
+                       ("Noto Sans CJK SC", "Bold")],
+            }
+
+            def load(path, *, size, index):
+                try:
+                    name = names[Path(path)][index]
+                except IndexError as exc:
+                    raise OSError("no such face") from exc
+                face = mock.Mock(index=index, size=size)
+                face.getname.return_value = name
+                face.get_variation_axes.side_effect = OSError("static face")
+                return face
+
+            policy = dict(FEED, font_candidates=[str(wrong), str(coll)])
+            colors, _ = feed_package.check_palette(policy, policy["default_palette"])
+            with mock.patch.object(ImageFont, "FreeTypeFont", side_effect=load):
+                self.assertEqual(feed_package.find_font(policy), coll)
+                with self.assertRaisesRegex(ValueError, "Noto Sans SC Bold"):
+                    feed_package.find_font(policy, wrong)
+                rendered = feed_package.Renderer(policy, None, colors)
+                self.assertEqual(rendered.face_index, 2)
+                self.assertTrue(all(
+                    face.getname() == ("Noto Sans CJK SC", "Bold") and face.index == 2
+                    for face in (rendered.topic_font, rendered.question_font, rendered.caption_font)
+                ))
+
+    def test_install_variable_sc_pins_bold_or_fails_closed(self):
+        face = mock.Mock()
+        face.getname.return_value = ("Noto Sans SC", "Thin")
+        face.get_variation_axes.return_value = [
+            {"name": b"Weight", "minimum": 100, "maximum": 900, "default": 100},
+            {"name": b"Width", "minimum": 75, "maximum": 125, "default": 100},
+        ]
+        feed_package._apply_bold(face)
+        face.set_variation_by_axes.assert_called_once_with([700, 100])
+        face.set_variation_by_axes.side_effect = OSError("cannot set axis")
+        with self.assertRaisesRegex(ValueError, "could not set"):
+            feed_package._apply_bold(face)
+        face.get_variation_axes.return_value[0]["maximum"] = 600
+        with self.assertRaisesRegex(ValueError, "must support weight 700"):
+            feed_package._apply_bold(face)
+
+    def test_invalid_explicit_font_blocks_output_before_native_or_letterbox_render(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            master, output, report = (root / n for n in ("master.mp4", "export.mp4", "report.json"))
+            bad = root / "NotoSansCJK-Bold.ttc"
+            bad.write_bytes(b"Corrupted file with the basename of a possible installed font.")
+            policy = dict(FEED, font_candidates=[str(bad)])
+            for width, height in ((1920, 1080), (1080, 1920)):
+                with (self.subTest(size=(width, height)),
+                      mock.patch.object(feed_package.shutil, "which", return_value="mock"),
+                      mock.patch.object(feed_package, "_probe", return_value=(
+                          {"format": {"duration": 2}}, {"width": width, "height": height}, None)),
+                      mock.patch.object(feed_package.subprocess, "run") as run):
+                    with self.assertRaisesRegex(ValueError, "Noto Sans SC Bold"):
+                        feed_package.compose(master, "浮冰", "冰为什么会浮？", output, policy,
+                                             font=bad, report_path=report)
+                    self.assertFalse(output.exists())
+                    self.assertFalse(report.exists())
+                    run.assert_not_called()
 
 
 class FeedLayoutTests(unittest.TestCase):
@@ -356,10 +435,13 @@ class MediaTests(unittest.TestCase):
         srt.write_text("1\n00:00:00,200 --> 00:00:01,600\n锁芯顺滑转开。\n", encoding="utf-8")
         out = self.root / "native_feed.mp4"
         report = feed_package.compose(dark, "弹子门锁", "钥匙齿只差半毫米\n怎么就拧不动？", out, FEED,
-                                      font=str(font), captions=srt, report_path=self.root / "native.json")
+                                      captions=srt, report_path=self.root / "native.json")
         self.assertEqual(report["geometry"]["mode"], "native_vertical_caption_overlay")
         self.assertEqual(report["geometry"]["picture_screen_ratio"], 1.0)
         self.assertEqual(report["source_master"]["orientation"], "native_vertical")
+        self.assertEqual(Path(report["header"]["font"]), font)
+        self.assertIn(report["header"]["font_face_family"], {"Noto Sans SC", "Noto Sans CJK SC"})
+        self.assertEqual(report["header"]["font_weight"], 700)
         self.assertEqual(report["warnings"], [])
         self.assertEqual([report["output"]["width"], report["output"]["height"]], FEED["canvas"])
         bright = self.root / "native_bright.mp4"

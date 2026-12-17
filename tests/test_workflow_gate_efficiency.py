@@ -15,6 +15,7 @@ from unittest.mock import patch
 # its public synthetic stage fixture. No installed Skill or user media is edited.
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import stage_fixture
+from tests_story_fixture import fixture as story_fixture
 from stage_fixture import gates as stage
 import check_episode as check
 import render_gate, subject_motion, origin_fixture
@@ -78,6 +79,8 @@ class GatesRegression(unittest.TestCase):
   d['qa']['topic_alignment']={'status':'pass','reviewer_role':'independent',**{key:{'status':'pass','note':'synthetic declaration','evidence':'fixture only'} for key in ('opening_title','opening_voiceover','coverage','ending')}}
   d['qa']['topic_alignment']['opening_voiceover'].update(review_scope='final_export',heard_question='synthetic question',heard_answer_route='synthetic answer')
   self.d=stage_fixture.upgrade(d,self.root)
+  # Synthetic script review for these preflight tests; production checks still run.
+  story_fixture(self.root/self.d['narration']['script_file'])
   self.d['design']['approved_film_reference']={'kind':'initial_style_reference','reference_source':'current_episode','reference':{'file':'p.png','sha256':stage.file_digest(self.root/'p.png')},'actually_opened':True,'selection_reason':'synthetic test reference only','applicable_style':'synthetic test shape','observation':'synthetic declaration, no perception','reviewer':'synthetic fixture','reviewed_at':'2026-01-01T00:00:00Z'}
   origin_fixture.attach_origin_fixture(self.d,self.root)
   stage_fixture.refresh(self.d)
@@ -257,7 +260,24 @@ class GatesRegression(unittest.TestCase):
   self.assertEqual(self.complete('plan'),[])
   self.assertEqual(render_gate.preflight(self.d,self.root,'sample',['SH1']),[])
   self.d.pop('narration')
-  self.assertEqual(render_gate.preflight(self.d,self.root,'sample',['SH1']),[])
+  self.assert_only_story_blocked()
+
+ def assert_only_story_blocked(self):
+  errors=render_gate.preflight(self.d,self.root,'sample',['SH1'])
+  self.assertEqual(len(errors),1,errors)
+  self.assertIn('STORY BLOCKED',errors[0])
+
+ def test_pending_audio_still_needs_the_current_independent_script_review(self):
+  from story_gate import review_path
+  voice=self.d['narration']
+  voice['status']='pending'
+  review=review_path(self.root/voice['script_file'])
+  data=json.loads(review.read_text(encoding='utf8'))
+  data['sha256']='f'*64
+  self.write(review.name,data)
+  self.assert_only_story_blocked()
+  review.unlink()
+  self.assert_only_story_blocked()
 
  def test_ready_local_reuse_and_new_generation_are_mutually_exclusive(self):
   voice=self.d['narration']

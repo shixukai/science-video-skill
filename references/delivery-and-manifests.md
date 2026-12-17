@@ -40,7 +40,7 @@ Learn from clean stage-gated pipelines: every stage has one clear entry gate, on
 
 ## 3. Standardized three-tier storage directory layout
 
-All directory roots resolve dynamically from `<archive_root>` (CLI `--archive-root` → env `SCIENCE_VIDEO_ARCHIVE_ROOT` → gitignored `config/video-storage.local.json`, which also supports optional `review_dir`, `release_candidate_dir`, and `archive_dir` overrides). Never hardcode private paths in docs, scripts, or templates.
+Delivery, inventory and duplicate checks use the same directories. A CLI `--archive-root` or, next, `SCIENCE_VIDEO_ARCHIVE_ROOT` selects the default three subdirectories under that root. Otherwise use `--config` or the gitignored `config/video-storage.local.json`: `archive_root` holds the index, and optional absolute `review_dir`, `release_candidate_dir` and `archive_dir` override individual tiers. Never hardcode private paths.
 
 ```text
 <archive_root>/
@@ -69,7 +69,7 @@ Every standardized episode folder `<YYYYMMDD-topic-slug>/` uses the exact same i
 ├── publish_kit/                     # 发布直用包
 │   ├── cover_3x4.png                # 3:4 竖版封面（抖音 / 头条）
 │   ├── cover_4x3.png                # 4:3 横版封面（小红书）
-│   ├── publish_copy.md              # 平台标题 / 防剧透文案 / 标签 / 置顶评论草稿
+│   ├── publish_copy.md              # 如已提供，保留实际文案文件名
 │   ├── publish-manifest.json        # 【标准清单 #3】发布包清单（机读 JSON）
 │   └── publish-manifest.md          # 【标准清单 #3】发布包清单（人读 Markdown）
 ├── qa/                              # QA 实测与审核证据
@@ -92,7 +92,7 @@ Every standardized episode folder `<YYYYMMDD-topic-slug>/` uses the exact same i
 | `archive/<slug>/` | `scripts/deliver_episode.py archive --yes` | Read-only long-term archive (verified via `inspect`) | Silent overwrites or ad-hoc editing of archived media |
 | `已制作科普选题索引.md` | `scripts/topic_index.py` (invoked automatically by `deliver_episode.py`) | Atomic locked upsert across 4 status tables | Unsynchronized manual status drift |
 
-- **Legacy compatibility:** Existing flat files (`<tier>/<video.mp4>`) and pre-standardization folders remain readable by `scripts/video_storage.py` and `scripts/topic_index.py`. Never auto-relocate legacy NAS folders without explicit user instruction.
+- **Legacy compatibility:** `scripts/video_storage.py` can verify a supplied flat video (`<tier>/<video.mp4>`). `scripts/topic_index.py` reads index rows and scans episode folders, not loose videos. Check unindexed loose files separately before ruling out duplicates. Never auto-relocate legacy NAS content without explicit user instruction.
 - **No stray top-level media:** Only declared final masters, `-feed916`, and `-textless` files belong at `<slug>/` root. Drafts, intermediates, and raw clips stay in local workspaces; `inspect` flags any untracked top-level video file.
 
 ## 4. Four standardized manifest artifacts (dual `.json` + `.md`)
@@ -105,6 +105,10 @@ Every manifest type is emitted in **both** machine-readable `.json` (`schema_ver
 | **2** | **审核交付清单 (`delivery_manifest`)** | `delivery-manifest.json` + `delivery-manifest.md` | Post-G5 staging → `<tier>/<slug>/` root (updated on `approve` & `archive`) | [delivery-manifest.template.json](../assets/manifests/delivery-manifest.template.json), [delivery-manifest.template.md](../assets/manifests/delivery-manifest.template.md) | Lifecycle `tier` / `stage`, `staged_at_utc`, `approved_at_utc`, video specs (`ffprobe`) & SHA-256 for masters / `-feed916` / `-textless`, `publish_kit` inventory, `qa_files` & `materials` counts, separate automated vs human G1–G5 QA status, next CLI actions |
 | **3** | **发布包清单 (`publish_manifest`)** | `publish_kit/publish-manifest.json` + `publish_kit/publish-manifest.md` | Post-G5 staging → `<tier>/<slug>/publish_kit/` | [publish-manifest.template.json](../assets/manifests/publish-manifest.template.json), [publish-manifest.template.md](../assets/manifests/publish-manifest.template.md) | Platform-to-video bindings (16:9 master vs 9:16 feed) with SHA-256, cover ratio bindings (`3:4` / `4:3`), title (`<= 30`), non-spoiling lines 1–2 check, `pinned_comment`, creative tags (`hook.pattern`, `hook.format`, `narrative_frame`, `dominant_emotion`, `share_motive`, `trust_cue`, `search_words`), Douyin collection & cross-post toggles, Xiaohongshu & YouTube checklists |
 | **4** | **归档回执清单 (`archive_manifest`)** | `archive-manifest.json` + `archive-manifest.md` | Post-publication archival → `archive/<slug>/` root | [archive-manifest.template.json](../assets/manifests/archive-manifest.template.json), [archive-manifest.template.md](../assets/manifests/archive-manifest.template.md) | `archived_at_utc`, `confirmation_basis`, `published_date`, `published_platforms`, optional creator-supplied G7 `work_ids`, `source_dir` → `destination_dir`, full per-file source vs destination read-back SHA-256 table, `已制作科普选题索引.md` sync receipt |
+
+**Public copy in Manifest #3.** Use the reviewed `stage --title`, otherwise the first episode packet's `title` (the platform preview field), then its `topic.current.title` if the top-level title is absent or blank. Only `--local-only` may fall back to the topic decision's working label. Blocked or unverified review drafts may lack a title; a cleared handoff cannot. An override does not update the signed packet or grant approval. Before uploading, verify the exact final title and version against the approved platform preview.
+
+Only `--publish-copy` supplies a tracked `public_copy.copy_file`; without it the value is `null`. Packaging does not read for spoilers: `lines_1_2_non_spoiling` stays `null` even with a file. Verify the actual opening lines and record the result in the existing release handoff outside the sealed package before publication. A historical automatic `true` is not evidence: inspection leaves the original pair intact; the next verified transfer clears that default and any absent-file placeholder.
 
 ## 5. Standard CLI workflow (`scripts/deliver_episode.py`)
 

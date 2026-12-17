@@ -151,7 +151,7 @@ class ReadyVoicePreflightTests(unittest.TestCase):
         self.assertEqual(self.fx.complete("plan"), [])
         self.assertEqual(fixture.render_gate.preflight(self.packet, self.fx.root, "sample", ["SH1"]), [])
         self.packet.pop("narration")
-        self.assertEqual(fixture.render_gate.preflight(self.packet, self.fx.root, "sample", ["SH1"]), [])
+        self.fx.assert_only_story_blocked()
 
     def segmented(self, *, mastered=False):
         voice, single, _ = self.fx.single_voice_master()
@@ -272,7 +272,7 @@ class ReadyVoicePreflightTests(unittest.TestCase):
     def test_pending_template_slots_are_not_inputs_but_partial_claims_still_block(self):
         self.packet["narration"] = pending = {
             "voice_type": "pending", "status": "pending", "script_file": "", "script_sha256": "", "audio_sha256": ""}
-        self.assertEqual(fixture.render_gate.preflight(self.packet, self.fx.root, "sample", ["SH1"]), [])
+        self.fx.assert_only_story_blocked()
         for key, value, label in (("script_file", "missing.txt", "narration script"),
                                   ("audio_sha256", "f" * 64, "narration audio")):
             with self.subTest(key=key):

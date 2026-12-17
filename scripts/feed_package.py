@@ -45,12 +45,15 @@ import sys
 import tempfile
 
 if __package__:
+    from .series_fonts import NOTO_SC_FAMILIES, apply_weight, load_face, matching_faces
     from .title_wording import title_wording_issue
     from .narration_wording import production_disclaimer_issue
 else:
+    from series_fonts import NOTO_SC_FAMILIES, apply_weight, load_face, matching_faces
     from title_wording import title_wording_issue
     from narration_wording import production_disclaimer_issue
 
+FEED_WEIGHT = 700
 CLOSING = set("，。！？、；：,.!?;:”’）)》」』】…—%")
 OPENING = set("“‘（(《「『【")
 # Abstract textbook/discipline labels weaken 1-second scroll recognition in vertical feeds;
@@ -82,12 +85,26 @@ def load_policy(root=None):
     return policy["feed_package"]
 
 
+def _select_font_face(policy, explicit=None):
+    candidates = [explicit] if explicit is not None else policy["font_candidates"]
+    for raw in candidates:
+        if not raw or not Path(raw).is_file():
+            continue
+        path = Path(raw)
+        for index, face in matching_faces(path, NOTO_SC_FAMILIES):
+            try:
+                _apply_bold(face)
+            except ValueError:
+                continue
+            return path, index, face.getname()[0]
+    if explicit is not None:
+        raise ValueError("--font must contain Noto Sans SC Bold or Noto Sans CJK SC Bold "
+                         "(a supported variable face must support weight 700)")
+    raise ValueError("no Noto Sans SC Bold face found; install it or pass its file with --font")
+
+
 def find_font(policy, explicit=None):
-    candidates = [explicit] if explicit else policy["font_candidates"]
-    for item in candidates:
-        if item and Path(item).is_file():
-            return Path(item)
-    raise ValueError("no legally available CJK bold font found; pass --font <path to the series font>")
+    return _select_font_face(policy, explicit)[0]
 
 
 def relative_luminance(hex_color):
@@ -338,42 +355,30 @@ def _text_width(draw, text, font):
     return box[2] - box[0]
 
 
-def _load_bold_font(image_font_mod, font_path, size, weight=700):
-    """Load font and pin variable-font weight axis to bold when available."""
-    font = image_font_mod.truetype(str(font_path), size)
-    if hasattr(font, "get_variation_axes") and hasattr(font, "set_variation_by_axes"):
-        try:
-            axes = font.get_variation_axes() or []
-            if axes:
-                vals = []
-                for ax in axes:
-                    raw_name = ax.get("name")
-                    name = (
-                        raw_name.decode("utf-8", errors="ignore").lower()
-                        if isinstance(raw_name, bytes)
-                        else str(raw_name or "").lower()
-                    )
-                    if "weight" in name or name == "wght":
-                        vals.append(max(ax["minimum"], min(ax["maximum"], weight)))
-                    else:
-                        vals.append(ax["default"])
-                font.set_variation_by_axes(vals)
-        except Exception:
-            pass
-    return font
+def _apply_bold(font):
+    """Accept a static bold face or successfully set the variable face to weight 700."""
+    apply_weight(font, FEED_WEIGHT)
 
 
 class Renderer:
     def __init__(self, policy, font_path, palette):
-        from PIL import Image, ImageDraw, ImageFont
+        from PIL import Image, ImageDraw
         self.Image, self.ImageDraw = Image, ImageDraw
         self.policy = policy
         self.palette = palette
+        self.font_path, self.face_index, self.font_family = _select_font_face(policy, font_path)
         h = policy["header"]
-        self.topic_font = _load_bold_font(ImageFont, font_path, h["topic_size"], weight=700)
-        self.question_font = _load_bold_font(ImageFont, font_path, h["question_size"], weight=700)
-        self.caption_font = _load_bold_font(ImageFont, font_path, policy["caption_band"]["size"], weight=700)
+        self.topic_font = self._bold_font(h["topic_size"])
+        self.question_font = self._bold_font(h["question_size"])
+        self.caption_font = self._bold_font(policy["caption_band"]["size"])
         self._probe = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+
+    def _bold_font(self, size):
+        font = load_face(self.font_path, size, self.face_index)
+        if font.getname()[0] != self.font_family:
+            raise ValueError("feed font face changed during composition")
+        _apply_bold(font)
+        return font
 
     def width(self, text, font):
         return _text_width(self._probe, text, font)
@@ -509,10 +514,9 @@ def compose(master, topic, question, output, policy, zoom=None, font=None, repor
     duration = float(meta["format"]["duration"])
     geo = layout_native(policy, caption_band=captions is not None) if native else \
         layout(policy, src_w, src_h, zoom, caption_band=captions is not None)
-    font_path = find_font(policy, font)
     palette = palette or policy["default_palette"]
     colors, contrast = check_palette(policy, palette)
-    renderer = Renderer(policy, font_path, colors)
+    renderer = Renderer(policy, font, colors)
     renderer.check_header(topic, lines)
     if end_lines:
         renderer.check_header(topic, end_lines)
@@ -596,8 +600,10 @@ def compose(master, topic, question, output, policy, zoom=None, font=None, repor
                    "frame_rate": out_v.get("avg_frame_rate"), "audio_stream": out_a is not None},
         "palette": {"name": palette, "colors": {k: colors[k] for k in ("band", "topic", "question", "caption")},
                     "contrast": contrast},
-        "header": {"topic": topic, "question_lines": lines, "font": str(font_path),
-                   "font_sha256": sha256_file(font_path), "box_y": header_boxes[0] if header_boxes else None},
+        "header": {"topic": topic, "question_lines": lines, "font": str(renderer.font_path),
+                   "font_sha256": sha256_file(renderer.font_path), "font_face_family": renderer.font_family,
+                   "font_face_index": renderer.face_index, "font_weight": FEED_WEIGHT,
+                   "box_y": header_boxes[0] if header_boxes else None},
         "ending_question": {"lines": end_lines, "from_s": ending_from} if end_lines else None,
         "captions": ({"file": rel(captions), "sha256": sha256_file(captions), "source_cue_count": len(cues),
                       "band_cue_count": len(fitted),
@@ -631,7 +637,7 @@ def main(argv=None):
     c.add_argument("--output", type=Path, required=True)
     c.add_argument("--report", type=Path, required=True, help="new JSON report path")
     c.add_argument("--zoom", type=float, help="1.0 (default) to feed_package.max_zoom; >1 crops the sides")
-    c.add_argument("--font", help="path to a legally available CJK bold font")
+    c.add_argument("--font", help="Noto Sans SC/CJK SC Bold font file (including supported variable fonts)")
     c.add_argument("--palette", help="feed_package.palettes key; default feed_package.default_palette")
     args = parser.parse_args(argv)
     try:

@@ -8,6 +8,8 @@ from pathlib import Path, PureWindowsPath
 import stat
 import sys
 
+CONFIG_DIR = Path(__file__).resolve().parents[1] / 'config'
+ROOT_ENV = 'SCIENCE_VIDEO_3D_LIBRARY_ROOT'
 PRIMARY = {
     'current_engine': ('engine', '发动机 整机 engine turbofan'),
     'cooled_blade': ('cooled-blade', '冷却 叶片 空心 cooled blade HPT'),
@@ -25,6 +27,27 @@ NON_DEFAULT_STATUSES = {'failed', 'rejected', 'superseded', 'historical', 'archi
 def read_json(path):
     with path.open(encoding='utf-8-sig') as stream:
         return json.load(stream)
+
+
+def library_root(override):
+    """Resolve only a configured library; never search an archive or cwd by default."""
+    raw = override if override is not None else os.environ.get(ROOT_ENV)
+    if raw is None:
+        try:
+            local = read_json(CONFIG_DIR / 'video-storage.local.json')
+        except FileNotFoundError:
+            local = {}
+        if not isinstance(local, dict):
+            raise ValueError('video-storage.local.json must be an object')
+        if 'shared_3d_library_root' in local:
+            raw = local['shared_3d_library_root']
+        else:
+            # Backwards compatibility for already-configured local profiles.
+            raw = read_json(CONFIG_DIR / 'series-profile.json')['shared_3d_library']['root']
+    if not isinstance(raw, str) or not raw.strip() or not Path(raw).is_absolute():
+        raise ValueError(f'Configure an absolute library directory via --root, {ROOT_ENV} '
+                         'or shared_3d_library_root in video-storage.local.json')
+    return Path(raw)
 
 
 def reparse(path):
@@ -209,7 +232,7 @@ def candidates(index, data, args, errors):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', help='Library root or version directory; default: series-profile shared_3d_library.root')
+    parser.add_argument('--root', help=f'Absolute library or version directory; overrides {ROOT_ENV} and local configuration')
     parser.add_argument('--kind', default='all', help='Exact indexed category, e.g. engine, environment, material, lighting, chip-manufacturing; default all')
     parser.add_argument('--query', default='')
     parser.add_argument('--status', choices=['all', 'reusable', 'pending', 'failed'], default='all',
@@ -226,12 +249,9 @@ def main(argv=None):
               'global_current': 'not_defined_by_supported_schema', 'catalog_read': False,
               'limits': 'Metadata lookup only. Current roles are current within one index, not globally latest or quality-approved. Recorded reviews remain scoped source claims. Models are never opened, executed or hashed.'}
     try:
-        if args.root is None:
-            profile = read_json(Path(__file__).resolve().parents[1] / 'config/series-profile.json')
-            args.root = profile['shared_3d_library']['root']
-        root = Path(args.root)
+        root = library_root(args.root)
         output['root'] = str(root)
-        if not root.is_absolute() or reparse(root) or not stat.S_ISDIR(root.stat().st_mode):
+        if reparse(root) or not stat.S_ISDIR(root.stat().st_mode):
             raise OSError('library root must be an accessible absolute directory without a reparse point')
         catalog_paths = set()
         catalog = root / 'asset-catalog.json'

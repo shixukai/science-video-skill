@@ -452,6 +452,10 @@ class ReferenceSystemTests(unittest.TestCase):
         self.edit("config/production-policy.json", lambda d: d["cover_typography"]["fonts"]["en"].update(family="Segoe UI", candidates=["C:/Windows/Fonts/segoeuib.ttf"]))
         self.errors("without proprietary fonts")
 
+    def test_unlocked_en_cover_font_candidate_is_rejected(self):
+        self.edit("config/production-policy.json", lambda d: d["cover_typography"]["fonts"]["en"]["candidates"].append("DejaVuSans-Bold.ttf"))
+        self.errors("silent fallback")
+
     def test_proprietary_annotation_token_font_is_rejected(self):
         self.edit("assets/style/precision-annotations.tokens.json", lambda d: d["type"]["fallbacks"].append("Microsoft YaHei"))
         self.errors("must not reference proprietary fonts")

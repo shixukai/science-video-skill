@@ -432,7 +432,7 @@
     "policy": "Design against actual scene and platform, then inspect exported text and tight backgrounds. Never scale legacy portrait Y coordinates into this layout."
   },
   "shared_3d_library": {
-    "root": "\\\\Douya_Synology\\home\\3D-material",
+    "root": null,
     "guide": "references/engineering-blender.md",
     "reuse_first": true,
     "archive_used_assets": true,
