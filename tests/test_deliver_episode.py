@@ -98,7 +98,9 @@ class DeliverEpisodeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             topic_index.upsert_topic_index(Path(tmp), topic="Unrelated entry", slug="prior")
             rows = []
-            for title in ("打印机", "天文学", "棘轮扳手"):
+            # An open-brief preference must not filter a small puzzle, a broad overview or a requested part.
+            for title in ("打印机", "天文学", "棘轮扳手", "拉链明明拉上了，后面怎么又裂开了？",
+                          "船闸是怎么工作的？", "拉头的结构"):
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(topic_index.main(["check-duplicate", "--archive-root", tmp,
                                                       "--topic", title, "--title", title]), 0)
@@ -107,7 +109,9 @@ class DeliverEpisodeTests(unittest.TestCase):
             def check(items):
                 src.write_text(json.dumps({"items": items}), encoding="utf-8")
                 return _run_cli(["topic-outline", "--input-json", str(src)])
-            self.assertEqual(check(rows)[0], 0)
+            code, report = check(rows)
+            self.assertEqual(code, 0, report)
+            self.assertEqual(report["checked"], len(rows))
             self.assertIn("Repeated outline question", str(check(rows + rows[:1])))
             src.write_text(json.dumps(rows[0]), encoding="utf-8")
             self.assertEqual(_run_cli(["topic-manifest", "--slug", "printer", "--out-dir", tmp,

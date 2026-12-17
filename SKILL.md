@@ -5,7 +5,7 @@ description: Plan, produce, review or repair science videos, covers and 3D asset
 
 # Science Video Production (v2.5)
 
-**Topic selection is deduplication only.** Follow [duplicate checks](skills/science-video-topic-selection/SKILL.src.md#duplicate-checks). All production requirements below apply after selection.
+**Topic selection is deduplication only.** For open briefs, [frame the question](skills/science-video-topic-selection/SKILL.src.md#frame-an-open-brief). Follow [duplicate checks](skills/science-video-topic-selection/SKILL.src.md#duplicate-checks). All production requirements below apply after selection.
 
 **Stop before G1.** Verify [the creator's topic confirmation](skills/science-video-topic-selection/SKILL.src.md#creator-confirmation-before-production) on every route, including direct requests, pilots and resumes. Without it, stop at the researched proposal. Do not prepare the episode packet, start production or delegate it.
 

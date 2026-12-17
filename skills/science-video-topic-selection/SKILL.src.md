@@ -5,6 +5,12 @@ description: Suggest science video topics or lists with duplicate checks only. P
 
 # Science Video Topic Selection
 
+## Frame an open brief
+
+When the angle is open, start one level above the part. What happens in the larger scene that a viewer can see but not yet explain? Prefer one observable relationship in an everyday scene, a working system or a natural process. Widen the context, not the scope.
+
+Physical size is not the point. “船闸是怎么工作的？” gives no particular puzzle; “船闸两头的闸门都关了，船怎么还在往上升？” does. A small object can work just as well: “拉链明明拉上了，后面怎么又裂开了？” This guides idea generation, not eligibility or ranking. Keep requested angles, including part-level questions.
+
 ## Duplicate checks
 
 [Configuration](config/topic-positioning.json) applies to every suggestion, list, pilot and open brief. Deduplication is the only selection criterion. Follow the current request for subject, wording and quantity. No category, blacklist, audience, complexity, novelty research quota, title style, production feasibility, evidence package, independent vote or additional ranking requirement applies.
