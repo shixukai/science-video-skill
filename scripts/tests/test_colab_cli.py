@@ -478,6 +478,12 @@ class ColabCliTests(unittest.TestCase):
         self.assertIn("industrial_modeling_audit", driver_src)
         self.assertIn("0.012", driver_src)
         self.assertIn("strict_modeling_audit", driver_src)
+        self.assertIn(
+            "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+            driver_src,
+        )
+        self.assertIn('"-color_range", "tv"', driver_src)
+        self.assertIn('"-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"', driver_src)
         # Execute the isolated evaluator only, never the job or GPU setup.
         bundle = driver_src.split("# Bundle the same pure screening functions", 1)[1]
         scope = {}
@@ -782,6 +788,33 @@ class ColabCliTests(unittest.TestCase):
         res_bez = colab_cli.evaluate_industrial_audit(bezier_cam)
         self.assertEqual(res_bez["warnings"], [])
         self.assertTrue(res_bez["strict_passed"])
+
+        # Unknown-scale LINEAR moving shots stay excluded from resolved shot_count/static_shot_ratio
+        # (emitting unresolved_camera_scale review cue) while still catching mechanical_linear_camera_motion.
+        unknown_linear = dict(base_stats, camera_staging={
+            "fps": 30.0, "frame_start": 1, "frame_end": 901,
+            "duration_s": 30.0, "hard_cut_count": 3, "hard_cut_times_s": [7.5, 15.0, 22.5],
+            "longest_unbroken_shot_s": 7.5, "min_lens_mm": 50.0, "max_lens_mm": 50.0, "max_lens_frame": 1,
+            "shot_count": 0, "unresolved_scale_count": 2, "static_shot_count": 0, "static_shot_ratio": None,
+            "moving_shot_count": 2, "median_moving_cam_speed_cv": 0.0,
+            "cam_eased_kf_count": 0, "cam_linear_kf_count": 8,
+        })
+        res_unk_lin = colab_cli.evaluate_industrial_audit(unknown_linear)
+        self.assertEqual({w["code"] for w in res_unk_lin["warnings"]}, {"mechanical_linear_camera_motion"})
+        self.assertIn("unresolved_camera_scale", {c["code"] for c in res_unk_lin["review_cues"]})
+        self.assertTrue(res_unk_lin["passed"])
+        self.assertFalse(res_unk_lin["strict_passed"])
+
+        unknown_eased = dict(base_stats, camera_staging=dict(
+            unknown_linear["camera_staging"],
+            median_moving_cam_speed_cv=0.35,
+            cam_eased_kf_count=8,
+            cam_linear_kf_count=0,
+        ))
+        res_unk_eased = colab_cli.evaluate_industrial_audit(unknown_eased)
+        self.assertEqual(res_unk_eased["warnings"], [])
+        self.assertIn("unresolved_camera_scale", {c["code"] for c in res_unk_eased["review_cues"]})
+        self.assertTrue(res_unk_eased["strict_passed"])
 
     def test_blender_stills_dry_run_and_frame_spec_parser(self):
         parsed = colab_cli.parse_still_frames_spec("01_hook:16, 02_shatter:84, 200")

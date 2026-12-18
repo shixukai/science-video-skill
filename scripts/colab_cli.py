@@ -195,13 +195,77 @@ def _check_box_hero(obj, mesh, tri_count):
     return None
 
 
-def _flat_backdrop(obj, mesh):
-    # Judge evaluated curvature. A curved cyclorama and a densely subdivided
-    # flat card can both be called "Studio_Sweep".
+def _flat_backdrop(obj, obj_eval, mesh):
+    # Judge world-space evaluated curvature and thickness so thin solidified or
+    # beveled flat cards are caught while genuinely curved cycloramas pass.
     if not _FAKE_BACKDROP_RE.search(obj.name) or not mesh.polygons:
         return False
-    normal = mesh.polygons[0].normal
-    return all(abs(normal.dot(face.normal)) > 0.9999 for face in mesh.polygons)
+    mw = obj_eval.matrix_world
+    world_verts = [mw @ v.co for v in mesh.vertices]
+    raw_faces = []
+    max_area = 0.0
+    for poly in mesh.polygons:
+        vids = poly.vertices
+        if len(vids) < 3:
+            continue
+        v0 = world_verts[vids[0]]
+        area_vec = _Vec((0.0, 0.0, 0.0))
+        for i in range(1, len(vids) - 1):
+            area_vec += (world_verts[vids[i]] - v0).cross(world_verts[vids[i + 1]] - v0)
+        area = 0.5 * area_vec.length
+        if area > 0.0:
+            raw_faces.append((area, area_vec, vids))
+            if area > max_area:
+                max_area = area
+    if max_area <= 1e-18:
+        return False
+    face_floor = max(1e-18, max_area * 1e-12)
+    faces = []
+    used_vids = set()
+    buckets = {}
+    total_area = 0.0
+    for area, area_vec, vids in raw_faces:
+        if area <= face_floor:
+            continue
+        n = area_vec / (2.0 * area)
+        faces.append((area, n))
+        total_area += area
+        used_vids.update(vids)
+        cn = n
+        if cn.x < -1e-6 or (abs(cn.x) <= 1e-6 and (cn.y < -1e-6 or (abs(cn.y) <= 1e-6 and cn.z < 0.0))):
+            cn = -cn
+        key = (int(round(cn.x * 24.0)), int(round(cn.y * 24.0)), int(round(cn.z * 24.0)))
+        prev = buckets.get(key)
+        if prev is None:
+            buckets[key] = [area, cn * area]
+        else:
+            prev[0] += area
+            prev[1] += cn * area
+    if total_area <= 1e-18 or not buckets:
+        return False
+    top_buckets = sorted(buckets.values(), key=lambda item: item[0], reverse=True)[:3]
+    best_n = None
+    best_ratio = -1.0
+    for _, wvec in top_buckets:
+        if wvec.length <= 1e-18:
+            continue
+        cand_n = wvec.normalized()
+        coplanar_area = sum(a for a, fn in faces if abs(cand_n.dot(fn)) > 0.999)
+        ratio = coplanar_area / total_area
+        if ratio > best_ratio:
+            best_ratio = ratio
+            best_n = cand_n
+    if best_n is None or best_ratio < 0.88:
+        return False
+    ref = _Vec((1.0, 0.0, 0.0)) if abs(best_n.x) < 0.9 else _Vec((0.0, 1.0, 0.0))
+    u_axis = best_n.cross(ref).normalized()
+    w_axis = best_n.cross(u_axis).normalized()
+    ns = [world_verts[vi].dot(best_n) for vi in used_vids]
+    us = [world_verts[vi].dot(u_axis) for vi in used_vids]
+    ws = [world_verts[vi].dot(w_axis) for vi in used_vids]
+    thickness = max(ns) - min(ns)
+    span = max(max(us) - min(us), max(ws) - min(ws))
+    return span > 1e-9 and (thickness / span) <= 0.10
 
 
 def _scene_bbox_diag(objs):
@@ -251,7 +315,7 @@ for obj in scene.objects:
         smooth_count = sum(1 for poly in mesh.polygons if poly.use_smooth)
         smooth_ratio = round(smooth_count / poly_count, 4) if poly_count else 1.0
         box_hit = _check_box_hero(obj, mesh, tri_count)
-        flat = _flat_backdrop(obj, mesh)
+        flat = _flat_backdrop(obj, obj_eval, mesh)
     finally:
         obj_eval.to_mesh_clear()
 
@@ -344,7 +408,7 @@ if f_end > f_start:
             try:
                 tc = sum(max(1, len(poly.loop_indices) - 2) for poly in me.polygons)
                 box_hit = None if obj.name in box_heroes else _check_box_hero(obj, me, tc)
-                flat = _flat_backdrop(obj, me)
+                flat = _flat_backdrop(obj, oe, me)
             finally:
                 oe.to_mesh_clear()
             b_tris += tc
@@ -391,6 +455,51 @@ body_scene_persistence = {
     "environment_vanished": env_vanished,
 }
 
+def _render_visible_collections(root_col):
+    vis = set()
+    stack = [root_col]
+    while stack:
+        col = stack.pop()
+        if getattr(col, "hide_render", False):
+            continue
+        vis.add(col)
+        stack.extend(getattr(col, "children", ()))
+    return vis
+
+
+def _is_render_hidden(obj, vis_cols):
+    if obj.hide_render:
+        return True
+    cols = getattr(obj, "users_collection", None)
+    if cols:
+        return not any(c in vis_cols for c in cols)
+    return False
+
+
+def _ray_hits_aabb_boundary(origin, direction, mins, maxs, t_min, t_max):
+    t_enter = float("-inf")
+    t_exit = float("inf")
+    for i in range(3):
+        d = direction[i]
+        o = origin[i]
+        if abs(d) < 1e-12:
+            if o < mins[i] or o > maxs[i]:
+                return False
+        else:
+            inv_d = 1.0 / d
+            t0 = (mins[i] - o) * inv_d
+            t1 = (maxs[i] - o) * inv_d
+            if t0 > t1:
+                t0, t1 = t1, t0
+            if t0 > t_enter:
+                t_enter = t0
+            if t1 < t_exit:
+                t_exit = t1
+            if t_exit < t_enter:
+                return False
+    return (t_min <= t_enter <= t_max) or (t_min <= t_exit <= t_max)
+
+
 def _view_width(camera, loc, fwd, depth):
     # Use the projected field, including sensor fit and output aspect.
     corners = camera.view_frame(scene=scene)
@@ -400,19 +509,70 @@ def _view_width(camera, loc, fwd, depth):
     if camera.type != "PERSP":
         return None
     if not depth or depth <= 0:
-        hit, point, _, _, obj, _ = scene.ray_cast(bpy.context.evaluated_depsgraph_get(), loc, fwd)
-        if not hit or obj.hide_render:
+        clip_start = max(0.0, float(getattr(camera, "clip_start", 0.0) or 0.0))
+        clip_end = float(getattr(camera, "clip_end", 1000.0) or 1000.0)
+        if clip_end <= clip_start:
             return None
-        depth = (point - loc).dot(fwd)
+        dg = bpy.context.evaluated_depsgraph_get()
+        vis_cols = _render_visible_collections(scene.collection)
+        travelled = clip_start
+        hit_depth = None
+        for _ in range(16):
+            remaining = clip_end - travelled
+            if remaining <= 0.0:
+                break
+            hit, point, _, _, obj, _ = scene.ray_cast(dg, loc + fwd * travelled, fwd, distance=remaining)
+            if not hit or obj is None:
+                break
+            cand_depth = float((point - loc).dot(fwd))
+            if not _is_render_hidden(obj, vis_cols):
+                if cand_depth > 0.0:
+                    hit_depth = cand_depth
+                break
+            next_t = max(cand_depth, travelled) + max(1e-7, max(cand_depth, travelled) * 1e-5)
+            if next_t <= travelled or next_t >= clip_end:
+                break
+            travelled = next_t
+        if hit_depth is None:
+            return None
+        # Viewport-hidden render-visible meshes are absent from viewport ray_cast;
+        # refuse to let a visible background impersonate an occluded hero's depth.
+        for obj in scene.objects:
+            if obj.type != "MESH" or _is_render_hidden(obj, vis_cols) or obj.visible_get():
+                continue
+            if getattr(obj.data, "polygons", None) is not None and len(obj.data.polygons) == 0 and not obj.modifiers:
+                continue
+            ev = obj.evaluated_get(dg)
+            bbox = getattr(ev, "bound_box", None)
+            if not bbox:
+                continue
+            mw = ev.matrix_world
+            mins = [float("inf"), float("inf"), float("inf")]
+            maxs = [float("-inf"), float("-inf"), float("-inf")]
+            for corner in bbox:
+                wc = mw @ _Vec(corner)
+                for i in range(3):
+                    if wc[i] < mins[i]:
+                        mins[i] = wc[i]
+                    if wc[i] > maxs[i]:
+                        maxs[i] = wc[i]
+            if _ray_hits_aabb_boundary(loc, fwd, mins, maxs, clip_start, hit_depth):
+                return None
+        depth = hit_depth
     return span * depth / abs(corners[0].z) if depth > 0 else None
 
 
-prev_width = None
+def _cv(values, mean_floor):
+    if len(values) < 6:
+        return None
+    mean_v = sum(values) / len(values)
+    if mean_v <= mean_floor:
+        return None
+    var_v = sum((v - mean_v) ** 2 for v in values) / len(values)
+    return (var_v ** 0.5) / mean_v
+
+
 cam_cuts = []
-prev_cam = None
-prev_loc = None
-prev_dir = None
-prev_fr = f_start
 min_lens_mm = None
 max_lens_mm = None
 max_lens_frame = None
@@ -423,6 +583,7 @@ step = max(1, int(round(fps_val / 6.0))) if dur_s > 0 else 1
 sample_frames = list(range(f_start, f_end + 1, step))
 if sample_frames and sample_frames[-1] != f_end:
     sample_frames.append(f_end)
+samples = []
 for fr in sample_frames:
     scene.frame_set(fr)
     cam_obj = scene.camera
@@ -448,37 +609,73 @@ for fr in sample_frames:
         else:
             fdist = float(getattr(dof, "focus_distance", 0.0) or 0.0)
     width = _view_width(cam_obj.data, loc, fwd, fdist)
+    samples.append({
+        "fr": fr, "t_s": t_s, "cam": cam_obj.name, "lens_mm": lens_mm,
+        "loc": loc, "fwd": fwd, "fdist": fdist, "width": width,
+    })
+
+steps = []
+for k in range(len(samples) - 1):
+    s0, s1 = samples[k], samples[k + 1]
+    dt_s = max(1e-6, (s1["fr"] - s0["fr"]) / fps_val)
+    dloc = s1["loc"] - s0["loc"]
+    loc_jump = dloc.length
+    vel = dloc / dt_s
+    loc_rate = loc_jump / dt_s
+    dot = max(-1.0, min(1.0, s0["fwd"].dot(s1["fwd"])))
+    ang_deg = math.degrees(math.acos(dot))
+    pw, cw = s0["width"], s1["width"]
+    ref_width = min(pw, cw) if (pw and cw) else (pw or cw)
+    jump = loc_jump / ref_width if ref_width else 0.0
+    jump_rate = jump / dt_s
+    cam_changed = (s1["cam"] != s0["cam"])
+    ang_cut = (ang_deg >= 22.0 and ang_deg / dt_s >= 120.0)
+    steps.append({
+        "dt_s": dt_s, "loc_jump": loc_jump, "vel": vel, "loc_rate": loc_rate,
+        "ang_deg": ang_deg, "jump": jump, "jump_rate": jump_rate,
+        "definite_cut": (cam_changed or ang_cut),
+        "cand_trans_cut": (jump >= 0.5 and jump_rate >= 3.0),
+    })
+
+for idx, sm in enumerate(samples):
     is_cut = False
-    loc_jump = 0.0
-    ang_deg = 0.0
-    dt_s = 1.0
-    if prev_cam is not None:
-        dt_s = max(1e-6, (fr - prev_fr) / fps_val)
-        loc_jump = (loc - prev_loc).length
-        dot = max(-1.0, min(1.0, prev_dir.dot(fwd)))
-        ang_deg = math.degrees(math.acos(dot))
-        jump = loc_jump / (prev_width or width) if (prev_width or width) else 0.0
-        if (cam_obj.name != prev_cam or (jump >= 0.5 and jump / dt_s >= 3.0)
-                or (ang_deg >= 22.0 and ang_deg / dt_s >= 120.0)):
+    st = None
+    if idx > 0:
+        st = steps[idx - 1]
+        if st["definite_cut"]:
             is_cut = True
-            cam_cuts.append(round((fr - f_start) / fps_val, 2))
+        elif st["cand_trans_cut"]:
+            continuous = False
+            for nk in (idx - 2, idx):
+                if 0 <= nk < len(steps) and not steps[nk]["definite_cut"]:
+                    nb = steps[nk]
+                    if nb["loc_rate"] > 0.0 and st["loc_rate"] <= 2.0 * nb["loc_rate"]:
+                        if (st["vel"] / st["loc_rate"]).dot(nb["vel"] / nb["loc_rate"]) > 0.5:
+                            continuous = True
+                            break
+            if not continuous:
+                is_cut = True
+        if is_cut:
+            cam_cuts.append(round((sm["fr"] - f_start) / fps_val, 2))
     if is_cut:
-        cur_shot["end_s"] = t_s
+        cur_shot["end_s"] = sm["t_s"]
         shot_rows.append(cur_shot)
     if cur_shot is None or is_cut:
-        cur_shot = {"start_s": t_s, "travel": 0.0, "ang_deg": 0.0, "lenses": [],
-                    "fdists": [], "widths": [], "speeds": []}
+        cur_shot = {
+            "start_s": sm["t_s"], "end_s": sm["t_s"],
+            "travel": 0.0, "ang_deg": 0.0,
+            "lenses": [], "fdists": [], "widths": [], "steps": [],
+        }
     else:
-        cur_shot["travel"] += float(loc_jump)
-        cur_shot["ang_deg"] += float(ang_deg)
-        cur_shot["speeds"].append((jump + math.radians(ang_deg)) / dt_s)
-    cur_shot["end_s"] = t_s
-    cur_shot["lenses"].append(lens_mm)
-    if width:
-        cur_shot["widths"].append(width)
-    if fdist is not None and fdist > 0:
-        cur_shot["fdists"].append(fdist)
-    prev_cam, prev_loc, prev_dir, prev_fr, prev_width = cam_obj.name, loc, fwd, fr, width
+        cur_shot["travel"] += float(st["loc_jump"])
+        cur_shot["ang_deg"] += float(st["ang_deg"])
+        cur_shot["steps"].append((float(st["loc_jump"]), float(st["ang_deg"]), float(st["dt_s"])))
+    cur_shot["end_s"] = sm["t_s"]
+    cur_shot["lenses"].append(sm["lens_mm"])
+    if sm["width"]:
+        cur_shot["widths"].append(sm["width"])
+    if sm["fdist"] is not None and sm["fdist"] > 0:
+        cur_shot["fdists"].append(sm["fdist"])
 if cur_shot is not None:
     shot_rows.append(cur_shot)
 scene.frame_set(orig_frame)
@@ -516,18 +713,34 @@ for s in eval_shots:
     lens_delta = (max(s["lenses"]) - min(s["lenses"])) if s["lenses"] else 0.0
     fdists = sorted(s["fdists"])
     widths = sorted(s["widths"])
-    if not widths and s["travel"] > 0:
-        unresolved_scale_count += 1
-        continue
-    rel_travel = s["travel"] / widths[len(widths) // 2] if widths else 0.0
     rel_focus = (fdists[-1] - fdists[0]) / fdists[len(fdists) // 2] if fdists else 0.0
-    if rel_travel < 0.16 and s["ang_deg"] < 8.0 and lens_delta < 3.0 and rel_focus < 0.18:
+    known_non_static = (s["ang_deg"] >= 8.0 or lens_delta >= 3.0 or rel_focus >= 0.18)
+    if widths:
+        med_width = widths[len(widths) // 2]
+        rel_travel = s["travel"] / med_width
+        if rel_travel < 0.16 and not known_non_static:
+            static_shot_count += 1
+        else:
+            speeds = [(lj / med_width + math.radians(ad)) / dt for lj, ad, dt in s["steps"]]
+            cv = _cv(speeds, 1e-5)
+            if cv is not None:
+                moving_cvs.append(cv)
+    elif s["travel"] <= 1e-7 and not known_non_static:
         static_shot_count += 1
-    elif len(s["speeds"]) >= 6:
-        mean_sp = sum(s["speeds"]) / len(s["speeds"])
-        if mean_sp > 1e-5:
-            var_sp = sum((v - mean_sp) ** 2 for v in s["speeds"]) / len(s["speeds"])
-            moving_cvs.append((var_sp ** 0.5) / mean_sp)
+    else:
+        if not known_non_static:
+            unresolved_scale_count += 1
+        comp_cvs = []
+        if s["travel"] > 1e-7:
+            cv_loc = _cv([lj / dt for lj, _, dt in s["steps"]], 1e-7)
+            if cv_loc is not None:
+                comp_cvs.append(cv_loc)
+        if s["ang_deg"] >= 1.0:
+            cv_ang = _cv([math.radians(ad) / dt for _, ad, dt in s["steps"]], 1e-4)
+            if cv_ang is not None:
+                comp_cvs.append(cv_ang)
+        if comp_cvs:
+            moving_cvs.append(max(comp_cvs))
 moving_cvs.sort()
 resolved_shots = len(eval_shots) - unresolved_scale_count
 static_shot_ratio = round(static_shot_count / resolved_shots, 3) if resolved_shots else None
@@ -1463,7 +1676,8 @@ subprocess.run(
         "-frames:v", str(total_frames),
         "-r", str(CFG["fps"]),
         "-c:v", "libx264", "-preset", "fast", "-crf", str(CFG["crf"]),
-        "-pix_fmt", "yuv420p",
+        "-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+        "-color_range", "tv",
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-movflags", "+faststart",
         str(mp4_path),
