@@ -28,8 +28,20 @@ Run [mechanical_checks.py](../scripts/mechanical_checks.py) from the local Blend
 
 ```python
 from mechanical_checks import sweep
-report = sweep(["Cover", "Post", "Bolt"], [("Cover", "Post"), ("Bolt", "Cover")],
-               start=42, end=76, substeps=2)
+report = sweep(
+    ["Cover", "Post", "Bolt"],
+    [("Cover", "Post"), ("Bolt", "Cover")],
+    start=42,
+    end=76,
+    substeps=2,
+    expected_contacts=[{
+        "pair": ("Bolt", "Cover"),
+        "part": "bolt_shoulder",
+        "start": 42,
+        "end": 44,
+        "bounds": {"space": "Bolt", "min": [-0.005, -0.005, -0.002], "max": [0.005, 0.005, 0.002]},
+    }],
+)
 ```
 
-Inspect each reported overlap against its intended contact and timing. The tool samples evaluated mesh surfaces and lens-center proximity, not solid containment, near-plane coverage, optical visibility or physical loads. Check near-plane corners, opaque walls, reflections and occlusion separately. Inspect consecutive rendered frames through the narrowest passage at final framing. Rerun after path, timing or geometry changes and check the actual export. Preserve unresolved risks rather than issuing a blanket clearance claim.
+Inspect each reported overlap against its intended contact and timing. `sweep` preserves every raw hit in `surface_overlaps` alongside aggregated `collision_intervals`, `approx_world_point` coordinates and `unexpected_surface_overlaps`. Each `expected_contacts` rule requires a verifiable locator (`bounds` in `"world"` or a pair mesh's local space, and/or evaluated `face_indices`) and is evaluated per overlapping face pair so same-frame penetrations at another location stay flagged as unexpected. The tool samples evaluated mesh surfaces and lens-center proximity, not solid containment, near-plane coverage, optical visibility or physical loads. Check near-plane corners, opaque walls, reflections and occlusion separately. Inspect consecutive rendered frames through the narrowest passage at final framing. Rerun after path, timing or geometry changes and check the actual export. Preserve unresolved risks rather than issuing a blanket clearance claim.

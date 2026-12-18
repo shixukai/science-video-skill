@@ -460,8 +460,198 @@ def check_flat_backdrop_matrix():
     assert res_neg["passed"], res_neg
 
 
+def _add_two_box_mesh(name, boxes, location=(0.0, 0.0, 0.0)):
+    mesh = bpy.data.meshes.new(name)
+    verts, faces = [], []
+    for (x0, x1), (y0, y1), (z0, z1) in boxes:
+        base = len(verts)
+        for x in (x0, x1):
+            for y in (y0, y1):
+                for z in (z0, z1):
+                    verts.append((x, y, z))
+        faces.extend([
+            (base + 0, base + 1, base + 3, base + 2), (base + 4, base + 6, base + 7, base + 5),
+            (base + 0, base + 4, base + 5, base + 1), (base + 2, base + 3, base + 7, base + 6),
+            (base + 0, base + 2, base + 6, base + 4), (base + 1, base + 5, base + 7, base + 3),
+        ])
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = location
+    obj.data.materials.append(make_clean_material(name + "_Mat"))
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def check_sweep_intervals_and_expected_contacts():
+    # Verify per-face-pair verifiable region/face constraints, same-frame multi-region
+    # penetration detection, consecutive intervals, approx_world_point, and raw hit retention.
+    scene, cam = reset_scene(1, 9, 30)
+    cam.location = (0.0, 2.0, 8.0)
+    cam.rotation_euler = (0.0, 0.0, 0.0)
+    # FixedStop has two distinct regions in one mesh: expected lower stop (y=0) and upper flange (y=4).
+    target = _add_two_box_mesh(
+        "FixedStop",
+        [((-0.5, 0.5), (-0.5, 0.5), (-0.5, 0.5)), ((-0.1, 0.5), (3.5, 4.5), (-0.5, 0.5))],
+    )
+    arm = _add_two_box_mesh(
+        "MovingArm",
+        [((-0.5, 0.5), (-0.4, 0.4), (-0.4, 0.4)), ((-0.5, 0.5), (3.6, 4.4), (-0.4, 0.4))],
+        location=(-2.0, 0.0, 0.0),
+    )
+    # Frame 1: clear. Frame 2: touches ONLY expected lower stop (y=0).
+    # Frame 3: touches BOTH expected lower stop (y=0) AND unexpected upper flange (y=4) on the SAME frame!
+    # Frame 4..5: clear. Frame 6..7: touches lower stop OUTSIDE expected frame window [2, 3]. Frame 8..9: clear.
+    for frame, x in ((1, -2.0), (2, -0.8), (3, -0.3), (4, -2.0), (6, -0.8), (7, -0.8), (8, -2.0)):
+        arm.location = (x, 0.0, 0.0)
+        arm.keyframe_insert(data_path="location", frame=frame)
+    set_cam_interp(arm, "CONSTANT")
+    scene.frame_set(1)
+    report = sweep(
+        [target.name, arm.name],
+        [(target.name, arm.name)],
+        start=1,
+        end=9,
+        substeps=1,
+        expected_contacts=[{
+            "pair": (arm.name, target.name),
+            "part": "lower_stop_face",
+            "start": 2,
+            "end": 3,
+            "bounds": {"space": target.name, "min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0]},
+        }],
+    )
+    # Raw surface_overlaps preserves ALL four hit frames (2, 3, 6, 7).
+    assert [hit["frame"] for hit in report["surface_overlaps"]] == [2.0, 3.0, 6.0, 7.0], report
+    hit2, hit3, hit6, hit7 = report["surface_overlaps"]
+    assert hit2["expected"] is True and hit2["unexpected_face_pair_count"] == 0 and hit2["expected_face_pair_count"] > 0, hit2
+    assert hit2["matched_expected_contacts"][0]["part"] == "lower_stop_face", hit2
+    # Frame 3 has expected lower contact AND unexpected upper-flange contact at y≈4 on the SAME frame.
+    assert hit3["expected"] is False and hit3["expected_face_pair_count"] > 0 and hit3["unexpected_face_pair_count"] > 0, hit3
+    assert 3.0 <= hit3["unexpected_approx_world_point"][1] <= 5.0, hit3
+    assert hit6["expected"] is False and hit7["expected"] is False, (hit6, hit7)
+    # Unexpected lists catch frame 3 (localized at y≈4) and interval 6..7 (outside time window, y≈0).
+    assert [hit["frame"] for hit in report["unexpected_surface_overlaps"]] == [3.0, 6.0, 7.0], report
+    assert 3.0 <= report["unexpected_surface_overlaps"][0]["approx_world_point"][1] <= 5.0, report["unexpected_surface_overlaps"]
+    assert len(report["collision_intervals"]) == 2, report["collision_intervals"]
+    assert (report["collision_intervals"][0]["start_frame"], report["collision_intervals"][0]["end_frame"],
+            report["collision_intervals"][0]["all_expected"], report["collision_intervals"][0]["any_expected"]) == (2.0, 3.0, False, True), report["collision_intervals"]
+    assert len(report["unexpected_collision_intervals"]) == 2, report["unexpected_collision_intervals"]
+    assert (report["unexpected_collision_intervals"][0]["start_frame"],
+            report["unexpected_collision_intervals"][0]["end_frame"]) == (3.0, 3.0), report["unexpected_collision_intervals"]
+    assert (report["unexpected_collision_intervals"][1]["start_frame"],
+            report["unexpected_collision_intervals"][1]["end_frame"]) == (6.0, 7.0), report["unexpected_collision_intervals"]
+
+    # Verify evaluated face_indices constraint separates lower box faces (0..5) from upper box faces (6..11).
+    report_faces = sweep(
+        [target.name, arm.name],
+        [(target.name, arm.name)],
+        start=2,
+        end=3,
+        substeps=1,
+        expected_contacts=[{
+            "pair": (target.name, arm.name),
+            "part": "lower_stop_faces",
+            "start": 2,
+            "end": 3,
+            "face_indices": {target.name: [0, 1, 2, 3, 4, 5]},
+        }],
+    )
+    assert [hit["expected"] for hit in report_faces["surface_overlaps"]] == [True, False], report_faces
+    assert [hit["frame"] for hit in report_faces["unexpected_surface_overlaps"]] == [3.0], report_faces
+    assert 3.0 <= report_faces["unexpected_surface_overlaps"][0]["approx_world_point"][1] <= 5.0, report_faces
+
+    # Singular transform on the reference space mesh cannot localize -> must fail closed (remain unexpected).
+    target.scale = (1.0, 1.0, 0.0)
+    scene.frame_set(1)
+    report_sing = sweep(
+        [target.name, arm.name],
+        [(target.name, arm.name)],
+        start=2,
+        end=2,
+        substeps=1,
+        expected_contacts=[{
+            "pair": (arm.name, target.name),
+            "part": "lower_stop_face",
+            "start": 2,
+            "end": 2,
+            "bounds": {"space": target.name, "min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0]},
+        }],
+    )
+    assert len(report_sing["unexpected_surface_overlaps"]) == 1 and report_sing["surface_overlaps"][0]["expected"] is False, report_sing
+
+    # Exact triangle-triangle intersection bounds test (AABB overlap center (8,5,0) lies
+    # outside real intersection segment x=8, z=0, y in [1,2]).
+    scene, cam = reset_scene(1, 1, 30)
+    cam.location = (5.0, 5.0, 10.0)
+    cam.rotation_euler = (0.0, 0.0, 0.0)
+
+    def _add_single_tri(name, verts):
+        m = bpy.data.meshes.new(name)
+        m.from_pydata(verts, [], [(0, 1, 2)])
+        m.update()
+        o = bpy.data.objects.new(name, m)
+        o.data.materials.append(make_clean_material(name + "_Mat"))
+        scene.collection.objects.link(o)
+        return o
+
+    _add_single_tri("TriA", [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (0.0, 10.0, 0.0)])
+    _add_single_tri("TriB", [(8.0, 1.0, -1.0), (8.0, 1.0, 1.0), (8.0, 9.0, 0.0)])
+    scene.frame_set(1)
+    # 1) Bounds around AABB center y in [4,6] must REJECT (real segment is y in [1,2]).
+    r_false_aabb = sweep(
+        ["TriA", "TriB"], [("TriA", "TriB")], start=1, end=1,
+        expected_contacts=[{
+            "pair": ("TriA", "TriB"), "part": "wrong_y_band", "start": 1, "end": 1,
+            "bounds": {"space": "world", "min": [7.99, 4.0, -0.01], "max": [8.01, 6.0, 0.01]},
+        }],
+    )
+    assert r_false_aabb["surface_overlaps"][0]["expected"] is False, r_false_aabb
+    assert len(r_false_aabb["unexpected_surface_overlaps"]) == 1, r_false_aabb
+    assert r_false_aabb["surface_overlaps"][0]["approx_world_point"] == [8.0, 1.5, 0.0], r_false_aabb
+
+    # 2) Bounds covering exact intersection segment y in [0.99, 2.01] must ACCEPT.
+    r_exact = sweep(
+        ["TriA", "TriB"], [("TriA", "TriB")], start=1, end=1,
+        expected_contacts=[{
+            "pair": ("TriA", "TriB"), "part": "real_segment", "start": 1, "end": 1,
+            "bounds": {"space": "world", "min": [7.99, 0.99, -0.01], "max": [8.01, 2.01, 0.01]},
+        }],
+    )
+    assert r_exact["surface_overlaps"][0]["expected"] is True, r_exact
+    assert r_exact["unexpected_surface_overlaps"] == [], r_exact
+
+    # 3) Bounds covering only part of segment y in [0.99, 1.5] must REJECT (partial overflow).
+    r_partial = sweep(
+        ["TriA", "TriB"], [("TriA", "TriB")], start=1, end=1,
+        expected_contacts=[{
+            "pair": ("TriA", "TriB"), "part": "partial_segment", "start": 1, "end": 1,
+            "bounds": {"space": "world", "min": [7.99, 0.99, -0.01], "max": [8.01, 1.5, 0.01]},
+        }],
+    )
+    assert r_partial["surface_overlaps"][0]["expected"] is False, r_partial
+    assert len(r_partial["unexpected_surface_overlaps"]) == 1, r_partial
+
+    # 4) Coplanar exact intersection helper + fail-closed unproven intersection check.
+    from mathutils import Vector
+    from mechanical_checks import _tri_pair_matches_spec, _tri_tri_intersection_points
+
+    cop_pts = _tri_tri_intersection_points(
+        (Vector((0.0, 0.0, 0.0)), Vector((4.0, 0.0, 0.0)), Vector((0.0, 4.0, 0.0))),
+        (Vector((1.0, 0.0, 0.0)), Vector((3.0, 0.0, 0.0)), Vector((1.0, 2.0, 0.0))),
+    )
+    assert cop_pts and len(cop_pts) == 3, cop_pts
+    full_spec = {"bounds": {"space": "world", "min": [0.99, -0.01, -0.01], "max": [3.01, 2.01, 0.01]}}
+    part_spec = {"bounds": {"space": "world", "min": [0.99, -0.01, -0.01], "max": [2.0, 2.01, 0.01]}}
+    assert _tri_pair_matches_spec(full_spec, "A", "B", 0, 0, cop_pts, {}) is True
+    assert _tri_pair_matches_spec(part_spec, "A", "B", 0, 0, cop_pts, {}) is False
+    # Unproven intersection (None) must fail closed for bounds rules.
+    assert _tri_pair_matches_spec(full_spec, "A", "B", 0, 0, None, {}) is False
+
+
 def check():
     check_existing_smoke()
+    check_sweep_intervals_and_expected_contacts()
     check_linear_dolly_and_uneven_depth_pan()
     check_raycast_visibility_guards()
     check_unknown_scale_linear_motion()

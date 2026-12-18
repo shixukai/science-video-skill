@@ -331,7 +331,7 @@
     {
       "owner_id": "visual",
       "file": "references/precision-product-rendering.md",
-      "sha256": "eb25afed26d492188d4b50ae255f0b3f457b2f3b00f2ffa297e478cf405416e3",
+      "sha256": "2d4d36a7e05e1d38797f738f84c58cc1d1fa324fa2acc6d558289974b865ad04",
       "anchors": [
         "precision-product-photography-in-controlled-3d",
         "precision-studio",
@@ -477,7 +477,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "35f2ddb360c48c29304780e806f6c7f72e24d4e4284d7ea91da1bdcd63c3636f",
+      "sha256": "44451b447b6b2578137490103a484b9a6fe56a4783818e76ff7d165fbcdd1b26",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft",
         "scope-of-asset-only-tasks",
@@ -534,7 +534,7 @@
     {
       "owner_id": "engineering",
       "file": "references/mechanical-kinematics.md",
-      "sha256": "4e234e7829cf1b94d0a127eca06e1d21a8346c97914eff711b7d2e67705a1bf9",
+      "sha256": "273f61ddc96c09dbd966ae18216ddb2c888297fb6e57c5efcf830a21a1847d29",
       "anchors": [
         "working-mechanisms",
         "what-is-actually-known",
@@ -546,7 +546,7 @@
     {
       "owner_id": "engineering",
       "file": "references/mechanical-cinematography.md",
-      "sha256": "600c780e3fdd8e1e8cb4f386eae49e26eff7d44e77bc192e1515e650be71a1ba",
+      "sha256": "d685baf47b8ea89a0bda42c3d1d32f591569505b423a3e14dbe0a83fd50dbbf0",
       "anchors": [
         "directing-a-mechanical-journey",
         "give-the-viewer-a-path",
@@ -558,7 +558,7 @@
     {
       "owner_id": "engineering",
       "file": "references/exploded-view.md",
-      "sha256": "027fb1e1fdf570ed44fde125bc3c826b46dd681a89670212efe94d396661e875",
+      "sha256": "d6c231fa431198767981c55cda83d1a824e091a7f5553f551b16ce3d90f54987",
       "anchors": [
         "selecting-and-staging-a-mechanical-reveal",
         "choose-the-least-disruptive-view",
