@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "bright-nature-series",
-  "version": "2.5.2",
+  "version": "2.6.0",
   "status": "working_baseline",
   "adoption_scope": "Guidance and implementation defaults; not media, motion, science, platform or publication approval.",
   "editorial_positioning": {
@@ -13,7 +13,7 @@
     ]
   },
   "design": {
-    "direction": "Visual-first science videos — never illustrated audiobooks or procedural toy-block schematics. Route strictly by physical morphology and commission, with layered 2.5D environments (>= 2 distinct near/far setting layers per body shot, distinct from the subject; explicit user-authorized scoped downgrade required for any exception) as the mandatory body-shot default across ALL routes: (A) hard-surface rigid mechanisms (valves, locks, ratchets, levers, gears, switches) use Controlled 3D (Blender + Colab Cycles) with verified high-poly CAD/glTF hosts staged inside layered 2.5D environments with sculpted high-contrast subject lighting on the 3D cutaway; (B) natural fluids, weather, and everyday real-life contrasts use Google Flow / Gemini API cloud realism (1080p) + clean 2D precision vector annotations inside layered 2.5D settings; (C) invisible physical fields (acoustics, thermodynamics, phase change, EM) combine realistic host footage (Google Flow / local realism) with CG optical field layers (route-compatible particle-density/volumetric shaders or 2D precision wave/thermal overlays) inside layered 2.5D environments — NEVER solid plastic tubes/noodles, egg-head mannequins, white soap-bar appliances, standalone dark-studio fallbacks without downgrade approval, or cheap procedural checkerboard toy rooms. Series covers are decoupled from body brightness and locked strictly to the unified dark high-contrast baseline (dark_terracotta / dark_ocean_gold, upper-left luma <= 0.22).",
+    "direction": "Visual-first science videos — never illustrated audiobooks or procedural toy-block schematics. Route strictly by physical morphology and commission, with layered 2.5D environments (>= 2 distinct near/far setting layers per body shot, distinct from the subject; explicit user-authorized scoped downgrade required for any exception) as the mandatory body-shot default across ALL routes: (A) hard-surface rigid mechanisms (valves, locks, ratchets, levers, gears, switches) use Controlled 3D (Blender + Colab Cycles) with verified high-poly CAD/glTF hosts staged inside layered 2.5D environments with sculpted high-contrast subject lighting on the 3D cutaway; (B) natural fluids, weather, and everyday real-life contrasts use Google Flow / Gemini API cloud realism (1080p) + clean 2D precision vector annotations inside layered 2.5D settings; (C) invisible physical fields (acoustics, thermodynamics, phase change, EM) combine realistic host footage (Google Flow / local realism) with CG optical field layers (route-compatible particle-density/volumetric shaders or 2D precision wave/thermal overlays) inside layered 2.5D environments — NEVER solid plastic tubes/noodles, egg-head mannequins, white soap-bar appliances, unanchored studio substitutes, or cheap procedural checkerboard toy rooms. Series covers are decoupled from body brightness and locked strictly to the unified dark high-contrast baseline (dark_terracotta / dark_ocean_gold, upper-left luma <= 0.22).",
     "design_board": "project_specific_board_based_on_selected_style",
     "design_board_scope": "record the actual current board version/hash and reviewed scope; palettes and art guides set direction only",
     "lighting_material_standard": {
@@ -27,9 +27,9 @@
       "material_identity_and_scientific_colors_preserved": true,
       "review": "existing_G3_and_G5_actual_media; statistics_and_parameters_do_not_approve_appearance",
       "palette_start_points": "../assets/style/bright-premium-palettes.json",
-      "composition": "specific_observation_target; causal_context_preserving_framing_28_to_60mm; color_roles; meaningful_depth; authentic_real_world_environment_in_depth_of_field; no_texture_or_bright_spot_competition",
+      "composition": "specific_observation_target; framing_relative_to_feature_scale; color_roles; meaningful_depth; recognizable_host_and_support; no_texture_or_bright_spot_competition",
       "cleanliness": "diagnose_sampling_grain_fireflies_shader_texture_aliasing_denoise_and_encoding_separately; no_default_film_grain",
-      "background_value": "layered_2_5d_environments_plus_real_world_host_anchor_and_sculpted_subject_lighting; unified_dark_series_covers; zero_flat_void_backdrops; zero_standalone_studio_cutaways_without_user_downgrade; zero_toy_primitive_rooms",
+      "background_value": "layered_2_5d_environments_plus_real_world_host_anchor_and_sculpted_subject_lighting; unified_dark_series_covers; zero_flat_void_backdrops; precision_studio_with_physical_support_and_depth; zero_toy_primitive_rooms",
       "lighting": "shape_with_key_light; fill_only_needed_structure; control_spill_and_reflection_shapes; preserve_shadows_blacks_and_highlight_detail; no_background_or_global_exposure_brightness_substitute",
       "low_light_observation": "preserve_actual_scientific_observation_conditions; do_not_add_light_that_changes_the_explained_phenomenon"
     }
@@ -99,6 +99,11 @@
         "production_project": "Blender",
         "required_operation": "actual_scene_animation_and_render",
         "modality": "controlled_3d",
+        "precision_studio": {
+          "guide": "references/precision-product-rendering.md#precision-studio",
+          "environment": "layered",
+          "requires_host_and_support": true
+        },
         "includes_photorealistic_3d": true,
         "ai_failure_trial_required": false,
         "engine_selection": "Blender_for_controlled_3d_with_optional_vork_support_where_allowed",
@@ -134,8 +139,7 @@
             "require_physical_wall_thickness": true,
             "require_weighted_normals_or_edge_split": true,
             "scene_triangle_screening_floor": 50000,
-            "storytelling_lens_mm_range": [28, 60],
-            "max_camera_lens_warning_mm": 75,
+            "size_reference": "Use verified dimensions for fine mechanisms. Chamfer, fillet and gap ranges are illustrative for larger hardware.",
             "screening_is_not_visual_acceptance": true
           },
           "neural_3d_boundary": "organic_crinkled_soft_or_matte_props_only; never_glossy_cnc_metals_or_optical_glass",

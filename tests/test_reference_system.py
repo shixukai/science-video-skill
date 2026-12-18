@@ -95,6 +95,27 @@ class ReferenceSystemTests(unittest.TestCase):
     def test_duplicate_responsibility(self):
         self.edit("indexes/rule-owners.json", lambda d: d["owners"][1]["owns"].append(d["owners"][0]["owns"][0]))
         self.errors("multiple owners")
+    def test_mechanical_guides_have_one_canonical_home_and_entry_point(self):
+        owners = json.loads((self.root / "indexes/rule-owners.json").read_text(encoding="utf-8"))["owners"]
+        entry = (self.root / "SKILL.md").read_text(encoding="utf-8")
+        for name in ("mechanical-kinematics", "exploded-view", "mechanical-cinematography",
+                     "precision-product-rendering"):
+            guide = f"references/{name}.md"
+            self.assertIn(f"({guide})", entry)
+            self.assertTrue((self.root / guide).is_file())
+            self.assertEqual([o["id"] for o in owners if guide in o.get("supporting_files", [])],
+                             ["visual" if name == "precision-product-rendering" else "engineering"])
+
+    def test_duplicate_guide_owner(self):
+        self.edit("indexes/rule-owners.json", lambda d: d["owners"][0].setdefault(
+            "supporting_files", []).append("references/mechanical-kinematics.md"))
+        self.errors("supporting files must have one owner")
+
+    def test_precision_studio_preserves_the_environment(self):
+        self.edit("config/series-profile.json", lambda d: d["video_generation"]["style_routing"][
+            "three_d_animation"]["precision_studio"].update(environment="flat"))
+        self.errors("precision studio requires")
+
     def test_missing_owner(self):
         self.edit("indexes/rule-owners.json", lambda d: d["owners"].pop())
         self.errors("complete responsibility owners")

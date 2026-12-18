@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "c47f61f6ff0f39c5cb5ce186b948143cc7eec06eae390cb79519feb1a03d7045",
+      "sha256": "5fcb7bbbeb268da00558985f027d29bdcbe739193b1f163471a183c6eae341bf",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -196,7 +196,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "56e6f516d06c541978e847e70fc68511a9b83656c3a2a58890d1935edefe8423",
+      "sha256": "2d44ddadf8eb9b74a584223776ef438f66c6495b20da3472dfdc753ce956647e",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
@@ -242,7 +242,7 @@
     {
       "owner_id": "visual",
       "file": "references/animation-scene-design.md",
-      "sha256": "c545a896866c7e2717952d44e2eebab41a639afe9fc54f9c7401389d164550b9",
+      "sha256": "b132329c8bd6be26ed35daedaeb98f73d1cce732e524365ca772783f899c6ace",
       "anchors": [
         "animation-scene-design-from-physical-state-to-complete-shots",
         "diagnose-what-is-missing-first",
@@ -277,7 +277,7 @@
     {
       "owner_id": "visual",
       "file": "references/art-direction.md",
-      "sha256": "20c92e4d1bac6e028a856a46d7ed48e99512746bb22a381018b0fee93f1de21b",
+      "sha256": "3831a50bba622dcf59b72c2c74dd454decd3470795f2a1553ad65af6fd590f81",
       "anchors": [
         "professional-art-direction-and-clean-rendering",
         "bright-style-and-premium-materials",
@@ -329,9 +329,19 @@
       ]
     },
     {
+      "owner_id": "visual",
+      "file": "references/precision-product-rendering.md",
+      "sha256": "eb25afed26d492188d4b50ae255f0b3f457b2f3b00f2ffa297e478cf405416e3",
+      "anchors": [
+        "precision-product-photography-in-controlled-3d",
+        "precision-studio",
+        "direct-the-finish"
+      ]
+    },
+    {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "111a1304e7ec5deae98739866be3e823d7c4df6fe4541b0de9964133ec4d4432",
+      "sha256": "b162d1689768e922316cbf63b3c35fdc01bb619e66b94ba85f1f3c120c255c67",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",
@@ -355,7 +365,7 @@
     {
       "owner_id": "shotbook",
       "file": "references/shotbook.md",
-      "sha256": "7dd0945e421f268ce7dc113da8e36a017601ec0e4bdb8635e844cdaf8f58e523",
+      "sha256": "2ecf68dba13a8df3aec18a5029c4125cce92c86b09cbf4a5a095c7e1d4c0161a",
       "anchors": [
         "from-finished-audio-to-verifiable-per-shot-records",
         "audio-first-without-sacrificing-the-picture",
@@ -374,7 +384,7 @@
     {
       "owner_id": "quality",
       "file": "references/quality-acceptance.md",
-      "sha256": "1ca57dcd7c593051a7c98ef8e1e7654088b8d28056c2a44e476663e0bc32c2a1",
+      "sha256": "9015b814a12dde3ec3246e638fbc7c98bf15dd1e401a83956005136c4aa7fe02",
       "anchors": [
         "quality-acceptance-references-behavior-evidence-and-return-conditions",
         "establish-traceable-references-first",
@@ -467,18 +477,19 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "8b8f1a7661804eb447a765fc3ca46b4c829ecc5370d03d9a5a664b817fa6e0db",
+      "sha256": "35f2ddb360c48c29304780e806f6c7f72e24d4e4284d7ea91da1bdcd63c3636f",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft",
         "scope-of-asset-only-tasks",
+        "mechanical-production",
         "high-poly-industrial-modeling-standard-for-colab-3d",
         "real-life-grounded-provenance-draw-scenes-from-real-life-never-imaginary-void-sets",
-        "cinema-grade-blender-visual-richness-replicating-live-action-magnetism-in-cycles",
-        "motivated-camera-choreography--eased-physical-timing-ban-dead-tripods--global-linear",
+        "camera-and-timing-in-cycles",
+        "motivated-camera-choreography--eased-physical-timing",
         "mandatory-captioned-sentence-to-keyframe-beat-review-before-full-colab-render",
         "voice-locked-timeline-shot-distinctness-native-916-cameras-and-sharded-colab-renders",
         "physical-state-integrity-f-curve-semantics-and-pre-colab-numerical-audit",
-        "actual-execution-of-bright-lighting-and-materials",
+        "lighting-and-materials-in-cycles",
         "blender-backgrounds-and-spatial-completion",
         "scene-logic-and-assembly-continuity",
         "character-rigging-motion-capture-and-lip-sync",
@@ -511,13 +522,48 @@
     {
       "owner_id": "engineering",
       "file": "references/visual-gate.md",
-      "sha256": "537085837aae068cdf43df4c0359ffc198a728062b1c5c636b107184f580dfac",
+      "sha256": "60633d90d8fdd19c3839c8f3fb0b20854814737af5b404d99c5c576864fd67c4",
       "anchors": [
         "mandatory-visual-review-for-mechanical-3d",
         "before-spending-gpu-time",
         "first-frame-host-check",
         "independent-review-before-presentation",
         "approval-and-invalidation"
+      ]
+    },
+    {
+      "owner_id": "engineering",
+      "file": "references/mechanical-kinematics.md",
+      "sha256": "4e234e7829cf1b94d0a127eca06e1d21a8346c97914eff711b7d2e67705a1bf9",
+      "anchors": [
+        "working-mechanisms",
+        "what-is-actually-known",
+        "drive-the-assembled-state",
+        "reusable-checks",
+        "motion-and-sound-share-events"
+      ]
+    },
+    {
+      "owner_id": "engineering",
+      "file": "references/mechanical-cinematography.md",
+      "sha256": "600c780e3fdd8e1e8cb4f386eae49e26eff7d44e77bc192e1515e650be71a1ba",
+      "anchors": [
+        "directing-a-mechanical-journey",
+        "give-the-viewer-a-path",
+        "camera-marks",
+        "example-direction",
+        "optional-loop"
+      ]
+    },
+    {
+      "owner_id": "engineering",
+      "file": "references/exploded-view.md",
+      "sha256": "027fb1e1fdf570ed44fde125bc3c826b46dd681a89670212efe94d396661e875",
+      "anchors": [
+        "selecting-and-staging-a-mechanical-reveal",
+        "choose-the-least-disruptive-view",
+        "separate-display-from-operation",
+        "clearance-and-contact"
       ]
     },
     {

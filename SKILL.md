@@ -21,9 +21,11 @@ Honor the commissioned route. Otherwise select by the phenomenon the viewer must
 
 | What the film needs | Route and references |
 | --- | --- |
-| Rigid parts, contact, force transmission or an exact mechanical comparison | `controlled_3d`. Use [Blender modeling](references/engineering-blender.md), [scene design](references/animation-scene-design.md), [materials](references/material-rendering.md), [execution](references/blender-execution.md), [Colab routing](references/tool-routing.md#colab-cli-and-remote-gpu-integration) and the [visual gate](references/visual-gate.md). For in-scene text follow [spatial typography](references/spatial-typography.md). |
+| Rigid parts, contact, force transmission or an exact mechanical comparison | `controlled_3d`. Use [Blender and mechanical production](references/engineering-blender.md#mechanical-production), [scene design](references/animation-scene-design.md), [execution](references/blender-execution.md), [Colab routing](references/tool-routing.md#colab-cli-and-remote-gpu-integration) and the [visual gate](references/visual-gate.md). For in-scene text follow [spatial typography](references/spatial-typography.md). |
 | Weather, fluids, living behavior or everyday realism. For unseen fields, combine the host with an optically credible or 2D explanation | `google_flow`. Use [Flow or the Gemini API CLI](references/google-flow-production.md), [realistic direction](references/realistic-direction.md) and [precision annotations](references/annotation-style.md) as needed. Keep Blender, local-model and local assembly guides out of this route. |
 | Commissioned local realistic production | `local_realistic`. Use [tool routing](references/tool-routing.md), [local generation](references/ai-generated-video.md), [realism checks](references/realistic-production.md) and [direction](references/realistic-direction.md). |
+
+For mechanical `controlled_3d` shots read only the applicable guides. Validate the [working mechanism](references/mechanical-kinematics.md) before choreographing a [section or exploded view](references/exploded-view.md). Use [mechanical cinematography](references/mechanical-cinematography.md) for spatial journeys and optional loops, [precision product photography](references/precision-product-rendering.md) for fine finishes or a dark, supported studio treatment.
 
 ## Production sequence
 

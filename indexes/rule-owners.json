@@ -116,6 +116,7 @@
         "color-depth-and-clean-render-art-direction",
         "necessary-spatial-3d-body-typography",
         "general-3d-material-rendering",
+        "precision-product-photography",
         "non-text-visual-pointing-and-widescreen-framing"
       ],
       "supporting_files": [
@@ -124,7 +125,8 @@
         "references/art-direction.md",
         "assets/style/bright-premium-palettes.json",
         "references/spatial-typography.md",
-        "references/material-rendering.md"
+        "references/material-rendering.md",
+        "references/precision-product-rendering.md"
       ]
     },
     {
@@ -201,6 +203,8 @@
         "shared-library-standing-authorization",
         "deduplicated-asset-catalog-and-reuse-first",
         "exploded-view-and-cutaway-selection",
+        "assembled-mechanism-kinematics",
+        "mechanical-camera-paths-and-loops",
         "character-rigging-mocap-and-lipsync",
         "complete-cycle-animation-repair",
         "colab-high-poly-industrial-modeling",
@@ -208,7 +212,10 @@
       ],
       "supporting_files": [
         "references/blender-execution.md",
-        "references/visual-gate.md"
+        "references/visual-gate.md",
+        "references/mechanical-kinematics.md",
+        "references/mechanical-cinematography.md",
+        "references/exploded-view.md"
       ]
     },
     {

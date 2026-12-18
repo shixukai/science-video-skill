@@ -146,6 +146,8 @@ Keep all manifest files episode-relative and verify that concatenated segment in
 
 ## Listen separately to source audio and the final mix
 
+For controlled 3D, check the [mechanical event timeline](mechanical-kinematics.md#motion-and-sound-share-events) against the approved voice and decoded mix. Let the ear locate a release or stop without covering the words.
+
 Bind actual source listening in `narration.source_listen_review` (checking mispronunciations, swallowed causal words, tone/phrasing, and seams). For the final export, complete normal-speed listening in `qa.audio.listening` on **both headphones and phone speaker** (checking speech priority, room tone, clean transients, and no music masking). Missing listening capability stays honestly `pending` — ASR, waveforms, and LUFS numbers never pass listening.
 
 ## Whole-episode narration continuity

@@ -131,12 +131,19 @@ def check(root):
         need({o["id"] for o in owners} == OWNER_IDS and len(owners) == len(OWNER_IDS), "complete responsibility owners required")
         assigned = []
         owner_files = []
+        supporting = []
         for o in owners:
             p = local_path(root, root, o["file"])
             need(p.is_file() and p.suffix == ".md", "owner file missing")
             owner_files.append(str(p))
             need(bool(o["owns"]), "owner has no responsibility")
             assigned += o["owns"]
+            for target in o.get("supporting_files", []):
+                guide = local_path(root, root, target)
+                need(guide.is_file(), "supporting file missing: " + target)
+                supporting.append(str(guide))
+        need(len(supporting) == len(set(supporting)) and not set(supporting).intersection(owner_files),
+             "supporting files must have one owner and cannot duplicate a primary file")
         need(len(owner_files) == len(set(owner_files)), "duplicate owner file")
         need(len(assigned) == len(set(assigned)), "responsibility has multiple owners")
 
@@ -251,6 +258,11 @@ def check(root):
              and "dark_industrial_studio_cutaways" not in bg_val,
              "lighting_material_standard.background_value must enforce layered 2.5D environments and ban standalone studio cutaway defaults")
         td_route = profile.get("video_generation", {}).get("style_routing", {}).get("three_d_animation", {})
+        studio = td_route.get("precision_studio")
+        need(isinstance(studio, dict) and studio.get("environment") == "layered"
+             and studio.get("requires_host_and_support") is True
+             and studio.get("guide") == "references/precision-product-rendering.md#precision-studio",
+             "precision studio requires a layered environment and a supported host")
         colab_3d = td_route.get("colab_3d_default", {})
         colab_geo = colab_3d.get("geometry_standards", {}) if isinstance(colab_3d, dict) else {}
         colab_cyc = colab_3d.get("cycles_defaults", {}) if isinstance(colab_3d, dict) else {}

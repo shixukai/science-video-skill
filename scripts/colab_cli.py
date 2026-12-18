@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import inspect
 import json
 import ntpath
 import os
@@ -46,7 +47,8 @@ NON_RT_DATACENTER_GPUS = {"A100", "H100", "T4"}
 DEFAULT_BLENDER_LINUX_URL = "https://download.blender.org/release/Blender4.5/blender-4.5.10-linux-x64.tar.xz"
 MODELING_PROFILE_HIGH_POLY = "high_poly_industrial_v1"
 MODELING_PROFILES = ("high_poly_industrial", "custom")
-DEFAULT_MIN_SCENE_TRIANGLES = 25000
+DEFAULT_MIN_SCENE_TRIANGLES = 50000
+MACRO_REVIEW_MM = visual_gate.MACRO_REVIEW_MM
 DEFAULT_ADAPTIVE_THRESHOLD = 0.015
 DEFAULT_DENOISING_INPUT_PASSES = "RGB_ALBEDO_NORMAL"
 SESSION_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -193,6 +195,15 @@ def _check_box_hero(obj, mesh, tri_count):
     return None
 
 
+def _flat_backdrop(obj, mesh):
+    # Judge evaluated curvature. A curved cyclorama and a densely subdivided
+    # flat card can both be called "Studio_Sweep".
+    if not _FAKE_BACKDROP_RE.search(obj.name) or not mesh.polygons:
+        return False
+    normal = mesh.polygons[0].normal
+    return all(abs(normal.dot(face.normal)) > 0.9999 for face in mesh.polygons)
+
+
 def _scene_bbox_diag(objs):
     mins = [float("inf"), float("inf"), float("inf")]
     maxs = [float("-inf"), float("-inf"), float("-inf")]
@@ -232,7 +243,6 @@ frame0_vis_objs = []
 for obj in scene.objects:
     if obj.type != "MESH" or obj.hide_render:
         continue
-    frame0_vis_objs.append(obj)
     obj_eval = obj.evaluated_get(depsgraph)
     mesh = obj_eval.to_mesh()
     try:
@@ -241,11 +251,14 @@ for obj in scene.objects:
         smooth_count = sum(1 for poly in mesh.polygons if poly.use_smooth)
         smooth_ratio = round(smooth_count / poly_count, 4) if poly_count else 1.0
         box_hit = _check_box_hero(obj, mesh, tri_count)
+        flat = _flat_backdrop(obj, mesh)
     finally:
         obj_eval.to_mesh_clear()
 
-    if _FAKE_BACKDROP_RE.search(obj.name) and tri_count <= 256:
+    if flat:
         fake_backdrops[obj.name] = {"name": obj.name, "frame": int(scene.frame_current), "triangle_count": tri_count}
+    else:
+        frame0_vis_objs.append(obj)
     if box_hit is not None:
         box_hit["frame"] = int(scene.frame_current)
         box_heroes[obj.name] = box_hit
@@ -326,16 +339,18 @@ if f_end > f_start:
         for obj in scene.objects:
             if obj.type != "MESH" or obj.hide_render:
                 continue
-            b_vis.append(obj) if not _FAKE_BACKDROP_RE.search(obj.name) else None
             oe = obj.evaluated_get(dg_b)
             me = oe.to_mesh()
             try:
                 tc = sum(max(1, len(poly.loop_indices) - 2) for poly in me.polygons)
                 box_hit = None if obj.name in box_heroes else _check_box_hero(obj, me, tc)
+                flat = _flat_backdrop(obj, me)
             finally:
                 oe.to_mesh_clear()
             b_tris += tc
-            if obj.name not in fake_backdrops and _FAKE_BACKDROP_RE.search(obj.name) and tc <= 256:
+            if not flat:
+                b_vis.append(obj)
+            elif obj.name not in fake_backdrops:
                 fake_backdrops[obj.name] = {"name": obj.name, "frame": bf, "triangle_count": tc}
             if box_hit is not None:
                 box_hit["frame"] = bf
@@ -376,6 +391,23 @@ body_scene_persistence = {
     "environment_vanished": env_vanished,
 }
 
+def _view_width(camera, loc, fwd, depth):
+    # Use the projected field, including sensor fit and output aspect.
+    corners = camera.view_frame(scene=scene)
+    span = max(v.x for v in corners) - min(v.x for v in corners)
+    if camera.type == "ORTHO":
+        return span
+    if camera.type != "PERSP":
+        return None
+    if not depth or depth <= 0:
+        hit, point, _, _, obj, _ = scene.ray_cast(bpy.context.evaluated_depsgraph_get(), loc, fwd)
+        if not hit or obj.hide_render:
+            return None
+        depth = (point - loc).dot(fwd)
+    return span * depth / abs(corners[0].z) if depth > 0 else None
+
+
+prev_width = None
 cam_cuts = []
 prev_cam = None
 prev_loc = None
@@ -398,11 +430,11 @@ for fr in sample_frames:
         continue
     used_cams[cam_obj.name] = cam_obj
     t_s = round((fr - f_start) / fps_val, 3)
-    lens_mm = float(getattr(cam_obj.data, "lens", 50.0) or 50.0)
-    if min_lens_mm is None or lens_mm < min_lens_mm:
-        min_lens_mm = round(lens_mm, 2)
-    if max_lens_mm is None or lens_mm > max_lens_mm:
-        max_lens_mm = round(lens_mm, 2)
+    lens_mm = float(cam_obj.data.lens) if cam_obj.data.type == "PERSP" else 0.0
+    if lens_mm and (min_lens_mm is None or lens_mm < min_lens_mm):
+        min_lens_mm = lens_mm
+    if lens_mm and (max_lens_mm is None or lens_mm > max_lens_mm):
+        max_lens_mm = lens_mm
         max_lens_frame = fr
     mw = cam_obj.matrix_world
     loc = mw.translation.copy()
@@ -412,9 +444,10 @@ for fr in sample_frames:
     if dof is not None and getattr(dof, "use_dof", False):
         fobj = getattr(dof, "focus_object", None)
         if fobj is not None:
-            fdist = float((fobj.matrix_world.translation - loc).length)
+            fdist = float((fobj.matrix_world.translation - loc).dot(fwd))
         else:
             fdist = float(getattr(dof, "focus_distance", 0.0) or 0.0)
+    width = _view_width(cam_obj.data, loc, fwd, fdist)
     is_cut = False
     loc_jump = 0.0
     ang_deg = 0.0
@@ -424,24 +457,28 @@ for fr in sample_frames:
         loc_jump = (loc - prev_loc).length
         dot = max(-1.0, min(1.0, prev_dir.dot(fwd)))
         ang_deg = math.degrees(math.acos(dot))
-        if (cam_obj.name != prev_cam) or (loc_jump >= 0.35 and (loc_jump / dt_s) >= 2.0) or (ang_deg >= 22.0 and (ang_deg / dt_s) >= 120.0):
+        jump = loc_jump / (prev_width or width) if (prev_width or width) else 0.0
+        if (cam_obj.name != prev_cam or (jump >= 0.5 and jump / dt_s >= 3.0)
+                or (ang_deg >= 22.0 and ang_deg / dt_s >= 120.0)):
             is_cut = True
             cam_cuts.append(round((fr - f_start) / fps_val, 2))
-    if cur_shot is None:
-        cur_shot = {"start_s": t_s, "end_s": t_s, "travel": 0.0, "ang_deg": 0.0, "lenses": [lens_mm], "fdists": ([fdist] if fdist is not None else []), "speeds": []}
-    elif is_cut:
+    if is_cut:
         cur_shot["end_s"] = t_s
         shot_rows.append(cur_shot)
-        cur_shot = {"start_s": t_s, "end_s": t_s, "travel": 0.0, "ang_deg": 0.0, "lenses": [lens_mm], "fdists": ([fdist] if fdist is not None else []), "speeds": []}
+    if cur_shot is None or is_cut:
+        cur_shot = {"start_s": t_s, "travel": 0.0, "ang_deg": 0.0, "lenses": [],
+                    "fdists": [], "widths": [], "speeds": []}
     else:
-        cur_shot["end_s"] = t_s
         cur_shot["travel"] += float(loc_jump)
         cur_shot["ang_deg"] += float(ang_deg)
-        cur_shot["lenses"].append(lens_mm)
-        if fdist is not None:
-            cur_shot["fdists"].append(fdist)
-        cur_shot["speeds"].append((float(loc_jump) + 0.015 * float(ang_deg)) / dt_s)
-    prev_cam, prev_loc, prev_dir, prev_fr = cam_obj.name, loc, fwd, fr
+        cur_shot["speeds"].append((jump + math.radians(ang_deg)) / dt_s)
+    cur_shot["end_s"] = t_s
+    cur_shot["lenses"].append(lens_mm)
+    if width:
+        cur_shot["widths"].append(width)
+    if fdist is not None and fdist > 0:
+        cur_shot["fdists"].append(fdist)
+    prev_cam, prev_loc, prev_dir, prev_fr, prev_width = cam_obj.name, loc, fwd, fr, width
 if cur_shot is not None:
     shot_rows.append(cur_shot)
 scene.frame_set(orig_frame)
@@ -473,14 +510,17 @@ for owner in cam_owners.values():
 
 eval_shots = [s for s in shot_rows if (s["end_s"] - s["start_s"]) >= 1.8]
 static_shot_count = 0
+unresolved_scale_count = 0
 moving_cvs = []
 for s in eval_shots:
     lens_delta = (max(s["lenses"]) - min(s["lenses"])) if s["lenses"] else 0.0
-    fdists = sorted(d for d in s["fdists"] if d > 1e-4)
-    med_dist = fdists[len(fdists) // 2] if fdists else 1.0
-    rel_travel = s["travel"] / max(0.15, med_dist)
-    focus_delta = (fdists[-1] - fdists[0]) if len(fdists) >= 2 else 0.0
-    rel_focus = focus_delta / max(0.15, med_dist)
+    fdists = sorted(s["fdists"])
+    widths = sorted(s["widths"])
+    if not widths and s["travel"] > 0:
+        unresolved_scale_count += 1
+        continue
+    rel_travel = s["travel"] / widths[len(widths) // 2] if widths else 0.0
+    rel_focus = (fdists[-1] - fdists[0]) / fdists[len(fdists) // 2] if fdists else 0.0
     if rel_travel < 0.16 and s["ang_deg"] < 8.0 and lens_delta < 3.0 and rel_focus < 0.18:
         static_shot_count += 1
     elif len(s["speeds"]) >= 6:
@@ -489,7 +529,8 @@ for s in eval_shots:
             var_sp = sum((v - mean_sp) ** 2 for v in s["speeds"]) / len(s["speeds"])
             moving_cvs.append((var_sp ** 0.5) / mean_sp)
 moving_cvs.sort()
-static_shot_ratio = round(static_shot_count / len(eval_shots), 3) if eval_shots else None
+resolved_shots = len(eval_shots) - unresolved_scale_count
+static_shot_ratio = round(static_shot_count / resolved_shots, 3) if resolved_shots else None
 median_moving_cam_speed_cv = round(moving_cvs[len(moving_cvs) // 2], 3) if moving_cvs else None
 
 cut_edges = [0.0] + cam_cuts + [round(dur_s, 2)]
@@ -505,7 +546,8 @@ camera_staging = {
     "min_lens_mm": min_lens_mm,
     "max_lens_mm": max_lens_mm,
     "max_lens_frame": max_lens_frame,
-    "shot_count": len(eval_shots),
+    "shot_count": resolved_shots,
+    "unresolved_scale_count": unresolved_scale_count,
     "static_shot_count": static_shot_count,
     "static_shot_ratio": static_shot_ratio,
     "moving_shot_count": len(moving_cvs),
@@ -580,6 +622,7 @@ def evaluate_industrial_audit(
 
     blocking: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
+    review_cues: list[dict[str, Any]] = []
 
     if mesh_count == 0:
         blocking.append({
@@ -760,25 +803,24 @@ def evaluate_industrial_audit(
         cam_cuts = int(cam_stage.get("hard_cut_count") or 0)
         cam_longest = float(cam_stage.get("longest_unbroken_shot_s") or 0.0)
         if cam_dur >= 25.0 and (cam_cuts < 3 or cam_longest > 14.0):
-            warnings.append({
+            review_cues.append({
                 "code": "hollow_single_stage_glide",
-                "severity": "warning",
                 "message": (
-                    f"Timeline spans {cam_dur:.1f}s with only {cam_cuts} discrete camera cut(s) and a "
-                    f"{cam_longest:.1f}s unbroken camera shot; avoid 'high-poly emptiness' from a 20-40s single-workbench "
-                    "Bezier glide by staging >=3 distinct visual arenas/scales/comparisons with discrete hard cuts."
+                    f"Check the {cam_longest:.1f}s continuous view for distinct discoveries, "
+                    "clear transitions in scale and a visible consequence. Cut only where it helps."
                 ),
             })
+        if cam_stage.get("unresolved_scale_count"):
+            review_cues.append({
+                "code": "unresolved_camera_scale",
+                "message": "Check travel against visible landmarks where no subject depth was measurable.",
+            })
         max_lens = cam_stage.get("max_lens_mm")
-        if profile == MODELING_PROFILE_HIGH_POLY and max_lens is not None and float(max_lens) > 75.0:
-            warnings.append({
-                "code": "extreme_blind_macro_lens",
-                "severity": "warning",
-                "message": (
-                    f"Camera focal length reaches {float(max_lens):.1f} mm (frame {cam_stage.get('max_lens_frame')}), "
-                    "exceeding the 28-60 mm causal storytelling ceiling (75 mm limit); pull back to keep driver, "
-                    "mechanism, outcome and recognizable host anchor readable together in one frame."
-                ),
+        if profile == MODELING_PROFILE_HIGH_POLY and max_lens is not None and float(max_lens) > MACRO_REVIEW_MM:
+            review_cues.append({
+                "code": "macro_framing",
+                "frame": cam_stage.get("max_lens_frame"),
+                "message": "Include the longest-lens sample in visual review. Verify orientation and visible contact.",
             })
         if profile == MODELING_PROFILE_HIGH_POLY and cam_dur >= 25.0:
             shot_cnt = cam_stage.get("shot_count")
@@ -790,7 +832,7 @@ def evaluate_industrial_audit(
                     "severity": "warning",
                     "message": (
                         f"{static_cnt}/{shot_cnt} shots ({float(static_ratio):.0%}) have near-static/micro-creep cameras "
-                        "(<16% distance travel, <8 deg sweep, <3 mm lens shift, <18% focus pull); stage motivated "
+                        "(<16% of field width, <8 deg sweep, <3 mm lens shift, <18% focus pull). Stage motivated "
                         "eased camera moves (push_to_reveal, follow_action, 15-30 deg arc_parallax, or "
                         "rack_focus_shift) and reserve locked cameras for controlled A/B comparisons."
                     ),
@@ -857,6 +899,7 @@ def evaluate_industrial_audit(
         "summary": summary_out,
         "blocking_issues": blocking,
         "warnings": warnings,
+        "review_cues": review_cues,
     }
 
 
@@ -1300,95 +1343,17 @@ for fnum in range(a.frame_start, a.frame_end + 1, max(1, a.frame_step)):
 '''
 
 
+# Bundle the same pure screening functions used locally. No Skill installation on the VM.
+from typing import Any
+MODELING_PROFILE_HIGH_POLY = {MODELING_PROFILE_HIGH_POLY!r}
+DEFAULT_MIN_SCENE_TRIANGLES = {DEFAULT_MIN_SCENE_TRIANGLES!r}
+MACRO_REVIEW_MM = {MACRO_REVIEW_MM!r}
+{inspect.getsource(normalize_modeling_profile)}
+{inspect.getsource(evaluate_industrial_audit)}
+
 def _eval_remote_audit(stats, profile, min_tris, n_shards):
-    meshes = list(stats.get("meshes") or [])
-    mesh_count = int(stats.get("mesh_object_count", len(meshes)))
-    total_polys = int(stats.get("evaluated_polygon_count", 0))
-    total_tris = int(stats.get("evaluated_triangle_count", 0))
-    non_uniform = list(stats.get("non_uniform_scale_objects") or [])
-    unapplied_uniform = list(stats.get("unapplied_uniform_scale_objects") or [])
-    viewport_only = list(stats.get("viewport_only_material_objects") or [])
-    has_rbw = bool(stats.get("has_active_rigidbody_world", False))
-    unpacked_imgs = list(stats.get("unpacked_external_images") or [])
-    missing_libs = list(stats.get("missing_libraries") or [])
-    blocking = []
-    warnings = []
-    if mesh_count == 0:
-        blocking.append({{"code": "no_visible_meshes", "severity": "blocking", "message": "No render-visible mesh objects."}})
-    if n_shards > 1 and has_rbw:
-        blocking.append({{"code": "unbaked_rigidbody_world", "severity": "blocking", "message": f"Active rigidbody_world with shards={{n_shards}}; bake to quaternion F-curves first."}})
-    if unpacked_imgs:
-        blocking.append({{"code": "unpacked_external_images", "severity": "blocking", "message": f"{{len(unpacked_imgs)}} unpacked external image(s).", "items": unpacked_imgs[:20]}})
-    if missing_libs:
-        blocking.append({{"code": "missing_linked_libraries", "severity": "blocking", "message": f"{{len(missing_libs)}} missing linked library path(s).", "items": missing_libs[:20]}})
-    if viewport_only:
-        blocking.append({{"code": "viewport_only_materials", "severity": "blocking", "message": f"{{len(viewport_only)}} visible mesh(es) lack active node materials.", "items": viewport_only[:20]}})
-    if non_uniform:
-        blocking.append({{"code": "non_uniform_scale", "severity": "blocking", "message": f"{{len(non_uniform)}} visible mesh(es) have non-uniform scale.", "items": non_uniform[:20]}})
-    if unapplied_uniform:
-        warnings.append({{"code": "unapplied_uniform_scale", "severity": "warning", "message": f"{{len(unapplied_uniform)}} visible mesh(es) have unapplied uniform scale.", "items": unapplied_uniform[:20]}})
-    if profile == "high_poly_industrial_v1":
-        fake_backdrops = list(stats.get("fake_backdrop_objects") or [])
-        if fake_backdrops:
-            blocking.append({{"code": "fake_backdrop_plane_detected", "severity": "blocking", "message": f"{{len(fake_backdrops)}} flat studio/macro backdrop plane(s) detected.", "items": fake_backdrops[:20]}})
-        body_persist = stats.get("body_scene_persistence") if isinstance(stats.get("body_scene_persistence"), dict) else None
-        if body_persist is not None and bool(body_persist.get("environment_vanished", False)):
-            blocking.append({{"code": "environment_vanished_mid_episode", "severity": "blocking", "message": "Real-world scene vanished during body frames.", "items": body_persist.get("sampled_frames", [])}})
-        box_heroes = list(stats.get("primitive_box_hero_objects") or [])
-        if box_heroes:
-            blocking.append({{"code": "primitive_box_hero_detected", "severity": "blocking", "message": f"{{len(box_heroes)}} rectangular box hero substitute(s) detected.", "items": box_heroes[:20]}})
-        if total_tris < min_tris:
-            warnings.append({{"code": "low_poly_scene", "severity": "warning", "message": f"Evaluated triangles ({{total_tris}}) below screening floor ({{min_tris}})."}})
-        flat_curved = [m["name"] for m in meshes if int(m.get("polygon_count", 0)) >= 24 and float(m.get("smooth_face_ratio", 1.0)) == 0.0]
-        if flat_curved:
-            warnings.append({{"code": "flat_shaded_curved_meshes", "severity": "warning", "message": f"{{len(flat_curved)}} curved/multi-face mesh(es) are 100% flat-shaded.", "items": flat_curved[:20]}})
-        unbeveled = [m["name"] for m in meshes if int(m.get("polygon_count", 0)) >= 6 and not m.get("has_bevel") and not m.get("has_subsurf") and int(m.get("triangle_count", 0)) < 2000]
-        if unbeveled:
-            warnings.append({{"code": "unbeveled_low_detail_meshes", "severity": "warning", "message": f"{{len(unbeveled)}} hard-surface mesh(es) lack Bevel/Subsurf and have <2000 triangles.", "items": unbeveled[:20]}})
-        missing_wn = [m["name"] for m in meshes if m.get("has_bevel") and not m.get("has_weighted_normal") and int(m.get("polygon_count", 0)) >= 12]
-        if missing_wn:
-            warnings.append({{"code": "beveled_without_weighted_normal", "severity": "warning", "message": f"{{len(missing_wn)}} beveled mesh(es) lack WeightedNormal/EdgeSplit.", "items": missing_wn[:20]}})
-    cam_stage = stats.get("camera_staging") if isinstance(stats.get("camera_staging"), dict) else None
-    if cam_stage is not None:
-        cam_dur = float(cam_stage.get("duration_s") or 0.0)
-        cam_cuts = int(cam_stage.get("hard_cut_count") or 0)
-        cam_longest = float(cam_stage.get("longest_unbroken_shot_s") or 0.0)
-        if cam_dur >= 25.0 and (cam_cuts < 3 or cam_longest > 14.0):
-            warnings.append({{"code": "hollow_single_stage_glide", "severity": "warning", "message": f"Timeline spans {{cam_dur:.1f}}s with {{cam_cuts}} hard cut(s) and {{cam_longest:.1f}}s longest shot; avoid hollow single-workbench Bezier glides."}})
-        max_lens = cam_stage.get("max_lens_mm")
-        if profile == "high_poly_industrial_v1" and max_lens is not None and float(max_lens) > 75.0:
-            warnings.append({{"code": "extreme_blind_macro_lens", "severity": "warning", "message": f"Camera focal length reaches {{float(max_lens):.1f}}mm (>75mm blind macro limit); pull back to 28-60mm causal framing."}})
-        if profile == "high_poly_industrial_v1" and cam_dur >= 25.0:
-            shot_cnt = cam_stage.get("shot_count")
-            static_ratio = cam_stage.get("static_shot_ratio")
-            static_cnt = cam_stage.get("static_shot_count")
-            if shot_cnt is not None and static_ratio is not None and int(shot_cnt) >= 4 and float(static_ratio) > 0.65:
-                warnings.append({{"code": "mostly_static_camera_staging", "severity": "warning", "message": f"{{static_cnt}}/{{shot_cnt}} shots ({{float(static_ratio):.0%}}) have near-static cameras; stage motivated eased camera moves and reserve locked tripods for A/B comparisons."}})
-            moving_cnt = cam_stage.get("moving_shot_count")
-            med_cv = cam_stage.get("median_moving_cam_speed_cv")
-            eased_kfs = cam_stage.get("cam_eased_kf_count")
-            if moving_cnt is not None and med_cv is not None and eased_kfs is not None and int(moving_cnt) >= 2 and int(eased_kfs) == 0 and float(med_cv) < 0.10:
-                warnings.append({{"code": "mechanical_linear_camera_motion", "severity": "warning", "message": f"Moving camera shots ({{moving_cnt}}) use uniform constant-velocity LINEAR ramps (0 eased keyframes, median speed CV={{float(med_cv):.3f}}); use BEZIER/smoothstep eased phrasing."}})
-    return {{
-        "schema_version": 1,
-        "profile": profile,
-        "review_status": "technical_screening_only_not_visual_acceptance",
-        "passed": len(blocking) == 0,
-        "strict_passed": len(blocking) == 0 and len(warnings) == 0,
-        "summary": {{
-            "frame": stats.get("frame"),
-            "mesh_object_count": mesh_count,
-            "evaluated_polygon_count": total_polys,
-            "evaluated_triangle_count": total_tris,
-            "has_active_rigidbody_world": has_rbw,
-            "unpacked_external_image_count": len(unpacked_imgs),
-            "missing_library_count": len(missing_libs),
-            "color_management": stats.get("color_management"),
-            "cycles_bounces": stats.get("cycles_bounces"),
-        }},
-        "blocking_issues": blocking,
-        "warnings": warnings,
-    }}
+    return evaluate_industrial_audit(stats, modeling_profile=profile,
+                                     min_scene_triangles=min_tris, shards=n_shards)
 
 
 t0 = time.monotonic()

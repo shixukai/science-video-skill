@@ -41,6 +41,8 @@ Claim editable project delivery only after opening/verifying the real project. A
 
 For process shots, fill core motion-card details in `shotbook` (anchor, `initial_state`, `trigger`, `key_states`, `final_state`, trajectory, observation pauses, `viewer_takeaway`, physical conditions/simplifications). Semantic audio–visual offsets `> 150 ms` trigger review (anticipatory setups remain valid when observed and motivated). Re-check [affected dependencies](quality-acceptance.md#handling-failures) after edits and read domain guides on demand via [SKILL.md](../SKILL.md#read-responsibility-bodies-on-demand).
 
+For controlled mechanical shots use the same card to link [coupling and sound events](mechanical-kinematics.md#motion-and-sound-share-events) and [camera marks](mechanical-cinematography.md#camera-marks). Preserve shot IDs, event order and frame origin through edits. Keep numerical diagnostics in the project.
+
 ### Add information by action class
 
 Fill `shotbook.action_class` and `action_class_details` only for classes used (`localization_and_label`, `scale_transition`, `deformation`, `propagation_and_change`, `observation`). Record `timing_basis.mode` (`real_audio` vs `relative_plan`) and `design.library_reference` / `design.new_asset_ids` accurately.

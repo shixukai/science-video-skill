@@ -55,11 +55,12 @@ class VisualGateTests(unittest.TestCase):
                     blender_stills=dict(width=1920, height=1080, proxy_mode=False, frames=items,
                                         visual_plan_sha256=plan["sha256"], host_review_sha256=host_hash))
 
-    def packet(self, *, through="episode", layered=False, mixed=False, reviewed=None):
+    def packet(self, *, through="episode", layered=False, mixed=False, reviewed=None, lens_frame=None):
         blend = self.ref("test.blend")
         audit = self.ref("audit.json", dict(strict=True, strict_passed=True,
                         profile="high_poly_industrial_v1", blend=blend,
-                        summary=dict(camera_staging=dict(frame_start=1))))
+                        summary=dict(camera_staging=dict(frame_start=1, max_lens_frame=lens_frame,
+                                                         max_lens_mm=100 if lens_frame is not None else 45))))
         import check_episode
         recheck = mock.patch.object(check_episode, "check", return_value=([], []))
         self.recheck = recheck.start()
@@ -132,6 +133,19 @@ class VisualGateTests(unittest.TestCase):
                    review_sha256=gate.review_id(packet), message_reference="synthetic only", message_file=self.ref("reply.txt"), verbatim="synthetic approval"))
         self.ref("review.json", packet)
         return packet
+
+    def test_long_lens_uses_existing_mechanism_proof(self):
+        self.packet(lens_frame=7)
+        gate.review(self.file)
+
+    def test_long_lens_first_frame_already_reviewed(self):
+        self.packet(lens_frame=1)
+        gate.review(self.file)
+
+    def test_missing_macro_sample_cannot_pass_review(self):
+        self.packet(lens_frame=19)
+        with self.assertRaisesRegex(ValueError, "sampled longest-lens frame"):
+            gate.review(self.file)
 
     def test_targets_before_first_frame(self):
         self.packet()

@@ -8,6 +8,8 @@ This repository is the global `science-video-production` Skill and the source fo
 | Produce, review or repair a film or its assets | [science-video-production](SKILL.md) |
 | Prepare a finished film, publish when authorized, archive or review results | [science-video-publishing](skills/science-video-publishing/SKILL.src.md) |
 
+The [mechanical workflow](references/engineering-blender.md#mechanical-production) draws on *Mechanical Watch — Exploded View* by [Marina](https://x.com/itsmarinasid). This repository uses its own Blender checks and guidance. The example film, assets and renderer are not bundled.
+
 ## Install and update
 
 Keep [one global working tree](references/global-skill-installation.md) with `SKILL.md` and `.git` together. For local Codex, clone `https://github.com/shixukai/science-video-skill.git` directly into `$CODEX_HOME/skills/science-video-production`. The default home is `~/.codex`. Other compatible clients can reference these same installed skill directories. Custom TOML roles are specific to Codex.
@@ -38,5 +40,7 @@ python -X utf8 scripts/check_reference_system.py .
 python -X utf8 -m unittest discover -s tests -t .
 python -X utf8 -m unittest discover -s scripts/tests
 ```
+
+For a disposable Blender process, run `blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python scripts/tests/blender_mechanical_probe.py`. This checks evaluated geometry between frames and camera measurement across scales without rendering.
 
 Structural checks and synthetic tests cannot certify a film or its rights.

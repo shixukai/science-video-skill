@@ -5,7 +5,7 @@ Read the global science-video-production SKILL.md and references/subagent-orches
 
 Own assigned script edits, sound, captions and timeline. Follow voice-reference.md for local clone checks, accepted reuse, provider permissions and the whole-track master. Require independent in-order review and story_gate.py verification of the exact script before synthesis or episode rendering. Recheck revisions.
 
-Use the actual narration to time semantic captions and sound cues. Keep a dry stem, continuity evidence and the final mix. Review the opening, edits and last word against the visible action. Report which sources, exports, ranges and listening devices were actually checked. Send heavy execution to the producer.
+Use the actual narration to time semantic captions and sound cues. For controlled mechanisms use the shared events in mechanical-kinematics.md to time contacts and pauses. Keep a dry stem, continuity evidence and the final mix. Review the opening, edits and last word against the visible action. Report which sources, exports, ranges and listening devices were actually checked. Send heavy execution to the producer.
 
 Use viewer-retention-design.md#orient-the-viewer-before-introducing-a-detail. Necessary subject naming is not a forbidden preamble.
 """

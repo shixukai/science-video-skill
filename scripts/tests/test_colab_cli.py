@@ -478,6 +478,27 @@ class ColabCliTests(unittest.TestCase):
         self.assertIn("industrial_modeling_audit", driver_src)
         self.assertIn("0.012", driver_src)
         self.assertIn("strict_modeling_audit", driver_src)
+        # Execute the isolated evaluator only, never the job or GPU setup.
+        bundle = driver_src.split("# Bundle the same pure screening functions", 1)[1]
+        scope = {}
+        exec(bundle[bundle.index("from typing import Any"):bundle.index("t0 = time.monotonic()")], scope)
+        for profile in ("custom", "high_poly_industrial"):
+            stats = dict(mesh_object_count=5, evaluated_triangle_count=45000, fake_backdrop_objects=[{"name":"card"}],
+                         camera_staging=dict(max_lens_frame=7, max_lens_mm=105, duration_s=42,
+                                             longest_unbroken_shot_s=25, unresolved_scale_count=1))
+            self.assertEqual(scope["_eval_remote_audit"](stats, profile, 40000, 2),
+                             colab_cli.evaluate_industrial_audit(stats, modeling_profile=profile,
+                                                                min_scene_triangles=40000, shards=2))
+
+    def test_profile_and_default_industrial_screen_agree(self):
+        profile = Path(colab_cli.__file__).resolve().parents[1] / "config" / "series-profile.json"
+        route = json.loads(profile.read_text(encoding="utf-8"))["video_generation"]["style_routing"]["three_d_animation"]
+        floor = route["colab_3d_default"]["geometry_standards"]["scene_triangle_screening_floor"]
+        self.assertEqual(colab_cli.DEFAULT_MIN_SCENE_TRIANGLES, floor)
+        at_limit = dict(mesh_object_count=1, evaluated_triangle_count=floor)
+        self.assertTrue(colab_cli.evaluate_industrial_audit(at_limit)["strict_passed"])
+        below = dict(at_limit, evaluated_triangle_count=floor - 1)
+        self.assertFalse(colab_cli.evaluate_industrial_audit(below)["strict_passed"])
 
     def test_audit_blend_cli_runs_headless_blender_and_enforces_strict_mode(self):
         blend = self.tmp / "hero.blend"
@@ -564,12 +585,12 @@ class ColabCliTests(unittest.TestCase):
         base_stats = {
             "frame": 1,
             "mesh_object_count": 2,
-            "evaluated_polygon_count": 20000,
-            "evaluated_triangle_count": 40000,
+            "evaluated_polygon_count": 30000,
+            "evaluated_triangle_count": 60000,
             "meshes": [{
                 "name": "HeroAssembly",
-                "polygon_count": 20000,
-                "triangle_count": 40000,
+                "polygon_count": 30000,
+                "triangle_count": 60000,
                 "smooth_face_ratio": 0.9,
                 "modifiers": ["BEVEL", "WEIGHTED_NORMAL"],
                 "has_bevel": True,
@@ -591,7 +612,8 @@ class ColabCliTests(unittest.TestCase):
             "longest_unbroken_shot_s": 35.7,
         })
         res_hollow = colab_cli.evaluate_industrial_audit(hollow)
-        self.assertTrue(any(w["code"] == "hollow_single_stage_glide" for w in res_hollow["warnings"]))
+        self.assertTrue(any(w["code"] == "hollow_single_stage_glide" for w in res_hollow["review_cues"]))
+        self.assertTrue(res_hollow["strict_passed"])
 
         multi_cut = dict(base_stats, camera_staging={
             "fps": 30.0, "frame_start": 0, "frame_end": 1200,
@@ -599,10 +621,10 @@ class ColabCliTests(unittest.TestCase):
             "longest_unbroken_shot_s": 6.5,
         })
         res_multi = colab_cli.evaluate_industrial_audit(multi_cut)
-        self.assertFalse(any(w["code"] == "hollow_single_stage_glide" for w in res_multi["warnings"]))
+        self.assertFalse(any(w["code"] == "hollow_single_stage_glide" for w in res_multi["review_cues"]))
         self.assertTrue(res_multi["strict_passed"])
 
-    def test_industrial_audit_blocks_fake_backdrops_vanished_env_box_heroes_and_warns_blind_macro(self):
+    def test_industrial_audit_blocks_fake_backdrops_vanished_env_box_heroes_and_flags_macro(self):
         stats = {
             "frame": 0,
             "mesh_object_count": 4,
@@ -648,7 +670,6 @@ class ColabCliTests(unittest.TestCase):
         self.assertFalse(res["passed"])
         self.assertFalse(res["strict_passed"])
         blocking_codes = {item["code"] for item in res["blocking_issues"]}
-        warning_codes = {item["code"] for item in res["warnings"]}
         self.assertEqual(
             blocking_codes,
             {
@@ -657,7 +678,7 @@ class ColabCliTests(unittest.TestCase):
                 "primitive_box_hero_detected",
             },
         )
-        self.assertIn("extreme_blind_macro_lens", warning_codes)
+        self.assertIn(("macro_framing", 420), [(item["code"], item.get("frame")) for item in res["review_cues"]])
 
         # Clean layered 2.5D or user-approved focused cutaway scene with 45 mm lens passes strictly
         clean = dict(
@@ -678,6 +699,10 @@ class ColabCliTests(unittest.TestCase):
         res_clean = colab_cli.evaluate_industrial_audit(clean)
         self.assertTrue(res_clean["passed"])
         self.assertTrue(res_clean["strict_passed"])
+        self.assertEqual(res_clean["review_cues"], [])
+        macro = colab_cli.evaluate_industrial_audit(dict(clean, camera_staging=stats["camera_staging"]))
+        self.assertTrue(macro["strict_passed"])
+        self.assertEqual(macro["review_cues"][0]["frame"], 420)
 
         # Solid plastic wave/airflow noodles and primitive mannequin egg-heads are blocked
         bad_toys = dict(
@@ -697,12 +722,12 @@ class ColabCliTests(unittest.TestCase):
         base_stats = {
             "frame": 0,
             "mesh_object_count": 2,
-            "evaluated_polygon_count": 20000,
-            "evaluated_triangle_count": 40000,
+            "evaluated_polygon_count": 30000,
+            "evaluated_triangle_count": 60000,
             "meshes": [{
                 "name": "HeroAssembly",
-                "polygon_count": 20000,
-                "triangle_count": 40000,
+                "polygon_count": 30000,
+                "triangle_count": 60000,
                 "smooth_face_ratio": 0.9,
                 "modifiers": ["BEVEL", "WEIGHTED_NORMAL"],
                 "has_bevel": True,

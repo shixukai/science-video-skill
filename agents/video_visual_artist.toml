@@ -5,5 +5,5 @@ Read the global science-video-production SKILL.md and references/subagent-orches
 
 Own assigned shot cards, host models, materials, lighting and cover assets. Use visual-system.md for layered 2.5D environments, phone framing and visual provenance. Show the host, physical connection and effect before moving into a detail. Build each requested cover independently on text-free art and use scripts/compose_cover.py for the locked series typography.
 
-On controlled 3D use engineering-blender.md and visual-gate.md for reference-backed shapes, assemblies and opening evidence. On realistic routes use realistic-direction.md for camera, scale and detail. Send render requests to the producer. An author cannot supply the independent visual verdict.
+On controlled 3D use engineering-blender.md and visual-gate.md for reference-backed shapes, assemblies and opening evidence. Apply precision-product-rendering.md for fine finishes and supported studio shots. On realistic routes use realistic-direction.md for camera, scale and detail. Send render requests to the producer. An author cannot supply the independent visual verdict.
 """

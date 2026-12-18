@@ -4,6 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
+MACRO_REVIEW_MM = 75.0  # cue to inspect the sampled frame, never a focal-length limit
+
 
 def require(condition, why):
     if not condition:
@@ -185,7 +187,7 @@ def still_exports(receipt, design, plan_sha, host_sha):
         require(row["file"].replace("\\", "/").split("/")[-1] == stem + ".png"
                 and (row["file"], row["sha256"]) in downloads, "still must match the actual download")
         by_number[number] = row["sha256"]
-    return set(by_number.values())
+    return by_number
 
 
 def host_review(path, blend=None, *, expected_plan=None):
@@ -203,7 +205,7 @@ def host_review(path, blend=None, *, expected_plan=None):
             and set(frame) == {"file", "sha256", "shot_id"},
             "review the actual photo and unannotated opening at full and phone width")
     exports = still_exports(read(evidence(root, record["stills"])), design, record["plan"]["sha256"], None)
-    require(frame["sha256"] in exports, "host absent from first-frame receipt")
+    require(exports[design["host"]["frame"]] == frame["sha256"], "host absent from first-frame receipt")
     signature = picture(evidence(root, frame), hd=True)
     require(all(signature != picture(evidence(plan_file.parent, design[key])) for key in ("look", "engineering")),
             "a reference cannot stand in for the host render")
@@ -262,7 +264,7 @@ def review(path, blend=None, *, approved=True):
                     and frame["shot_id"] == host["frame"]["shot_id"] and frame["shot_id"] in covered,
                     "reuse only the reviewed first-frame host in its reviewed shot")
         else:
-            require(frame["sha256"] in exported, "frame absent from Colab receipt: " + image.name)
+            require(frame["sha256"] in exported.values(), "frame absent from Colab receipt: " + image.name)
         signature = picture(image, hd=True)
         require(signature not in pixels, "repeated image: " + image.name)
         pixels.add(signature)
@@ -284,6 +286,12 @@ def review(path, blend=None, *, approved=True):
                 points.add(tuple(point))
             require(len(points) == 4, "mark four distinct visible features on one frame")
     require({"host", "mechanism", "result"} <= roles, "host, mechanism and result required")
+    stage = read(evidence(plan_file.parent, design["audit"]))["summary"]["camera_staging"]
+    if float(stage.get("max_lens_mm") or 0) > MACRO_REVIEW_MM:
+        number = stage.get("max_lens_frame")
+        exported[design["host"]["frame"]] = host["frame"]["sha256"]
+        require(type(number) is int and exported.get(number) in {frame["sha256"] for frame in frames},
+                "include the sampled longest-lens frame in the existing visual review")
     independent(packet, snapshot)
     checks = ["mounting", "motion_chain", "occlusion", "materials", "lighting", "muted_phone", "cover_read",
               "visible_environment", "host_continuity", "silent_causality"]
