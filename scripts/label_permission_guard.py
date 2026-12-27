@@ -260,11 +260,12 @@ def validate_overlay_review(checks, gate, viewing, review, items, selected_ids):
     if not path:
         return
     try:
-        data = obj(json.loads(path.read_text(encoding="utf-8")))
+        from evidence_scope import read_formal
+        data = read_formal(path, review.get("overlay_evidence"))
     except (OSError, UnicodeError, ValueError):
         need(False, "invalid actual output/source review")
         return
-    need(data.get("schema_version") == 1 and data.get("status") == "pass", "unreviewed/failed evidence")
+    need(type(data.get("schema_version")) is int and data["schema_version"] == 1 and data.get("status") == "pass", "unreviewed/failed evidence")
     need(data.get("media_sha256") == viewing.get("sha256")
          and data.get("inventory_sha256") == digest(checks.data.get("presentation_text")), "stale media/inventory binding")
     need(data.get("stage") == gate and data.get("time_range") == [0, viewing.get("duration")],

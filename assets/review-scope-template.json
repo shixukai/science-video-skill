@@ -1,0 +1,136 @@
+{
+  "findings": {
+    "stage": "G5",
+    "producer": "",
+    "segments": [
+      {
+        "id": "",
+        "depends_on": []
+      }
+    ],
+    "independent_passes": [
+      {
+        "reviewer": "",
+        "lane": "explanation",
+        "independent": false,
+        "status": "unreviewed",
+        "findings": [
+          {
+            "severity": "",
+            "state": "finding",
+            "owner": "",
+            "segments": [],
+            "root_cause": "",
+            "location": "",
+            "issue": "",
+            "evidence": "",
+            "impact": ""
+          }
+        ]
+      },
+      {
+        "reviewer": "",
+        "lane": "expression",
+        "independent": false,
+        "status": "unreviewed",
+        "findings": []
+      }
+    ]
+  },
+  "snapshot": {
+    "kind": "review_scope_v1",
+    "episode_id": "",
+    "producer": "",
+    "lane": "explanation",
+    "scope": "",
+    "segments": [
+      {
+        "id": "",
+        "depends_on": [],
+        "inputs": {
+          "script": {"file": "", "sha256": ""},
+          "voice": {"file": "", "sha256": ""},
+          "captions": {"file": "", "sha256": ""},
+          "camera": {"file": "", "sha256": ""},
+          "lighting": {"file": "", "sha256": ""},
+          "model": {"file": "", "sha256": ""},
+          "mechanism": {"file": "", "sha256": ""},
+          "timeline": {"file": "", "sha256": ""},
+          "media": {"file": "", "sha256": ""}
+        },
+        "review": {"file": "", "sha256": ""}
+      }
+    ],
+    "open_issues": [],
+    "new_notes": []
+  },
+  "retry_issue": {
+    "root_cause": "",
+    "owner": "",
+    "segment_id": "",
+    "analysis": "",
+    "method_changed": false,
+    "new_evidence": "",
+    "evidence_verified": false
+  },
+  "prior_review": {
+    "kind": "segment_review_v1",
+    "independent": false,
+    "revoked": null,
+    "decision": "pending",
+    "blockers": [],
+    "episode_id": "",
+    "scope": "",
+    "segment_id": "",
+    "reviewer": "",
+    "lane": "explanation",
+    "inputs": {
+      "script": {"file": "", "sha256": ""},
+      "voice": {"file": "", "sha256": ""},
+      "captions": {"file": "", "sha256": ""},
+      "camera": {"file": "", "sha256": ""},
+      "lighting": {"file": "", "sha256": ""},
+      "model": {"file": "", "sha256": ""},
+      "mechanism": {"file": "", "sha256": ""},
+      "timeline": {"file": "", "sha256": ""},
+      "media": {"file": "", "sha256": ""}
+    },
+    "depends_on": [],
+    "observation": ""
+  },
+  "gain_comparison": {
+    "kind": "gain_comparison_v1",
+    "acceptance": {"file": "", "sha256": ""},
+    "postprocess_record": {"file": "", "sha256": ""},
+    "script": {"file": "", "sha256": ""},
+    "captions": {"file": "", "sha256": ""},
+    "caption_recheck": {
+      "output_sha256": "",
+      "captions_sha256": "",
+      "sync_checked": false,
+      "observation": ""
+    }
+  },
+  "prior_acceptance": {
+    "kind": "accepted_narration_v1",
+    "status": "pending",
+    "script": {"file": "", "sha256": ""},
+    "audio": {"file": "", "sha256": ""},
+    "captions": {"file": "", "sha256": ""},
+    "evidence": {"file": "", "sha256": ""},
+    "heard": false,
+    "caption_sync_checked": false,
+    "method": "",
+    "playback_speed": null,
+    "blockers": [],
+    "revoked": null,
+    "reference": "",
+    "reviewer": "",
+    "reviewed_at": "",
+    "pronunciation": "",
+    "phrasing": "",
+    "sample_frames": null,
+    "sample_rate_hz": null,
+    "ranges_samples": []
+  }
+}

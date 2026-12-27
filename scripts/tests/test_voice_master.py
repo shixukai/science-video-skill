@@ -25,6 +25,12 @@ master = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(master)
 
 
+
+_check_spec = importlib.util.spec_from_file_location("voice_segment_checks", HERE.parent / "check_episode.py")
+checks = importlib.util.module_from_spec(_check_spec)
+_check_spec.loader.exec_module(checks)
+
+
 def profile():
     return {"audio": {"mix_preset": {
         "id": "mandarin-continuous-master-v1",
@@ -78,6 +84,202 @@ class Fixtures(unittest.TestCase):
         self.rec = self.root / "records" / "master.json"
         self.profile = self.root / "profile.json"
         self.profile.write_text(json.dumps(profile()), encoding="utf-8")
+
+
+@unittest.skipUnless(shutil.which("ffprobe"), "ffprobe required")
+class VoiceSegmentCoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="science-voice-segments-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.execution = {"status": "confirmed", "mode": "local_project", "location": "/fixture-only/qwen",
+                          "confirmation_reference": "mock record"}
+        (self.root / "reason.txt").write_text("Synthetic interface length limit.")
+        (self.root / "listening.txt").write_text("Synthetic evidence fixture.")
+        inputs = ["第一段解释。\n\n", "所以，第二段继续解释。\n"]
+        (self.root / "script.txt").write_text("".join(inputs), encoding="utf-8")
+        self.manifest = {
+            "schema_version": 1, "mode": "ordered_full_segments",
+            "reason": {"kind": "interface_limit", "note": "Mock limitation", "evidence": self.ref("reason.txt")},
+            "script": self.ref("script.txt"), "segments": [],
+        }
+        self.generations = []
+        for index, text in enumerate(inputs):
+            name = f"segment-{index + 1}"
+            (self.root / (name + ".txt")).write_text(text, encoding="utf-8")
+            self.wav(name + ".wav", 1600, value=1000 * (index + 1))
+            seg = {"id": name, "input": self.ref(name + ".txt"), "output": self.ref(name + ".wav")}
+            gen = {
+                "schema_version": 1, "status": "generated", "backend": "local_qwen", "provider": "Qwen",
+                "model_id": "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
+                "resolved_model_revision": "1" * 40, "model_manifest_sha256": "2" * 64,
+                "execution": copy.deepcopy(self.execution),
+                "voice": {"speaker": "Serena", "language": "Chinese", "instruct": "连续讲述"},
+                "effective_generation_params": {"top_p": 0.8},
+                "load_parameters": {"device_map": "cpu", "dtype": "float32", "attn_implementation": "eager"},
+                "input": {**seg["input"], "text_transformation": "none"}, "output": dict(seg["output"]),
+                "seed": index, "note": "Mock generation record",
+            }
+            self.generations.append(gen)
+            seg["generation_record"] = self.write_json(name + ".json", gen)
+            self.manifest["segments"].append(seg)
+        with wave.open(str(self.root / "assembled.wav"), "wb") as output:
+            output.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            for seg in self.manifest["segments"]:
+                with wave.open(str(self.root / seg["output"]["file"]), "rb") as src:
+                    output.writeframes(src.readframes(src.getnframes()))
+        self.post = {"schema_version": 1, "status": "processed", "mode": "concatenate_full_segments",
+                     "sources": [{"segment_id": s["id"], **s["output"]} for s in self.manifest["segments"]],
+                     "output": self.ref("assembled.wav"),
+                     "steps": [{"tool": "Python wave fixture", "version": "stdlib", "parameters": {"action": "append"}}]}
+        self.narration = {
+            "status": "ready", "voice_type": "synthetic", "language": "zh-CN", "asset_id": "VOICE",
+            "voice_override": {"authorized_non_clone_mandarin": True, "reason": "fixture", "user_authorization_reference": "fixture"},
+            "disclosure": "Synthetic test declarations only", "execution": self.execution,
+            "script_file": "script.txt", "script_sha256": self.ref("script.txt")["sha256"],
+            "audio_sha256": self.ref("assembled.wav")["sha256"], "generation_record": {"file": "", "sha256": ""},
+            "source_listen_review": {
+                "status": "pass", "scope": "assembled_voice_track", **self.ref("assembled.wav"),
+                "method": "continuous_playback", "playback_speed": 1, "heard": True,
+                "reviewer": "mock reviewer", "capability": "fixture only", "environment": "fixture device",
+                "reviewed_at": "2026-10-10T00:00:00Z",
+                "boundaries": [{"left_segment_id": "segment-1", "right_segment_id": "segment-2",
+                                "at_seconds": 0.2, "range": [0.1, 0.3], "note": "Mock observation",
+                                "evidence": self.ref("listening.txt")}],
+            },
+        }
+        self.save()
+
+    def wav(self, name, frames, value=1000, rate=8000):
+        with wave.open(str(self.root / name), "wb") as output:
+            output.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+            output.writeframes(struct.pack("<h", value) * frames)
+
+    def ref(self, name):
+        return {"file": name, "sha256": checks.file_sha256(self.root / name)}
+
+    def write_json(self, name, value):
+        (self.root / name).write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        return self.ref(name)
+
+    def save(self):
+        self.narration["generation_manifest"] = self.write_json("manifest.json", self.manifest)
+        self.narration["postprocess_record"] = self.write_json("postprocess.json", self.post)
+
+    def save_generation(self, index):
+        seg = self.manifest["segments"][index]
+        seg["generation_record"] = self.write_json(seg["generation_record"]["file"], self.generations[index])
+        self.save()
+
+    def rejects(self, phrase):
+        errs = checks.check_voice_segments(self.narration, self.root)
+        self.assertTrue(any(phrase in e for e in errs), errs)
+
+    def test_single_generation_selected_record_reference_and_parent(self):
+        from voice_provenance import verified_voice_sources
+        take = copy.deepcopy(self.generations[0])
+        voice = copy.deepcopy(self.narration)
+        for key in ("postprocess_record", "generation_manifest", "source_listen_review"):
+            voice.pop(key)
+        audio = dict(take["output"], kind="audio", id=voice["asset_id"])
+        voice.update(script_file=take["input"]["file"], script_sha256=take["input"]["sha256"],
+                     audio_sha256=audio["sha256"])
+        data = dict(narration=voice, assets=[audio])
+
+        def validate(record, **flags):
+            voice["generation_record"] = dict(self.write_json("one.json", record), **flags)
+            c = checks.Checks(data, self.root)
+            checks.validate_ready_voice_source(c)
+            return c.errors
+
+        # A genuine legacy single take can lack the optional version.
+        take.pop("schema_version")
+        self.assertEqual(validate(dict(take, source_history=[dict(revoked=True)])), [])
+        self.assertTrue(verified_voice_sources(data, "generation_record", self.root))
+        for bad in (dict(revoked=True), dict(purpose="G1-A"), dict(formal_evidence=False),
+                    dict(schema_version=True), dict(returncode=False), dict(dry_run=True),
+                    dict(execution=dict(take["execution"], internal_only=True))):
+            with self.subTest(bad=bad):
+                self.assertTrue(validate(dict(take, **bad)))
+                with self.assertRaises(ValueError):
+                    verified_voice_sources(data, "generation_record", self.root)
+        self.assertTrue(validate(take, revoked=True))
+        voice["execution"]["formal_evidence"] = False
+        self.assertTrue(validate(take))
+        voice["execution"].pop("formal_evidence")
+        master = self.ref("assembled.wav")
+        audio.update(master)
+        voice.update(audio_sha256=master["sha256"])
+        post = dict(schema_version=1, status="processed", source=take["output"], output=master,
+                    steps=[dict(tool="whole track fixture")])
+        voice["postprocess_record"] = self.write_json("one-master.json",post)
+        self.assertEqual(validate(take), [])
+        voice["postprocess_record"] = self.write_json("one-master.json",dict(post, revoked=True))
+        self.assertTrue(validate(take))
+
+    def test_legacy_reuse_checks_declared_subtitles_without_requiring_new_fields(self):
+        n = dict(self.narration)
+        for k in ("generation_manifest", "generation_record", "postprocess_record", "source_listen_review"):
+            n.pop(k, None)
+        n["reuse_record"] = dict(status="previously_accepted", reference="synthetic controlled approval",
+                                 script_sha256=n["script_sha256"], audio_sha256=n["audio_sha256"])
+        data = dict(narration=n, assets=[dict(self.ref("assembled.wav"), kind="audio", id=n["asset_id"])],
+                    deliverables=dict(captions="test.srt"))
+        def errors():
+            c = checks.Checks(data, self.root)
+            checks.validate_ready_voice_source(c)
+            return c.errors
+        self.assertEqual(errors(), [])
+        (self.root / "test.srt").write_bytes(b"fixture")
+        n["reuse_record"]["subtitles"] = self.ref("test.srt")
+        self.assertEqual(errors(), [])
+        n["reuse_record"]["subtitles"]["sha256"] = "0"*64
+        self.assertIn("hash stale", str(errors()))
+        from voice_provenance import verified_voice_sources
+        ref = self.ref("test.srt")
+        n["reuse_record"]["subtitles"] = ref
+        data["qa"] = {"reviewed_sha256": {"captions": ref["sha256"]}}
+        self.assertEqual(errors(), [])
+        self.assertEqual(verified_voice_sources(data, "reuse", self.root)[-1],
+                         dict(ref, role="reuse_captions", parent=""))
+        data["qa"]["reviewed_sha256"]["captions"] = "0" * 64
+        self.assertIn("reviewed captions", str(errors()))
+        with self.assertRaisesRegex(ValueError, "reviewed captions"):
+            verified_voice_sources(data, "reuse", self.root)
+        data["qa"]["reviewed_sha256"]["captions"] = ref["sha256"]
+        (self.root / "other.srt").write_bytes(b"fixture")
+        for bad in (None, {}, dict(ref, file="other.srt"), dict(ref, revoked=True),
+                    dict(ref, sha256="0"*64), dict(ref, sha256=True)):
+            with self.subTest(ref=bad):
+                n["reuse_record"]["subtitles"] = bad
+                self.assertTrue(errors())
+                with self.assertRaises(ValueError):
+                    verified_voice_sources(data, "reuse", self.root)
+        n["reuse_record"]["subtitles"] = ref
+        (self.root / "test.srt").unlink()
+        self.assertTrue(errors())
+        with self.assertRaises(ValueError):
+            verified_voice_sources(data, "reuse", self.root)
+        (self.root / "test.srt").write_bytes(b"fixture")
+        n["reuse_record"]["revoked"] = True
+        self.assertIn("revoked", str(errors()))
+
+    def test_segmented_chain_veto_after_rebinding(self):
+        self.generations[0]["revoked"] = True
+        self.save_generation(0)
+        self.rejects("unreadable")
+        self.generations[0].pop("revoked")
+        self.save_generation(0)
+        self.manifest["purpose"] = "G1-A"
+        self.save()
+        self.rejects("unreadable")
+        self.manifest.pop("purpose")
+        self.post["formal_evidence"] = False
+        self.save()
+        self.rejects("unreadable")
+        self.post.pop("formal_evidence")
+        self.save()
+        self.assertEqual(checks.check_voice_segments(self.narration, self.root), [])
 
 
 class GainPlanTests(unittest.TestCase):
@@ -200,6 +402,9 @@ class ConfigurationAndFilesTests(Fixtures):
                                       self.out, self.rec, self.profile)
         self.assertEqual(result["file"], "concat.json")
         self.assertEqual(result["sha256"], master.sha256(upstream))
+        upstream.write_text(json.dumps(dict(data, revoked=True)),encoding="utf-8")
+        with self.assertRaises(master.VoiceMasterError):
+            master.read_upstream(upstream, self.root, self.src, master.sha256(self.src), self.out, self.rec, self.profile)
         data["output"]["sha256"] = "0" * 64
         upstream.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaises(master.VoiceMasterError):

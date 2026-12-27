@@ -44,6 +44,7 @@ import visual_gate
 SOURCE_ID = "google-colab-cli"
 SUPPORTED_GPUS = ("T4", "L4", "G4", "A100", "H100")
 NON_RT_DATACENTER_GPUS = {"A100", "H100", "T4"}
+SEQUENCE_DRIVER_VERSION = "cycles-sequence-2.7"
 DEFAULT_BLENDER_LINUX_URL = "https://download.blender.org/release/Blender4.5/blender-4.5.10-linux-x64.tar.xz"
 MODELING_PROFILE_HIGH_POLY = "high_poly_industrial_v1"
 MODELING_PROFILES = ("high_poly_industrial", "custom")
@@ -287,12 +288,49 @@ def _scene_bbox_diag(objs):
     return round((_Vec(maxs) - _Vec(mins)).length, 4)
 
 
+def _phase_evidence(obj, obj_eval, mesh):
+    # Only accept direct mesh assignments. Overrides and generated geometry can
+    # disagree with the source even when the visible material looks identical.
+    if obj.get("svp_phase") != "liquid" or obj.modifiers or obj.rigid_body is not None:
+        return None
+    if any(data.get("svp_phase") != "liquid" for data in (obj.data, obj_eval, mesh)):
+        return None
+    slots = obj.material_slots
+    if not slots or len(slots) != len(mesh.materials) or len(slots) != len(obj_eval.material_slots):
+        return None
+    for i, slot in enumerate(slots):
+        evaluated = obj_eval.material_slots[i]
+        if slot.link != "DATA" or evaluated.link != "DATA":
+            return None
+        for mat in (slot.material, evaluated.material, mesh.materials[i]):
+            if mat is None or not mat.use_nodes or mat.get("svp_phase") != "liquid":
+                return None
+    if any(p.material_index >= len(slots) for p in mesh.polygons):
+        return None
+    return {"object": obj["svp_phase"], "mesh": obj.data["svp_phase"],
+            "materials": [s.material["svp_phase"] for s in slots]}
+
+
 scene = bpy.context.scene
 if a.frame is not None:
     scene.frame_set(a.frame)
 
 depsgraph = bpy.context.evaluated_depsgraph_get()
 mesh_rows = []
+host_curves = [{"name": o.name, "curve": True} for o in scene.objects
+               if o.type == "CURVE" and not o.hide_render]
+
+
+def _host_source_ids(obj):
+    ids = [obj.data.name, str(obj.get("source_asset", ""))]
+    if obj.library:
+        ids.append(obj.library.filepath)
+    while obj.parent:
+        obj = obj.parent
+        ids.append(obj.name)
+    return ids
+
+
 total_polys = 0
 total_tris = 0
 non_uniform_scale = []
@@ -316,6 +354,7 @@ for obj in scene.objects:
         smooth_ratio = round(smooth_count / poly_count, 4) if poly_count else 1.0
         box_hit = _check_box_hero(obj, mesh, tri_count)
         flat = _flat_backdrop(obj, obj_eval, mesh)
+        phase = _phase_evidence(obj, obj_eval, mesh)
     finally:
         obj_eval.to_mesh_clear()
 
@@ -348,6 +387,8 @@ for obj in scene.objects:
         viewport_only_mats.append(obj.name)
 
     mesh_rows.append({
+        "source_ids": _host_source_ids(obj),
+        "base_triangles": max(0, len(obj.data.loops) - 2 * len(obj.data.polygons)),
         "name": obj.name,
         "polygon_count": poly_count,
         "triangle_count": tri_count,
@@ -358,6 +399,8 @@ for obj in scene.objects:
         "has_weighted_normal": ("WEIGHTED_NORMAL" in mods) or ("EDGE_SPLIT" in mods),
         "has_solidify": "SOLIDIFY" in mods,
         "has_node_material": has_node_mat,
+        "has_rigid_body": obj.rigid_body is not None,
+        "phase": phase,
     })
 
 mesh_rows.sort(key=lambda r: r["triangle_count"], reverse=True)
@@ -775,6 +818,7 @@ stats = {
     "evaluated_polygon_count": total_polys,
     "evaluated_triangle_count": total_tris,
     "meshes": mesh_rows,
+    "host_curves": host_curves,
     "non_uniform_scale_objects": non_uniform_scale,
     "unapplied_uniform_scale_objects": unapplied_uniform_scale,
     "viewport_only_material_objects": viewport_only_mats,
@@ -816,8 +860,14 @@ def evaluate_industrial_audit(
     min_scene_triangles: int = DEFAULT_MIN_SCENE_TRIANGLES,
     shards: int = 1,
     require_packed: bool = True,
+    strict_heuristics: bool = False,
 ) -> dict[str, Any]:
     """Evaluate collected Blender scene stats against high_poly_industrial_v1 screening rules.
+
+    By default, only 5 physical hard faults block (no visible meshes, unbaked rigidbody world
+    under multi-shard rendering, unpacked external images, missing linked libraries, viewport-only
+    materials). All 16 modeling/scene/camera heuristics are reported as advisory warnings or
+    review cues unless ``strict_heuristics=True`` is explicitly enabled.
 
     Technical screening only; passing never certifies artistic, scientific, or motion quality.
     """
@@ -837,6 +887,19 @@ def evaluate_industrial_audit(
     warnings: list[dict[str, Any]] = []
     review_cues: list[dict[str, Any]] = []
 
+    candidates = {}
+
+    def add_heuristic(code: str, message: str, items: list[Any] | None = None) -> None:
+        entry: dict[str, Any] = {
+            "code": code,
+            "severity": "blocking" if strict_heuristics else "warning",
+            "message": message,
+        }
+        if items is not None:
+            entry["items"] = items
+        (blocking if strict_heuristics else warnings).append(entry)
+
+    # 5 physical hard faults (always blocking)
     if mesh_count == 0:
         blocking.append({
             "code": "no_visible_meshes",
@@ -873,107 +936,150 @@ def evaluate_industrial_audit(
             "message": f"{len(viewport_only)} visible mesh object(s) lack active node-based materials.",
             "items": viewport_only[:20],
         })
+
+    # Modeling/scene heuristics (advisory warnings by default; blocking only with strict_heuristics=True)
     if non_uniform:
-        blocking.append({
-            "code": "non_uniform_scale",
-            "severity": "blocking",
-            "message": (
+        add_heuristic(
+            "non_uniform_scale",
+            (
                 f"{len(non_uniform)} visible mesh object(s) have unapplied non-uniform scale "
                 "(skews chamfers, brushed anisotropy, normals and mechanical linkages)."
             ),
-            "items": non_uniform[:20],
-        })
+            non_uniform[:20],
+        )
 
     if unapplied_uniform:
-        warnings.append({
-            "code": "unapplied_uniform_scale",
-            "severity": "warning",
-            "message": f"{len(unapplied_uniform)} visible mesh object(s) have unapplied uniform scale != (1, 1, 1).",
-            "items": unapplied_uniform[:20],
-        })
+        add_heuristic(
+            "unapplied_uniform_scale",
+            f"{len(unapplied_uniform)} visible mesh object(s) have unapplied uniform scale != (1, 1, 1).",
+            unapplied_uniform[:20],
+        )
 
     if profile == MODELING_PROFILE_HIGH_POLY:
         fake_backdrops = list(stats.get("fake_backdrop_objects") or [])
         if fake_backdrops:
-            blocking.append({
-                "code": "fake_backdrop_plane_detected",
-                "severity": "blocking",
-                "message": (
+            add_heuristic(
+                "fake_backdrop_plane_detected",
+                (
                     f"{len(fake_backdrops)} flat studio/macro backdrop plane(s) detected (e.g. Stage_MacroBackdrop); "
                     "keep the real-world environment and physical host visible in depth of field across in-situ cutaways."
                 ),
-                "items": fake_backdrops[:20],
-            })
+                fake_backdrops[:20],
+            )
         body_persist = stats.get("body_scene_persistence") if isinstance(stats.get("body_scene_persistence"), dict) else None
         if body_persist is not None and bool(body_persist.get("environment_vanished", False)):
-            blocking.append({
-                "code": "environment_vanished_mid_episode",
-                "severity": "blocking",
-                "message": (
+            add_heuristic(
+                "environment_vanished_mid_episode",
+                (
                     f"Real-world scene vanished during body frames (Frame 0: {body_persist.get('frame0_triangles')} tris, "
                     f"bbox diag {body_persist.get('frame0_bbox_diag')} m -> body min: {body_persist.get('min_body_triangles')} tris, "
                     f"bbox ratio {body_persist.get('min_body_bbox_ratio')}); keep the real room/host continuously visible."
                 ),
-                "items": body_persist.get("sampled_frames", []),
-            })
+                body_persist.get("sampled_frames", []),
+            )
         box_heroes = list(stats.get("primitive_box_hero_objects") or [])
         if box_heroes:
-            blocking.append({
-                "code": "primitive_box_hero_detected",
-                "severity": "blocking",
-                "message": (
+            add_heuristic(
+                "primitive_box_hero_detected",
+                (
                     f"{len(box_heroes)} curved/cast hero or appliance housing mesh(es) have >=75% surface area on <=6 flat planes "
                     "(rectangular box substitute detected); replace with true sculpted curved/cast CAD silhouettes or open-licensed glTF."
                 ),
-                "items": box_heroes[:20],
-            })
+                box_heroes[:20],
+            )
         solid_noodles = list(stats.get("solid_field_noodle_objects") or [])
         if solid_noodles:
-            blocking.append({
-                "code": "solid_field_noodle_detected",
-                "severity": "blocking",
-                "message": (
+            add_heuristic(
+                "solid_field_noodle_detected",
+                (
                     f"{len(solid_noodles)} solid mesh tube/noodle object(s) representing invisible acoustic waves, airflow, or heat detected; "
                     "never model sound waves or thermal/air streams as solid plastic noodles—route fluid/weather/acoustic/thermal topics to "
                     "Google Flow + 2D/optical field layers or vork particle/volumetric shaders."
                 ),
-                "items": solid_noodles[:20],
-            })
+                solid_noodles[:20],
+            )
         toy_mannequins = list(stats.get("toy_mannequin_objects") or [])
         if toy_mannequins:
-            blocking.append({
-                "code": "toy_mannequin_standin_detected",
-                "severity": "blocking",
-                "message": (
+            add_heuristic(
+                "toy_mannequin_standin_detected",
+                (
                     f"{len(toy_mannequins)} low-poly procedural mannequin/egg-head human proxy object(s) detected; "
                     "never build primitive mannequin heads in Python—route human/everyday scenes to Google Flow realism or verified high-detail licensed assets."
                 ),
-                "items": toy_mannequins[:20],
-            })
+                toy_mannequins[:20],
+            )
+        # Screen each host independently. A dense mechanism or a second vehicle
+        # must not inflate the evidence for a sparse body. Never veto a seal alone.
+        import re
+        suspects = []
+        hosts = {}
+        for row in meshes + list(stats.get("host_curves") or []):
+            name = row["name"]
+            if any(re.search(r"(?i)(?<![a-z0-9])(?:car[ _.-]?concept|evsedan(?:24)?)(?![a-z0-9])", s)
+                   for s in [name, *row.get("source_ids", [])]):
+                if len(suspects) < 8:
+                    suspects.append({"name": name, "reason": "known proxy identity"})
+                continue
+            match = re.search(r"(?i)(?<![a-z0-9])(?:car|sedan|suv|vehicle|truck|auto|aircraft|airplane|ship|appliance)(?=$|[^a-z]|body)", name)
+            if not match:
+                continue
+            key = name[:match.end()].casefold()
+            part = name[match.end():].lower().strip(" ._-")
+            group = hosts.setdefault(key, {"shell": [], "frames": [], "panels": []})
+            if row.get("curve"):
+                if re.search(r"(?:window|windshield|glazing|bay).*frame|frame.*(?:window|windshield|glazing|bay)", part) and not re.search("seal|gasket", part):
+                    group["frames"].append(name)
+            elif re.fullmatch(r"(?:body|shell|tub|fuselage|hull)(?:[._ -]?(?:main|outer|skin|[0-9]+))?", part):
+                group["shell"].append(int(row.get("base_triangles", row["triangle_count"])))
+            elif re.match(r"(?:door|wing|fender|headlamp)(?:[._ -]|$)", part) and not re.search(r"handle|trim|seal|hinge|bolt", part):
+                group["panels"].append(int(row.get("base_triangles", row["triangle_count"])))
+        for key, group in hosts.items():
+            if (group["shell"] and sum(group["shell"]) < 2000 and
+                    (len(group["frames"]) >= 2 or (len(group["panels"]) >= 2 and max(group["panels"]) < 256))):
+                suspects.append({"host": key, "shell_base_triangles": sum(group["shell"]),
+                                 "curve_frames": group["frames"][:4], "panel_count": len(group["panels"])})
+        if suspects:
+            add_heuristic("procedural_toy_vehicle_or_host",
+                          "P1 host risk. Inspect source geometry and compare the intact host with a same-angle real photograph.",
+                          suspects[:20])
         if total_tris < min_scene_triangles:
-            warnings.append({
-                "code": "low_poly_scene",
-                "severity": "warning",
-                "message": (
+            add_heuristic(
+                "low_poly_scene",
+                (
                     f"Visible evaluated triangle count ({total_tris}) is below the high-poly industrial screening floor "
                     f"({min_scene_triangles}); verify hero curved segments (>=64), machined bevels and multi-part detail."
                 ),
-            })
+            )
         flat_curved = [
             m["name"]
             for m in meshes
             if int(m.get("polygon_count", 0)) >= 24 and float(m.get("smooth_face_ratio", 1.0)) == 0.0
         ]
+        candidates["flat_shaded_curved_meshes"] = flat_curved
         if flat_curved:
-            warnings.append({
-                "code": "flat_shaded_curved_meshes",
-                "severity": "warning",
-                "message": (
+            add_heuristic(
+                "flat_shaded_curved_meshes",
+                (
                     f"{len(flat_curved)} visible mesh object(s) with >=24 faces are 100% flat-shaded "
                     "(use smooth shading paired with WeightedNormal or angle-controlled EdgeSplit)."
                 ),
-                "items": flat_curved[:20],
-            })
+                flat_curved[:20],
+            )
+        def declared_liquid(m):
+            phase = m.get("phase")
+            if not isinstance(phase, dict):
+                return False
+            materials = phase.get("materials")
+            return (
+                phase.get("object") == phase.get("mesh") == "liquid"
+                and isinstance(materials, list) and bool(materials)
+                and all(value == "liquid" for value in materials)
+                and m.get("has_node_material") is True
+                and m.get("has_rigid_body") is False
+                and m.get("modifiers") == []
+                and not m.get("has_solidify") and not m.get("has_weighted_normal")
+            )
+
         unbeveled_low = [
             m["name"]
             for m in meshes
@@ -981,17 +1087,18 @@ def evaluate_industrial_audit(
             and not bool(m.get("has_bevel", False))
             and not bool(m.get("has_subsurf", False))
             and int(m.get("triangle_count", 0)) < 2000
+            and not declared_liquid(m)
         ]
+        candidates["unbeveled_low_detail_meshes"] = unbeveled_low
         if unbeveled_low:
-            warnings.append({
-                "code": "unbeveled_low_detail_meshes",
-                "severity": "warning",
-                "message": (
+            add_heuristic(
+                "unbeveled_low_detail_meshes",
+                (
                     f"{len(unbeveled_low)} visible hard-surface mesh(es) lack Bevel/Subsurf modifiers and have <2000 triangles "
                     "(verify real physical chamfers/fillets rather than razor-sharp 90-degree primitives)."
                 ),
-                "items": unbeveled_low[:20],
-            })
+                unbeveled_low[:20],
+            )
         missing_wn = [
             m["name"]
             for m in meshes
@@ -1000,15 +1107,14 @@ def evaluate_industrial_audit(
             and int(m.get("polygon_count", 0)) >= 12
         ]
         if missing_wn:
-            warnings.append({
-                "code": "beveled_without_weighted_normal",
-                "severity": "warning",
-                "message": (
+            add_heuristic(
+                "beveled_without_weighted_normal",
+                (
                     f"{len(missing_wn)} beveled mesh(es) have no WeightedNormal or EdgeSplit modifier "
                     "(inspect flat CNC faces for pillow-shading distortion)."
                 ),
-                "items": missing_wn[:20],
-            })
+                missing_wn[:20],
+            )
 
     cam_stage = stats.get("camera_staging") if isinstance(stats.get("camera_staging"), dict) else None
     if cam_stage is not None:
@@ -1040,16 +1146,15 @@ def evaluate_industrial_audit(
             static_ratio = cam_stage.get("static_shot_ratio")
             static_cnt = cam_stage.get("static_shot_count")
             if shot_cnt is not None and static_ratio is not None and int(shot_cnt) >= 4 and float(static_ratio) > 0.65:
-                warnings.append({
-                    "code": "mostly_static_camera_staging",
-                    "severity": "warning",
-                    "message": (
+                add_heuristic(
+                    "mostly_static_camera_staging",
+                    (
                         f"{static_cnt}/{shot_cnt} shots ({float(static_ratio):.0%}) have near-static/micro-creep cameras "
                         "(<16% of field width, <8 deg sweep, <3 mm lens shift, <18% focus pull). Stage motivated "
                         "eased camera moves (push_to_reveal, follow_action, 15-30 deg arc_parallax, or "
                         "rack_focus_shift) and reserve locked cameras for controlled A/B comparisons."
                     ),
-                })
+                )
             moving_cnt = cam_stage.get("moving_shot_count")
             med_cv = cam_stage.get("median_moving_cam_speed_cv")
             eased_kfs = cam_stage.get("cam_eased_kf_count")
@@ -1061,16 +1166,15 @@ def evaluate_industrial_audit(
                 and int(eased_kfs) == 0
                 and float(med_cv) < 0.10
             ):
-                warnings.append({
-                    "code": "mechanical_linear_camera_motion",
-                    "severity": "warning",
-                    "message": (
+                add_heuristic(
+                    "mechanical_linear_camera_motion",
+                    (
                         f"Moving camera shots ({moving_cnt}) use uniform constant-velocity LINEAR ramps "
                         f"(0 eased camera keyframes, median speed CV={float(med_cv):.3f} < 0.10); phrase moving "
                         "cameras with BEZIER S-curves or smoothstep onset -> eased move -> settle holds instead "
                         "of blanket LINEAR interpolation."
                     ),
-                })
+                )
 
     summary_out = {
         "frame": stats.get("frame"),
@@ -1104,10 +1208,12 @@ def evaluate_industrial_audit(
         "review_status": "technical_screening_only_not_visual_acceptance",
         "passed": len(blocking) == 0,
         "strict_passed": len(blocking) == 0 and len(warnings) == 0,
+        "candidates": candidates,
         "thresholds": {
             "min_scene_triangles": min_scene_triangles,
             "shards": shards,
             "require_packed": require_packed,
+            "strict_heuristics": bool(strict_heuristics),
         },
         "summary": summary_out,
         "blocking_issues": blocking,
@@ -1440,6 +1546,7 @@ def _build_remote_blender_driver(
     modeling_profile: str = MODELING_PROFILE_HIGH_POLY,
     min_scene_triangles: int = DEFAULT_MIN_SCENE_TRIANGLES,
     strict_modeling_audit: bool = False,
+    strict_heuristics: bool = False,
 ) -> str:
     profile = normalize_modeling_profile(modeling_profile)
     cfg = {
@@ -1462,6 +1569,8 @@ def _build_remote_blender_driver(
         "min_scene_triangles": int(min_scene_triangles),
         "strict_modeling_audit": bool(strict_modeling_audit),
     }
+    if strict_heuristics:
+        cfg["strict_heuristics"] = True
     return f"""#!/usr/bin/env python3
 import json, pathlib, shutil, subprocess, sys, time
 
@@ -1564,9 +1673,10 @@ MACRO_REVIEW_MM = {MACRO_REVIEW_MM!r}
 {inspect.getsource(normalize_modeling_profile)}
 {inspect.getsource(evaluate_industrial_audit)}
 
-def _eval_remote_audit(stats, profile, min_tris, n_shards):
+def _eval_remote_audit(stats, profile, min_tris, n_shards, strict_heuristics=False):
     return evaluate_industrial_audit(stats, modeling_profile=profile,
-                                     min_scene_triangles=min_tris, shards=n_shards)
+                                     min_scene_triangles=min_tris, shards=n_shards,
+                                     strict_heuristics=strict_heuristics)
 
 
 t0 = time.monotonic()
@@ -1607,18 +1717,21 @@ audit_proc = subprocess.run(
 )
 if audit_proc.returncode == 0 and AUDIT_JSON.is_file():
     raw_stats = json.loads(AUDIT_JSON.read_text(encoding="utf-8"))
-    industrial_audit = _eval_remote_audit(raw_stats, CFG["modeling_profile"], int(CFG["min_scene_triangles"]), n_shards)
+    industrial_audit = _eval_remote_audit(raw_stats, CFG["modeling_profile"], int(CFG["min_scene_triangles"]), n_shards, bool(CFG.get("strict_heuristics", False)))
     print(
         f"[COLAB-AUDIT] profile={{industrial_audit['profile']}} meshes={{industrial_audit['summary']['mesh_object_count']}} "
         f"tris={{industrial_audit['summary']['evaluated_triangle_count']}} "
         f"blocking={{len(industrial_audit['blocking_issues'])}} warnings={{len(industrial_audit['warnings'])}}",
         flush=True,
     )
-    if CFG["strict_modeling_audit"] and not industrial_audit["strict_passed"]:
+    if (industrial_audit.get("schema_version") != 1 or industrial_audit["summary"]["frame"] != f0
+            or industrial_audit.get("profile") != CFG["modeling_profile"]):
+        raise RuntimeError("Wrong industrial audit contract, profile or batch frame")
+    if (CFG["strict_modeling_audit"] or CFG.get("strict_heuristics")) and not industrial_audit["strict_passed"]:
         raise RuntimeError("Strict industrial modeling audit failed before render: " + json.dumps(industrial_audit, ensure_ascii=False))
 else:
     industrial_audit = {{"status": "audit_error", "returncode": audit_proc.returncode, "stderr_tail": (audit_proc.stderr or "")[-400:]}}
-    if CFG["strict_modeling_audit"]:
+    if CFG["strict_modeling_audit"] or CFG.get("strict_heuristics"):
         raise RuntimeError("Strict industrial modeling audit script failed: " + json.dumps(industrial_audit, ensure_ascii=False))
 
 procs = []
@@ -2025,12 +2138,14 @@ def cmd_audit_blend(args: argparse.Namespace, *, runner=subprocess.run) -> int:
             print("Blender completed without emitting industrial audit stats.", file=sys.stderr)
             return 2
 
+    strict_heuristics = bool(getattr(args, "strict_heuristics", False))
     audit = evaluate_industrial_audit(
         stats,
         modeling_profile=profile,
         min_scene_triangles=args.min_scene_triangles,
         shards=args.shards,
         require_packed=not args.allow_unpacked,
+        strict_heuristics=strict_heuristics,
     )
     payload = {
         "checked_at": _now_iso(),
@@ -2041,11 +2156,12 @@ def cmd_audit_blend(args: argparse.Namespace, *, runner=subprocess.run) -> int:
         },
         "blender_executable": str(blender_exe),
         "strict": bool(args.strict),
+        "strict_heuristics": strict_heuristics,
         **audit,
     }
     _write_receipt(report_path, payload, overwrite=args.overwrite_report)
     print(json.dumps(payload, ensure_ascii=False, indent=2))
-    ok = audit["strict_passed"] if args.strict else audit["passed"]
+    ok = audit["strict_passed"] if (args.strict or strict_heuristics) else audit["passed"]
     return 0 if ok else 1
 
 
@@ -2452,6 +2568,8 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
         assert gpu is not None
         backend = choose_cycles_backend(gpu, args.backend)
         modeling_profile = normalize_modeling_profile(args.modeling_profile)
+        if type(args.crf) is not int or not 0 <= args.crf <= 51:
+            raise ValueError("--crf must be an integer from 0 through 51")
         if args.frame_start > args.frame_end:
             raise ValueError(f"--frame-start ({args.frame_start}) must be <= --frame-end ({args.frame_end})")
         if not (0 < args.adaptive_threshold < 1):
@@ -2479,9 +2597,13 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
     visual_hash = None
     if not args.dry_run:
         try:
+            args.strict_modeling_audit = True
             visual_gate.require(args.visual_review, "--visual-review required before GPU allocation")
             visual_path = Path(args.visual_review).resolve()
             visual_gate.review(visual_path, blend_path)
+            visual_gate.require(modeling_profile == MODELING_PROFILE_HIGH_POLY
+                                and args.min_scene_triangles >= DEFAULT_MIN_SCENE_TRIANGLES,
+                                "cannot weaken the industrial screen for live renders")
             visual_hash = sha256_file(visual_path)
         except visual_gate.INVALID as exc:
             print(f"Visual evidence rejected: {exc}", file=sys.stderr)
@@ -2530,6 +2652,7 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
         modeling_profile=modeling_profile,
         min_scene_triangles=args.min_scene_triangles,
         strict_modeling_audit=args.strict_modeling_audit,
+        strict_heuristics=bool(getattr(args, "strict_heuristics", False)),
     )
 
     with tempfile.TemporaryDirectory(prefix="sv-colab-blender-") as tmp_dir:
@@ -2560,6 +2683,9 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
                         "modeling_profile": modeling_profile,
                         "min_scene_triangles": args.min_scene_triangles,
                         "strict_modeling_audit": bool(args.strict_modeling_audit),
+                        "driver_version": SEQUENCE_DRIVER_VERSION,
+                        "crf": args.crf,
+                        "strict_heuristics": bool(getattr(args, "strict_heuristics", False)),
                         "frame_start": args.frame_start,
                         "frame_end": args.frame_end,
                         "width": args.width,
@@ -2629,6 +2755,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_aud.add_argument("--shards", type=int, default=2, help="Planned Colab shard count for strided physics check (default 2)")
     p_aud.add_argument("--allow-unpacked", action="store_true", help="Do not block on unpacked external image files (for local-only draft inspection)")
     p_aud.add_argument("--strict", action="store_true", help="Treat high-poly industrial advisory warnings as non-zero failures")
+    p_aud.add_argument("--strict-heuristics", action="store_true", help="Promote high-poly modeling heuristics from advisory warnings to blocking errors")
     p_aud.add_argument("--timeout", type=int, default=180, help="Local Blender audit timeout in seconds")
     p_aud.add_argument("--report", help="Write hash-bound JSON audit report to a new file")
     p_aud.add_argument("--overwrite-report", action="store_true", help="Allow overwriting an existing audit report file")
@@ -2692,7 +2819,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_bl.add_argument("--adaptive-threshold", type=float, default=DEFAULT_ADAPTIVE_THRESHOLD, help=f"Cycles adaptive noise threshold (default {DEFAULT_ADAPTIVE_THRESHOLD} for crisp bevels/metals)")
     p_bl.add_argument("--modeling-profile", choices=MODELING_PROFILES, default="high_poly_industrial", help="Modeling audit profile recorded in remote receipt (default: high_poly_industrial)")
     p_bl.add_argument("--min-scene-triangles", type=int, default=DEFAULT_MIN_SCENE_TRIANGLES, help=f"Visible evaluated triangle screening floor (default {DEFAULT_MIN_SCENE_TRIANGLES})")
-    p_bl.add_argument("--strict-modeling-audit", action="store_true", help="Abort on Colab before rendering if high-poly industrial modeling audit reports blocking issues or warnings")
+    p_bl.add_argument("--strict-modeling-audit", action="store_true", help="Abort before rendering on industrial faults or warnings (always enforced for live jobs)")
+    p_bl.add_argument("--strict-heuristics", action="store_true", help="Promote high-poly modeling heuristics from advisory warnings to blocking errors before rendering")
     p_bl.add_argument("--width", type=int, default=1920, help="Render width (default 1920)")
     p_bl.add_argument("--height", type=int, default=1080, help="Render height (default 1080)")
     p_bl.add_argument("--fps", type=int, default=30, help="Target CFR framerate")

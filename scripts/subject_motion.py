@@ -200,7 +200,8 @@ def validate(checks, record, viewing, gate, policy, step_ids):
     need(isinstance(evidence, list) and record["screen"] in evidence, "screen must be bound in gate evidence")
     media = checks.evidence({"file": viewing.get("file"), "sha256": viewing.get("sha256")}, prefix+"media")
     try:
-        report = json.loads(path.read_text(encoding="utf-8"))
+        from evidence_scope import read_formal
+        report = read_formal(path, record["screen"])
         actual = screen(media, report["regions"], policy["screen"])
         need(report == actual, "screen stale/tampered; regenerate against current export/settings")
         duration = actual["duration"]

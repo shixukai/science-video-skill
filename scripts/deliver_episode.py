@@ -58,6 +58,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+import evidence_scope
 import topic_index  # noqa: E402
 from title_wording import title_subject_for, title_wording_issue
 from topic_selection_guard import meaningful, series_check_issue
@@ -250,6 +251,7 @@ def _cover_exceptions(covers: list[Path], hashes: dict[str, Any],
             export = files.get("export") if isinstance(files, dict) else None
             if not isinstance(export, dict) or export.get("sha256") != digest:
                 continue
+            evidence_scope.formal(receipt)
             typography = receipt.get("typography")
             palette = typography.get("palette") if isinstance(typography, dict) else None
             if not isinstance(palette, str) or not palette.strip():
@@ -352,7 +354,8 @@ def _validate_release_candidate_qa(
             raise ValueError(f"Duplicate --episode-json: {packet.name}; each master needs a distinct packet")
         packet_paths.add(canonical)
         packet_hashes.add(episode_hash)
-        episode = json.loads(raw.decode("utf-8"))
+        episode = evidence_scope.parse(raw)
+        evidence_scope.formal(evidence_scope.episode_claims(episode))
         if (not isinstance(episode, dict) or not isinstance(episode.get("episode_id"), str)
                 or not episode["episode_id"].strip()):
             raise ValueError(f"Missing episode_id in {packet.name}")
@@ -379,6 +382,7 @@ def _validate_release_candidate_qa(
         for stamp, name, record in current:
             if stamp != latest:
                 continue
+            evidence_scope.formal(record)
             if (type(record.get("schema_version")) is not int or record["schema_version"] != 1
                     or record.get("result") != "local_checks_pass" or record.get("errors") != []
                     or type(record.get("exit_code")) is not int or record["exit_code"] != 0):
@@ -402,6 +406,79 @@ def _validate_release_candidate_qa(
                 voice_indexes[packet.name] = indexes[0]
 
     return _cover_exceptions(covers or [], primary_hashes, cover_receipts, force=force)
+
+
+def _check_picture_masters(episodes, masters, route, feeds=(), textless=(), qa=(), *, local=False):
+    """Return the bytes to pin through the copy, including any picture derivatives."""
+    from picture_guard import required, assert_reviewable, declaration, prepare
+    from render_gate import obj, seq, validate_receipt
+    from stage_checks import Checks
+    packets = [evidence_scope.parse(p.read_bytes()) for p in episodes]
+    if not packets and not (local and route in ("local_realistic", "google_flow")):
+        raise ValueError("stage needs --episode-json for the master, including review-pending")
+    if route == "controlled_3d" and not all(required(d) for d in packets):
+        raise ValueError("controlled 3D staging needs a bound 3D episode for each master")
+    pins, native = {}, []
+    for i, data in enumerate(packets):
+        assert_reviewable(data, "full")
+        if required(data) or declaration(data, "full"):
+            if len(episodes) != len(masters):
+                raise ValueError("each controlled 3D master needs its own native picture evidence")
+            checks = Checks(data, episodes[i].parent)
+            ref = obj(data.get("execution")).get("full_receipt")
+            receipt = validate_receipt(checks, ref, "full")
+            ids = [obj(row).get("id") for row in seq(data.get("shots"))]
+            checks.need(ids and receipt.get("shot_ids") == ids, "controlled 3D master must cover all shots")
+            digest = obj(receipt.get("output")).get("sha256")
+            checks.need(digest == sha256_file(masters[i]), "controlled 3D master differs from guarded full output")
+            if checks.errors:
+                raise ValueError(" / ".join(checks.errors))
+            pins[masters[i]] = digest
+            pins[episodes[i]] = sha256_file(episodes[i])
+            native.append((checks, ids))
+    if not native:
+        return pins
+    allowed = {pins[m] for m in masters if m in pins}
+    for path in textless:
+        original = sha256_file(path)
+        for checks, ids in native:
+            plan = prepare(checks, "full", ids)
+            if not plan or checks.errors:
+                raise ValueError("unverified textless source")
+            try:
+                if plan.compare(path):
+                    break
+            except ValueError:
+                continue
+        else:
+            raise ValueError("textless video does not match any native master")
+        pins[path] = original
+        allowed.add(original)
+    for path in feeds:
+        original = sha256_file(path)
+        for report in qa:
+            if report.suffix.lower() != ".json":
+                continue
+            try:
+                info = evidence_scope.parse(report.read_bytes())
+            except (ValueError, OSError):
+                continue  # Not a selectable feed receipt.
+            if (info.get("tool") == "scripts/feed_package.py" and type(info.get("schema_version")) is int
+                    and info["schema_version"] == 2
+                    and obj(info.get("source_master")).get("sha256") in allowed
+                    and obj(info.get("output")).get("sha256") == original):
+                evidence_scope.formal(info)
+                pins[path] = original
+                pins[report] = sha256_file(report)
+                break
+        else:
+            raise ValueError("controlled 3D feed needs its matching feed_package report and verified source")
+    return pins
+
+
+def _verify_picture_copy(pins, src, info):
+    if src in pins and pins[src] != info["sha256"]:
+        raise ValueError("picture evidence changed while staging: " + src.name)
 
 
 def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path], *,
@@ -490,7 +567,7 @@ def _validate_release_candidate_voice(
     from check_episode import _has_explicit_mandarin_voice_override, _is_creator_clone_record, receipt_voice_source
     from voice_provenance import VOICE_RECORDS, read_voice_source, voice_sources
 
-    ep = _read_optional_json(episode_json)
+    ep = evidence_scope.parse(episode_json.read_bytes())
     nar = ep.get("narration")
     if not isinstance(nar, dict) or (nar.get("status") != "ready" and nar.get("voice_type") != "synthetic"):
         return False
@@ -504,7 +581,7 @@ def _validate_release_candidate_voice(
         """A source may stay out; a shipped child record needs its actual parent."""
         nonlocal record
         name, label, parent = ref["file"], ref["role"], ref["parent"]
-        required = label == "generation_record" and not parent
+        required = label in ("generation_record", "reuse_captions") and not parent
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"Missing narration {label}.file")
         rel = Path(name.replace("\\", "/"))
@@ -535,6 +612,8 @@ def _validate_release_candidate_voice(
 
         def eligible(target: str) -> bool:
             folder, _, filename = target.rpartition("/")
+            if label == "reuse_captions":
+                return folder == "materials/captions" and _target_key(filename) == _target_key(rel.name)
             return folder in _VOICE_GROUPS and _target_key(filename) == _target_key(rel.name)
 
         # A same-name file can veto an omission, never establish a binding.
@@ -547,6 +626,8 @@ def _validate_release_candidate_voice(
 
         path = tracked.get(dest) if isinstance(dest, str) and eligible(dest) else None
         if path is None or not path.is_file():
+            if label == "reuse_captions":
+                raise ValueError(f"Missing or misbound reuse_captions: {name}. Include its exact --captions-dir and restage")
             raise ValueError(f"Missing, ambiguous or untracked {label}: {name}; "
                              "include its exact QA, records, script or audio directory once")
         if parent in omitted and (label in VOICE_RECORDS or label == "cloud_evidence"):
@@ -561,7 +642,7 @@ def _validate_release_candidate_voice(
         used.add(key)
         resolved.add(dest)
         body = read_voice_source(path, ref)
-        if required:
+        if required and label == "generation_record":
             record = body
         return body
 
@@ -1093,12 +1174,13 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
             raise ValueError(f"Cover path or ratio does not match the reviewed export: {path.name}")
     audio = {r["rel_path"] for r in (manifest.get("materials") or {}).get("audio", [])}
     scripts = {r["rel_path"] for r in (manifest.get("materials") or {}).get("script", [])}
+    captions = {r["rel_path"] for r in (manifest.get("materials") or {}).get("captions", [])}
     # Only promotion can grant an exception. Subsequent checks must reproduce it exactly.
     saved = summary.get("creator_override")
     gate, scopes = _gate_status(
         qa_files, episodes, masters, release=True, force=force if promoting else saved is not None,
         covers=[src / c["rel_path"] for c in kit["covers"]],
-        tracked={rel: src / rel for rel in tracked | records | audio | scripts}, voice_bindings=voice_bindings,
+        tracked={rel: src / rel for rel in tracked | records | audio | scripts | captions}, voice_bindings=voice_bindings,
     )
     expected = _creator_override(manifest, scopes)
     # Only a quarantined bundle needs a new decision. Never rewrite a false positive
@@ -1914,6 +1996,8 @@ def cmd_stage(args: argparse.Namespace) -> int:
         # Gather optional companion artifacts
         copy_file = Path(args.publish_copy).resolve() if args.publish_copy else None
         qa_inputs = _list_clean_files(Path(args.qa_dir).resolve(), QA_EXTS) if args.qa_dir else []
+        pins = _check_picture_masters(
+            episodes, masters, route, feeds, textless, qa_inputs, local=args.local_only)
         release = target_tier == "release-candidate" and not args.local_only
         script_inputs = _list_clean_files(Path(args.script_dir).resolve(), SCRIPT_EXTS) if args.script_dir else []
         caption_inputs = _list_clean_files(Path(args.captions_dir).resolve(), CAPTION_EXTS) if args.captions_dir else []
@@ -1987,6 +2071,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 for src in items:
                     rel = f"{subdir}/{src.name}" if subdir else src.name
                     info = copy_file_verified(src, tmp_dir / rel)
+                    _verify_picture_copy(pins, src, info)
                     row: dict[str, Any] = {"rel_path": rel, "bytes": info["bytes"], "sha256": info["sha256"]}
                     if probe:
                         row["probe"] = probe_video_stream(tmp_dir / rel)

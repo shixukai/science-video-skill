@@ -88,7 +88,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             self.assertIn("标题中要写明的对象**　缆车", (Path(tmp) / "topic-decision.md").read_text(encoding="utf-8"))
             master = Path(tmp) / "test.mp4"
             master.write_bytes(b"synthetic")
-            stage = ["stage", "--slug", "test-cabin", "--local-only", "--local-out-dir", tmp,
+            stage = ["stage", "--slug", "test-cabin", "--local-only", "--route", "local_realistic", "--local-out-dir", tmp,
                      "--master", str(master), "--topic-decision", str(decision)]
             self.assertEqual(_run_cli(stage + ["--title", "进站后，车厢为什么会慢下来？"])[0], 2)
             self.assertEqual(_run_cli(stage)[0], 0)
@@ -230,7 +230,7 @@ class DeliverEpisodeTests(unittest.TestCase):
             "title": "电水壶为什么水开就自动断电？",
             "cover_topic": "电水壶双金属片",
             "douyin_collection": {"title": "透视日常造物"},
-            "design": {"production_route": "controlled_3d"},
+            "design": {"production_route": "local_realistic"},
             "topic_alignment": {
                 "opening": {
                     "hook": {
@@ -921,7 +921,7 @@ class DeliverEpisodeTests(unittest.TestCase):
                 "stage",
                 "--slug", slug,
                 "--master", str(files["master"]),
-                "--local-only",
+                "--local-only", "--route", "local_realistic",
                 "--local-out-dir", str(local_out),
             ])
             self.assertEqual(rc_loc, 0)
@@ -1152,6 +1152,93 @@ class DeliverEpisodeTests(unittest.TestCase):
             text = code_path.read_text(encoding="utf-8")
             self.assertIsNone(private_re.search(text), f"Private path in {code_path}")
 
+    def test_accepted_reuse_rechecks_declared_subtitles_through_delivery(self):
+        from check_episode import receipt_voice_source
+        from voice_provenance import verified_voice_sources
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            files, _, stage = self._delivery_case(root)
+            episode = files["ep_json"]
+            work = episode.parent
+            report = files["qa_dir"] / "check-g5-v2.json"
+            audio, script = work / "voice.wav", work / "script.txt"
+            audio.write_bytes(b"synthetic audio")
+            script.write_bytes(b"synthetic script")
+            captions = files["captions_dir"] / "subtitles.zh.srt"
+            original = captions.read_bytes()
+            name = captions.relative_to(work).as_posix()
+            digest = deliver.sha256_file(captions)
+            data = json.loads(episode.read_bytes())
+            data["deliverables"]["captions"] = name
+            data["qa"]["reviewed_sha256"]["captions"] = digest
+            reuse = dict(status="previously_accepted", reference="synthetic fixture approval",
+                         script_sha256=deliver.sha256_file(script), audio_sha256=deliver.sha256_file(audio))
+            data["assets"] = [dict(id="VOICE", kind="audio", file=audio.name, sha256=reuse["audio_sha256"])]
+            data["narration"] = dict(status="ready", voice_type="synthetic", asset_id="VOICE",
+                                     script_file=script.name, script_sha256=reuse["script_sha256"],
+                                     audio_sha256=reuse["audio_sha256"], reuse_record=reuse)
+
+            def receipt(index):
+                episode.write_text(json.dumps(data), encoding="utf-8")
+                report.write_text(json.dumps(self._receipt(episode, voice_sources=index)), encoding="utf-8")
+
+            release = stage + ["--target", "release-candidate"]
+            with_captions = release + ["--captions-dir", str(captions.parent)]
+            old = verified_voice_sources(data, receipt_voice_source(data), work)
+            receipt(old)
+            self.assertEqual(_run_cli(release + ["--dry-run"])[0], 0)
+            reuse["subtitles"] = dict(file=name, sha256=digest)
+            receipt(old)
+            self.assertIn("G5 voice sources", _run_cli(with_captions + ["--dry-run"])[1]["message"])
+            current = verified_voice_sources(data, receipt_voice_source(data), work)
+            receipt([*old, dict(current[-1], sha256="0" * 64)])
+            self.assertIn("G5 voice sources", _run_cli(with_captions + ["--dry-run"])[1]["message"])
+            receipt(current)
+
+            def blocked(args):
+                rc, result = _run_cli(args + ["--dry-run", "--force"])
+                self.assertEqual(rc, 2, result)
+                self.assertIn("reuse_captions", result["message"])
+
+            blocked(release)
+            other = work / "other"
+            other.mkdir()
+            (other / captions.name).write_bytes(original)
+            blocked(release + ["--captions-dir", str(other)])
+            renamed = captions.rename(captions.with_name("different.srt"))
+            blocked(with_captions)
+            renamed.rename(captions)
+            captions.write_bytes(original + b"changed")
+            blocked(with_captions)
+            captions.write_bytes(original)
+            rc, result = _run_cli(with_captions)
+            self.assertEqual(rc, 0, result)
+
+            bundle = root / "out/release-candidate/case"
+            manifest = json.loads((bundle / "delivery-manifest.json").read_bytes())
+            bindings = manifest["videos"]["masters"][0]["generation_records"]
+            dest = "materials/captions/" + captions.name
+            self.assertEqual(bindings[name], dest)
+            captions.unlink()  # The relocated package must stand on its own.
+            deliver._validate_staged_release(bundle, manifest, force=False)
+            for bad in ("materials/script/" + captions.name, "materials/captions/different.srt"):
+                bindings[name] = bad
+                (bundle / bad).write_bytes(original)
+                group = manifest["materials"][bad.split("/")[1]]
+                group.append(dict(manifest["materials"]["captions"][0], rel_path=bad))
+                with self.assertRaisesRegex(ValueError, "reuse_captions"):
+                    deliver._validate_staged_release(bundle, manifest, force=True)
+                group.pop()
+            bindings[name] = dest
+            shipped = bundle / dest
+            shipped.write_bytes(original + b"changed")
+            with self.assertRaisesRegex(ValueError, "Stale reuse_captions"):
+                deliver._validate_staged_release(bundle, manifest, force=False)
+            shipped.unlink()
+            with self.assertRaisesRegex(ValueError, "reuse_captions"):
+                deliver._validate_staged_release(bundle, manifest, force=False)
+
     def test_release_requires_current_success_for_exact_packet_rules_and_master(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1163,7 +1250,8 @@ class DeliverEpisodeTests(unittest.TestCase):
             valid = self._receipt(files["ep_json"])
             dest = root / "release-candidate" / "proof"
             report = files["qa_dir"] / "g5.json"
-            for patch in ({"result": None}, {"exit_code": False}, {"exit_code": 1}, {"result": "passed"},
+            for patch in ({"revoked": True}, {"purpose": "G1-A"}, {"formal_evidence": False},
+                          {"episode": dict(valid["episode"], internal_only=True)}, {"result": None}, {"exit_code": False}, {"exit_code": 1}, {"result": "passed"},
                           {"errors": ["still blocked"]}, {"stage": "plan"}, {"completed_at": "invalid"},
                           {"episode": {"sha256": "e" * 64}}, {"validation_resources": {}},
                           {"stored_video": {"episode_file": files["master"].name, "sha256": "a" * 64}}):

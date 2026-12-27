@@ -167,6 +167,31 @@ shutil.copyfile('baseline.mp4',a.output)
         self.assertIn('film baseline needs explicit user permission',
                       str(gate.preflight(self.data,self.root,'sample',['SH1'])))
 
+    def test_render_preflight_rejects_revoked_story_without_rewriting_script(self):
+        import story_gate
+        path = story_gate.review_path(self.root / "story.txt")
+        review = json.loads(path.read_bytes())
+        self.assertEqual(gate.preflight(self.data, self.root, "sample", ["SH1"]), [])
+        path.write_text(json.dumps(dict(review, revoked=True)))
+        self.assertIn("revoked script review", str(gate.preflight(self.data, self.root, "sample", ["SH1"])))
+
+    def test_formal_sample_and_full_reject_rebound_ineligible_receipts(self):
+        self.final_data()
+        for phase, name in (("sample", "run1.json"), ("full", "full.json")):
+            path = self.root / name
+            body = json.loads(path.read_bytes())
+            for change in (dict(returncode=False), dict(schema_version=True), dict(revoked=True),
+                           dict(purpose="G1-A"), dict(internal_only=True)):
+                path.write_text(json.dumps(dict(body, **change)))
+                ref = self.ref(name)
+                self.data["execution"][phase + "_receipt"] = ref
+                c = Checks(self.data, self.root)
+                gate.validate_receipt(c, ref, phase)
+                self.assertTrue(c.errors, (phase, change))
+            path.write_text(json.dumps(body))
+            self.data["execution"][phase + "_receipt"] = self.ref(name)
+        self.assertEqual(self.final_errors(), [])
+
     def test_actual_silent_film_is_valid_appearance_only_baseline(self):
         self.silent_visual_baseline()
         probe = Checks(self.data,self.root); probe.duration(self.root/'baseline.mp4')

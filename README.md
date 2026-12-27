@@ -30,6 +30,10 @@ After an update, inspect both sync plans with `--check`. Reconcile local differe
 - Configure the [narration runtime](references/voice-reference.md) privately. Keep prompts, credentials, episodes and review evidence out of Git.
 - Select the [production route](SKILL.md#route-isolation-load-only-the-active-route) for the commission. Installation grants no authority to spend credits, transfer private assets or publish.
 
+## Review tools
+
+Read [review operations](references/review-operations.md) for local G1-A checks, evidence comparison, gain verification, original host references and isolated surface measurements. Keep the original project locks and old evidence. Run targeted offline tests with `python -B -X utf8 -m unittest discover -s scripts/tests -p test_review_operations.py`.
+
 ## Maintenance
 
 Follow [AGENTS.md](AGENTS.md). Use FFmpeg, ffprobe and Pillow for the media tests. The fixtures in `examples/blue-sky/` are for offline schema tests only.

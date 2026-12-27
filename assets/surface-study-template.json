@@ -1,0 +1,67 @@
+{
+  "request": {
+    "kind": "surface_study_request_v1",
+    "inventory": {"file": "", "sha256": ""},
+    "observations": {"file": "", "sha256": ""},
+    "visual_review": {"file": "", "sha256": ""},
+    "audit": {"file": "", "sha256": ""},
+    "blend": {"file": "", "sha256": ""}
+  },
+  "inventory": {
+    "kind": "design_sections_v1",
+    "author": "",
+    "independent_of_model": null,
+    "sections": {
+      "a": {
+        "instance": "",
+        "form": "plane",
+        "drawing_location": "",
+        "drawing": {"file": "", "sha256": ""},
+        "minimum_segments": null,
+        "span": [],
+        "tolerance_mm": null,
+        "normal_tolerance_deg": null
+      }
+    }
+  },
+  "observations": {
+    "kind": "measured_sections_v1",
+    "producer": "",
+    "frame": null,
+    "blend_sha256": "",
+    "units": "mm",
+    "inventory": {"file": "", "sha256": ""},
+    "audit": {"file": "", "sha256": ""},
+    "evaluated": false,
+    "full_inventory": false,
+    "sections": {
+      "a": {
+        "instance": "",
+        "visible": null,
+        "complete_section": false,
+        "points_mm": [],
+        "corner_normals": [],
+        "uncertainty_mm": null,
+        "normal_uncertainty_deg": null,
+        "geometry": {"file": "", "sha256": ""},
+        "edge_evidence": {"file": "", "sha256": ""},
+        "thickness_support": {"file": "", "sha256": ""},
+        "assembly_travel": {"file": "", "sha256": ""}
+      }
+    }
+  },
+  "visual_review": {
+    "kind": "section_impact_v1",
+    "reviewer": "",
+    "observations": {"file": "", "sha256": ""},
+    "frame": null,
+    "image": {"file": "", "sha256": ""},
+    "camera_and_output": "",
+    "sections": {
+      "a": {
+        "impact": "unreviewed",
+        "observation": ""
+      }
+    }
+  }
+}

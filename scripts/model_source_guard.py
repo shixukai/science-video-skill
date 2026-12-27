@@ -300,7 +300,8 @@ def _report(checks, asset, kind):
         contents = stream.read(HEADER_LIMIT + 1)
     if len(contents) > HEADER_LIMIT:
         return {}
-    record = obj(json.loads(contents, object_pairs_hook=_unique))
+    from evidence_scope import checked
+    record = checked(obj(json.loads(contents, object_pairs_hook=_unique)), report_ref(asset, kind))
     dependencies = obj(asset.get("origin")).get("dependencies", [])
     if (record.get("kind") != kind or record.get("status") != "pass"
             or type(record.get("schema_version")) is not int or record["schema_version"] != 1

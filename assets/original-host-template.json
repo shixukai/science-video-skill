@@ -1,0 +1,202 @@
+{
+  "design.host_reference": {
+    "scope": "original_engineering",
+    "subject": "",
+    "named_variant": null,
+    "inventory": {"file": "", "sha256": ""}
+  },
+  "inventory": {
+    "kind": "original_host_inventory_v1",
+    "episode": "",
+    "shot": "",
+    "subject": "",
+    "scope": "original_engineering",
+    "named_variant": null,
+    "same_unit_claim": null,
+    "independent_of_model": null,
+    "author": "",
+    "commission": {"file": "", "sha256": ""},
+    "construction_basis": "",
+    "interfaces": {
+      "shaft": {
+        "parts": [
+          "",
+          ""
+        ],
+        "min": null,
+        "max": null,
+        "drawing": {"file": "", "sha256": ""},
+        "rights_proof": {"file": "", "sha256": ""},
+        "basis": "",
+        "type": "dimension"
+      },
+      "gap": {
+        "parts": [
+          "",
+          ""
+        ],
+        "min": null,
+        "max": null,
+        "drawing": {"file": "", "sha256": ""},
+        "rights_proof": {"file": "", "sha256": ""},
+        "basis": "",
+        "type": "clearance"
+      }
+    },
+    "visible_targets": {
+      "silhouette": {
+        "aspect": "silhouette",
+        "feature": ""
+      },
+      "construction": {
+        "aspect": "construction",
+        "feature": ""
+      },
+      "materials": {
+        "aspect": "materials",
+        "feature": ""
+      },
+      "scale": {
+        "aspect": "scale",
+        "feature": ""
+      }
+    }
+  },
+  "fit": {
+    "kind": "assembly_measurements_v1",
+    "inventory": {"file": "", "sha256": ""},
+    "blend": {"file": "", "sha256": ""},
+    "reviewer": "",
+    "decision": "pending",
+    "blockers": [],
+    "units": "mm",
+    "interfaces": {
+      "shaft": {
+        "parts": [
+          "",
+          ""
+        ],
+        "min": null,
+        "max": null,
+        "measurement": {"file": "", "sha256": ""},
+        "complete_range": false,
+        "extrema": ""
+      },
+      "gap": {
+        "parts": [
+          "",
+          ""
+        ],
+        "min": null,
+        "max": null,
+        "measurement": {"file": "", "sha256": ""},
+        "complete_range": false,
+        "extrema": ""
+      }
+    }
+  },
+  "plan.engineering.rights": {
+    "status": "pending",
+    "scope": "",
+    "proof": {"file": "", "sha256": ""}
+  },
+  "plan.original": {
+    "label": "original_engineering",
+    "same_unit_claim": null,
+    "inventory": {"file": "", "sha256": ""},
+    "fit": {"file": "", "sha256": ""},
+    "differences": "",
+    "photos": {
+      "primary": {
+        "file": "",
+        "sha256": "",
+        "kind": "real_photo",
+        "photo_subject": "",
+        "match": "",
+        "source": "",
+        "differences": "",
+        "rights": {
+          "status": "pending",
+          "scope": "",
+          "proof": {"file": "", "sha256": ""},
+          "evidence": "",
+          "research_only": true
+        },
+        "equivalence_basis": "",
+        "targets": {
+          "silhouette": "",
+          "construction": "",
+          "materials": "",
+          "scale": ""
+        }
+      },
+      "other": {
+        "file": "",
+        "sha256": "",
+        "kind": "real_photo",
+        "photo_subject": "",
+        "match": "",
+        "source": "",
+        "differences": "",
+        "rights": {
+          "status": "pending",
+          "scope": "",
+          "proof": {"file": "", "sha256": ""},
+          "evidence": "",
+          "research_only": true
+        }
+      }
+    },
+    "comparisons": {
+      "silhouette": {
+        "photos": [],
+        "difference": ""
+      },
+      "construction": {
+        "photos": [],
+        "difference": ""
+      },
+      "materials": {
+        "photos": [],
+        "difference": ""
+      },
+      "scale": {
+        "photos": [],
+        "difference": ""
+      }
+    }
+  },
+  "host-review extension": {
+    "same_unit_claim": null,
+    "target_checks": {
+      "silhouette": {
+        "decision": "pending",
+        "defects": [],
+        "photos": [],
+        "full": "",
+        "phone": ""
+      },
+      "construction": {
+        "decision": "pending",
+        "defects": [],
+        "photos": [],
+        "full": "",
+        "phone": ""
+      },
+      "materials": {
+        "decision": "pending",
+        "defects": [],
+        "photos": [],
+        "full": "",
+        "phone": ""
+      },
+      "scale": {
+        "decision": "pending",
+        "defects": [],
+        "photos": [],
+        "full": "",
+        "phone": ""
+      }
+    }
+  }
+}

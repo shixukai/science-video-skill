@@ -9,6 +9,8 @@
 - **Voice setup**: [Verify the configured local Mandarin clone at G1](../references/voice-reference.md#invocation-location-and-hard-stop-on-missing-clone-assets) (IndexTTS-2.5 or Qwen3-TTS + `#5` polish). Stop if missing. Edge for paired English; Mandarin override only with explicit one-off authorization and matching evidence. Warm conversational tone; no harsh imperatives or sarcastic openings.
 - **Owners (`brief.roles`)**: producer / science / director / art / audio / independent reviewer / publisher (if releasing)
 
+Optional [G1-A](../references/review-operations.md#private-g1-a-experiment) record, kept separate from production. Identify the local visual question, scoped rights, science and engineering checks, display evidence and unreviewed work.
+
 ## 2. Topic, Audience & Science (G1)
 - **Original topic & origin**: `user_requested` | `editorial`
 - **Three-sentence anchor**: (1) What viewers already encounter → (2) What deserves a question → (3) What they can explain/judge afterward
@@ -41,11 +43,13 @@
 - **Key expression difficulties (`expression_cards`):** fixed vs changed variables, visible outcome, low-cost comparison if `uncertain=true`
 - **Route artifacts:**
   - *Google Flow*: cloud backend (`gemini_api_cli` via `scripts/gemini_api_cli.py` | `google_flow_web`), disk prompt ledger (with `response_id` or card index), `>= 1080p` clip probes, paired `episode.zh.json` & `episode.en.json` (`max(span_zh, span_en)`), `48 kHz` audio disposition (`keep foley` vs `mute`), `google_flow_audit.py` report
-  - *Controlled 3D*: licensed host and CAD silhouette, frozen G1, strict audit, [opening-only then follow-up stills and visual sign-off](../references/visual-gate.md), beat-board and phase receipts
+  - *Controlled 3D*: [commissioned identity and reference scope](../references/review-operations.md#original-engineering-references), licensed host and CAD silhouette, frozen G1, strict audit, [opening-only then follow-up stills and visual sign-off](../references/visual-gate.md), beat-board and phase receipts
   - *Local realistic*: locked assembly project and version, authorized assets and actual composite evidence; retain applicable phase receipts.
 - **Text deletion test (`presentation_text`):** list only kept in-picture items and required notices (default AI disclosure off-frame / platform control).
 
 ## 5. Review, Packaging & Delivery
+
+Use [review records](../references/review-operations.md#change-evidence) to retain raw findings, show the creator permitted samples during review and map rechecks by version, lane, owner, cause, affected range and dependencies.
 - **Hook sample (0–5 s) & G3 representative sample**: file, `opening_hook.py` report, cold 2 s test, continuous audiovisual notes
 - **Final candidate (G5)**: full-resolution `1920×1080` inspection, dual listening (headphones + phone speaker), independent explanation & expression review, [vertical feed](../references/viral-appeal-and-packaging.md#package-the-landscape-master-for-vertical-feeds) where commissioned (native 9:16 planned at G1 for Douyin-primary), `compose_cover.py` covers (`3:4` / `4:3`)
 - **Delivery & release handoff (G6/G7)**: `check_episode.py` receipt, archive move (`release-candidate` → `archive` after user confirms publish), Douyin standing collection (`透视日常造物` / `解码巅峰工程` / `丈量天地寰宇` / `探秘生命法则`), `#科普` tag, no-download toggle, AI disclosure.

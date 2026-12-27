@@ -110,7 +110,8 @@ def validate_opening_review(checks):
     review = {}
     if record_file:
         try:
-            review = obj(json.loads(record_file.read_text(encoding="utf-8")))
+            from evidence_scope import read_formal
+            review = read_formal(record_file, envelope)
         except (OSError, ValueError, UnicodeError):
             need(False, "unreadable opening review record")
     need(type(review.get("schema_version")) is int and review["schema_version"] == 1, "opening review schema_version must be integer 1")

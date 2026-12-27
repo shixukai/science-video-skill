@@ -504,6 +504,10 @@ def check(root):
         ):
             need("layered 2.5d" in (root / required_layered).read_text(encoding="utf-8").lower(),
                  f"{required_layered} must enforce layered 2.5D environments as the body-shot default")
+        for name in ("SKILL.md", "references/production-checkpoints.md", "references/quality-acceptance.md"):
+            guide = (root / name).read_text(encoding="utf-8")
+            need(all(token in guide for token in ("render_gate.py present", "internal_diagnostic", "controlled_3d")),
+                 f"{name} must separate internal diagnostics from controlled 3D creator review")
         registry = read("indexes/standard-coverage.json")
         from rebuild_standard_index import build as build_navigation
         need(registry == build_navigation(root), "stale/incomplete chapter navigation; review changes then run rebuild_standard_index.py")

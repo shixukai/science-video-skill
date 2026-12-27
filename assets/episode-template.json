@@ -157,6 +157,7 @@
   },
   "design": {
     "production_route": "",
+    "host_reference": {"scope": "", "subject": "", "named_variant": null},
     "output": { "width": 1920, "height": 1080 },
     "style_version": "",
     "board_reference": "",
@@ -289,6 +290,7 @@
     "duration_seconds": null,
     "execution": { "status": "unconfirmed", "mode": "", "location": "", "confirmation_reference": "" },
     "delivery_plan": { "mode": "continuous_first" },
+    "gain_review": { "file": "", "sha256": "" },
     "source_listen_review": { "status": "pending", "heard": false, "ranges": [] }
   },
   "presentation_text": {
@@ -305,6 +307,7 @@
     "contract_version": 2,
     "skill_lock": { "file": "", "sha256": "" },
     "entrypoint": { "file": "", "sha256": "" },
+    "picture_sources": {},
     "roughcut_receipt": { "file": "", "sha256": "" },
     "sample_receipt": { "file": "", "sha256": "" },
     "visual_reviews": [],

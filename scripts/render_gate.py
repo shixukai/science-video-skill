@@ -11,6 +11,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import picture_guard
+import evidence_scope
 from video_storage import LOCAL_CONFIG
 from episode_reference_guard import permission_refs, validate_project_references
 from scene_context_guard import (downgrade_refs, frame_refs, guarded_visual_sample, hybrid_choice, marker_asset_ids,
@@ -18,7 +20,8 @@ from scene_context_guard import (downgrade_refs, frame_refs, guarded_visual_samp
 
 LIMITS = "Records and execution checks do not prove actual viewing, taste, hearing, science or authorization. A rendered candidate remains unreviewed."
 SKILL_ROOT = Path(__file__).resolve().parents[1]
-IGNORED = {"__pycache__", ".git"}
+IGNORED = {"__pycache__", ".git", ".pytest_cache", "tests", "references"}
+IGNORED_FILES = {"README.md", "AGENTS.md"}
 
 
 def obj(x):
@@ -59,7 +62,7 @@ def skill_snapshot(root=SKILL_ROOT):
     files = {}
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root)
-        if rel == LOCAL_CONFIG or any(part in IGNORED for part in rel.parts) or p.suffix == ".pyc":
+        if rel == LOCAL_CONFIG or any(part in IGNORED for part in rel.parts) or rel.as_posix() in IGNORED_FILES or p.suffix == ".pyc":
             continue
         if p.is_symlink():
             raise ValueError("Skill lock does not accept symlinks: " + str(rel))
@@ -82,18 +85,17 @@ def read_record(checks, ref, label):
     p = checks.evidence(ref, label)
     if p is not None:
         try:
-            result = json.loads(p.read_text(encoding="utf-8"))
-            if checks.need(isinstance(result, dict), label + " must be an object"):
-                return result
-        except (OSError, ValueError):
-            checks.need(False, label + " JSON unreadable")
+            return evidence_scope.read_formal(p, ref)
+        except (OSError, ValueError) as exc:
+            checks.need(False, label + " unreadable or ineligible: " + str(exc))
     return {}
 
 
 def check_lock(checks):
     record = read_record(checks, obj(checks.data.get("execution")).get("skill_lock"), "execution Skill lock")
     actual = skill_snapshot()
-    checks.need(record.get("kind") == "production_skill_lock" and record.get("schema_version") == 1
+    checks.need(record.get("kind") == "production_skill_lock" and type(record.get("schema_version")) is int
+                and record["schema_version"] == 1
                 and stamp(record.get("created_at")) is not None, "execution valid generated Skill lock required")
     checks.need(all(record.get(k) == v for k, v in actual.items()), "execution installed Skill differs from locked version/hash; explicitly migrate before rendering")
     return record
@@ -209,23 +211,45 @@ def roughcut_plan_context(data):
     return context_sha256(snapshot, 'G2')
 
 
+def render_receipt(checks, reference, phase):
+    """The same production contract applies at handoff, G2, expansion and delivery."""
+    label = "execution roughcut receipt" if phase == "roughcut" else "execution " + phase + " render receipt"
+    try:
+        picture_guard.assert_reviewable(checks.data, phase)
+    except ValueError as exc:
+        checks.need(False, label + ": " + str(exc))
+    r = read_record(checks, reference, label)
+    checks.need(r.get("kind") == "guarded_render_receipt"
+                and type(r.get("schema_version")) is int and r["schema_version"] == 1
+                and r.get("phase") == phase and r.get("result") == "rendered_unreviewed"
+                and type(r.get("returncode")) is int and r["returncode"] == 0
+                and r.get("preflight_errors") == [] and r.get("dry_run", False) is False
+                and r.get("output_checks", []) == [] and not r.get("error"),
+                "execution successful actual " + phase + " invocation receipt required")
+    return r
+
+
 def validate_roughcut_execution(checks):
     """New execution contract binds actual G2 output, not G3's refined design."""
     execution = obj(checks.data.get('execution'))
     version = execution.get('contract_version', 1)
     checks.need(type(version) is int and version in (1, 2), 'execution unsupported contract version')
-    if version == 1 and 'roughcut_receipt' not in execution:
+    checks.need(not evidence_scope.blocked(checks.record('shotbook')), 'execution ineligible G2 review')
+    if (version == 1 and 'roughcut_receipt' not in execution and not picture_guard.required(checks.data)
+            and not picture_guard.declaration(checks.data, 'roughcut')):
+        try:
+            picture_guard.assert_reviewable(checks.data, 'roughcut')
+        except ValueError as exc:
+            checks.need(False, str(exc))
         return  # Preserve unmodified historical records; do not fabricate old calls.
-    r = read_record(checks, execution.get('roughcut_receipt'), 'execution roughcut receipt')
-    checks.need(r.get('kind') == 'guarded_render_receipt' and r.get('schema_version') == 1
-                and r.get('phase') == 'roughcut' and r.get('result') == 'rendered_unreviewed'
-                and r.get('returncode') == 0 and r.get('preflight_errors') == [], 'execution actual successful roughcut invocation required')
+    r = render_receipt(checks, execution.get('roughcut_receipt'), 'roughcut')
     checks.need(r.get('shot_ids') == [obj(s).get('id') for s in seq(checks.data.get('shots'))], 'execution roughcut must cover all planned shots')
     checks.need(r.get('roughcut_plan_sha256') == roughcut_plan_context(checks.data), 'execution roughcut G2 plan changed; review a new matching roughcut')
     checks.need(r.get('skill_tree_sha256') == skill_snapshot()['tree_sha256'], 'execution roughcut uses a different frozen Skill; migrate explicitly')
     view = obj(checks.record('shotbook').get('viewing'))
     checks.need(obj(r.get('output')) == {k:view.get(k) for k in ('file','sha256')}, 'execution G2 viewing must bind actual roughcut output')
-    checks.evidence(r.get('output'), 'execution roughcut output')
+    output = checks.evidence(r.get('output'), 'execution roughcut output')
+    picture_guard.validate(checks, r, 'roughcut', output)
     lock = read_record(checks, execution.get('skill_lock'), 'execution roughcut Skill lock')
     locked, start, end, reviewed = [stamp(v) for v in (lock.get('created_at'), r.get('started_at'), r.get('completed_at'), view.get('reviewed_at'))]
     checks.need(bool(locked and start and end and reviewed and locked <= start <= end <= reviewed), 'execution roughcut must be reviewed after actual execution with prior lock')
@@ -309,10 +333,7 @@ def composite_input_refs(data, ids):
 
 
 def validate_receipt(checks, reference, phase):
-    r = read_record(checks, reference, "execution " + phase + " render receipt")
-    checks.need(r.get("kind") == "guarded_render_receipt" and r.get("schema_version") == 1
-                and r.get("phase") == phase and r.get("result") == "rendered_unreviewed"
-                and r.get("returncode") == 0 and r.get("preflight_errors") == [], "execution successful actual " + phase + " invocation receipt required")
+    r = render_receipt(checks, reference, phase)
     ids = seq(r.get("shot_ids")); selected_design(checks, ids)
     checks.need(r.get("design_sha256") == design_context(checks.data, ids), "execution stale " + phase + " design/renderer/baseline binding")
     checks.need(r.get("skill_tree_sha256") == skill_snapshot()["tree_sha256"], "execution stale " + phase + " Skill binding")
@@ -320,7 +341,8 @@ def validate_receipt(checks, reference, phase):
     lock = read_record(checks, obj(checks.data.get("execution")).get("skill_lock"), "execution Skill lock")
     locked = stamp(lock.get("created_at"))
     checks.need(bool(start and end and locked and locked <= start <= end), "execution lock and design receipt must precede actual rendering; do not backfill history")
-    checks.evidence(r.get("output"), "execution " + phase + " actual output")
+    output = checks.evidence(r.get("output"), "execution " + phase + " actual output")
+    picture_guard.validate(checks, r, phase, output, reference)
     inputs = obj(r.get("input_files"))
     if phase in ("sample", "full"):
         for ref in seq(obj(checks.data.get("execution")).get("visual_reviews")):
@@ -348,6 +370,7 @@ def validate_sample_execution(c, baseline_hash):
     data = c.data
     r = validate_receipt(c, obj(data.get("execution")).get("sample_receipt"), "sample")
     review = c.record("visual_frames.animation")
+    c.need(not evidence_scope.blocked(review), "execution ineligible sample review")
     if guarded_visual_sample(data):
         c.need(review.get("next_action") == "expand", "execution visual sample needs explicit expansion")
         reviewed_shot_ids = [obj(row).get("shot_id") for row in seq(review.get("shot_intervals"))]
@@ -368,6 +391,7 @@ from topic_selection_guard import validate_topic_selection, selection_context_sh
 def preflight(data, root, phase, shot_ids):
     from stage_checks import Checks, check_stage, output_target, validate_ready_voice_source
     c = Checks(data, root)
+    c.need(not evidence_scope.experimental(data), "experimental material cannot enter production preflight")
     from story_gate import require
     narration = obj(data.get("narration"))
     try:
@@ -379,7 +403,9 @@ def preflight(data, root, phase, shot_ids):
     except ValueError as exc:
         c.errors.append(str(exc))
     c.need(phase in ("roughcut", "sample", "full"), "execution phase must be roughcut, sample or full")
-    if phase == "sample":
+    picture = picture_guard.prepare(c, phase, shot_ids, allow_internal=True)
+    native_roughcut = phase == "roughcut" and picture is not None and bool(picture.frames)
+    if phase == "sample" or native_roughcut:
         from visual_gate import episode as visual_evidence
         visual_evidence(c)
         validate_ready_voice_source(c)
@@ -397,6 +423,8 @@ def preflight(data, root, phase, shot_ids):
     if phase == "roughcut":
         c.need(shot_ids == [obj(s).get("id") for s in seq(data.get("shots"))], "roughcut must cover the whole planned episode in order")
         c.errors.extend(check_stage(data, root, "G1"))
+        if native_roughcut:
+            validate_realism(c, shot_ids, phase)
         baseline_hash = None  # Technical placeholders are not a style approval.
     else:
         validate_realism(c, shot_ids, phase)
@@ -440,7 +468,7 @@ def validate_final_execution(checks):
     producer = obj(obj(checks.data.get("brief")).get("roles")).get("producer")
     checks.need(meaningful(producer), "execution producer identity required")
     for key in ("technical", "visual_frames", "audio"):
-        checks.need(checks.record(key).get("status") == "pass", "execution separate " + key + " result must pass; technical checks cannot certify aesthetics/hearing")
+        checks.need(not evidence_scope.blocked(checks.record(key)) and checks.record(key).get("status") == "pass", "execution separate " + key + " result must pass; technical checks cannot certify aesthetics/hearing")
     records = [checks.record("visual_frames").get("viewing")]
     records += list(obj(checks.record("audio").get("listening")).values())
     for raw in records:
@@ -460,14 +488,19 @@ def safe_new(root, name):
 def run_render(episode, phase, shot_ids, output, receipt):
     from stage_checks import Checks
     episode = Path(episode).resolve(); root = episode.parent
-    raw = episode.read_bytes(); data = json.loads(raw)
+    raw = episode.read_bytes(); data = evidence_scope.parse(raw)
     if not isinstance(data, dict):
         raise ValueError("episode must be an object")
     out = safe_new(root, output); rec = safe_new(root, receipt)
     if out == rec:
         raise ValueError("output and receipt must differ")
     errors = preflight(data, root, phase, shot_ids)
-    input_checks = Checks(data, root); inputs = input_snapshot(input_checks, shot_ids, phase); errors.extend(input_checks.errors)
+    input_checks = Checks(data, root)
+    inputs = input_snapshot(input_checks, shot_ids, phase)
+    picture = picture_guard.prepare(input_checks, phase, shot_ids, allow_internal=True)
+    if picture:
+        inputs.update(picture.inputs)
+    errors.extend(e for e in input_checks.errors if e not in errors)
     entry = (root / obj(obj(data.get("execution")).get("entrypoint")).get("file", "")).resolve()
     command = [sys.executable, str(entry), "--episode", str(episode), "--phase", phase,
                "--shot-ids", ",".join(shot_ids), "--output", str(out)]
@@ -477,6 +510,8 @@ def run_render(episode, phase, shot_ids, output, receipt):
               "skill_tree_sha256": skill_snapshot()["tree_sha256"], "command": command,
               "input_files": inputs, "preflight_errors": errors, "returncode": None, "result": "blocked" if errors else "started",
               "limits": LIMITS}
+    if picture:
+        record["picture_trace"] = picture.trace
     if phase == 'full' and guarded_visual_sample(data):
         record['sample_receipt'] = obj(data.get('execution')).get('sample_receipt')
     if phase == 'roughcut':
@@ -501,7 +536,16 @@ def run_render(episode, phase, shot_ids, output, receipt):
             record.update(returncode=result.returncode, completed_at=now(), result="render_failed")
             if result.returncode == 0 and out.is_file() and not out.is_symlink():
                 probe = Checks(data, root); probe.duration(out, formal_output=phase in ("sample", "full"), label="execution " + phase + " output")
-                if input_snapshot(probe, shot_ids, phase) != inputs:
+                current = input_snapshot(probe, shot_ids, phase)
+                current_picture = picture_guard.prepare(probe, phase, shot_ids, allow_internal=True)
+                output_hash = file_hash(out)
+                if current_picture:
+                    current.update(current_picture.inputs)
+                    if current_picture.frames and not probe.errors:
+                        record["picture_comparison"] = current_picture.compare(out)
+                        probe.need(bool(record["picture_comparison"]), "empty native picture comparison")
+                        probe.need(file_hash(out) == output_hash, "output changed during picture verification")
+                if current != inputs:
                     probe.errors.append("actual render input bytes changed during invocation")
                 if file_hash(episode) != record["episode_sha256"] or skill_snapshot()["tree_sha256"] != record["skill_tree_sha256"]:
                     probe.errors.append("render inputs changed during invocation")
@@ -509,11 +553,40 @@ def run_render(episode, phase, shot_ids, output, receipt):
                     probe.errors.append("renderer changed during invocation")
                 record["output_checks"] = probe.errors
                 if not probe.errors:
-                    record.update(result="rendered_unreviewed", output={"file": output, "sha256": file_hash(out)})
+                    state = "rendered_internal_only" if picture and not picture.frames else "rendered_unreviewed"
+                    record.update(result=state, output={"file": output, "sha256": output_hash})
             save()
         except (OSError, ValueError) as exc:
             record.update(result="render_failed", error=str(exc), completed_at=now()); save()
-        return (0 if record["result"] == "rendered_unreviewed" else 2), record
+        return (0 if record["result"] in ("rendered_unreviewed", "rendered_internal_only") else 2), record
+
+
+def present_candidate(episode, phase):
+    """Print the only shareable bytes. No rendering, distribution or quality approval."""
+    from stage_checks import Checks
+    episode = Path(episode).resolve()
+    data = evidence_scope.parse(episode.read_bytes())
+    if not isinstance(data, dict) or phase not in ("roughcut", "sample", "full"):
+        raise ValueError("invalid episode or review phase")
+    c = Checks(data, episode.parent)
+    picture_guard.assert_reviewable(data, phase)
+    check_lock(c)
+    reference = obj(data.get("execution")).get(phase + "_receipt")
+    r = validate_receipt(c, reference, phase)
+    ids = seq(r.get("shot_ids"))
+    if phase != "sample":
+        c.need(ids == [obj(s).get("id") for s in seq(data.get("shots"))], "all designed shots required")
+    if phase == "roughcut":
+        c.need(r.get("roughcut_plan_sha256") == roughcut_plan_context(data), "stale roughcut plan")
+    if not c.errors:
+        c.errors.extend(preflight(data, c.root, phase, ids))
+        actual_inputs = input_snapshot(c, ids, phase)
+        c.need(all(obj(r.get("input_files")).get(k) == v for k, v in actual_inputs.items()),
+               "creator review requires all current render inputs")
+    if c.errors:
+        raise ValueError(" / ".join(dict.fromkeys(c.errors)))
+    return dict(result="eligible_for_review_only", phase=phase, output=r["output"],
+                receipt=reference, limits=LIMITS)
 
 
 def main():
@@ -525,15 +598,23 @@ def main():
     run.add_argument("--shot-ids", required=True, help="ordered comma-separated shot IDs; adapter must honor this scope")
     run.add_argument("--output", required=True, help="new episode-relative audiovisual output")
     run.add_argument("--receipt", required=True, help="new episode-relative execution receipt")
+    present = sub.add_parser("present", help="Check the exact candidate before sharing it with the creator")
+    present.add_argument("episode", type=Path)
+    present.add_argument("--phase", choices=("roughcut", "sample", "full"), required=True)
     args = parser.parse_args()
     try:
         from global_skill import require_global_runtime
         require_global_runtime(SKILL_ROOT)
         if args.action == "lock":
             record = make_lock(args.output); print(record["version"], record["tree_sha256"]); return 0
+        if args.action == "present":
+            print(json.dumps(present_candidate(args.episode, args.phase), ensure_ascii=False))
+            return 0
         code, record = run_render(args.episode, args.phase, args.shot_ids.split(","), args.output, args.receipt)
         print(record["result"]); print(LIMITS)
-        for error in record.get("preflight_errors", []):
+        if record.get("error"):
+            print(record["error"])
+        for error in record.get("preflight_errors", []) + record.get("output_checks", []):
             print(error)
         return code
     except (OSError, ValueError, TypeError) as exc:

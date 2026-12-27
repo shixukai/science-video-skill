@@ -114,7 +114,8 @@ def validate_feedback(checks, target, expanding=False):
                 receipt_path = checks.evidence(evidence, label + " regression")
                 if receipt_path:
                     try:
-                        receipt = obj(json.loads(receipt_path.read_text(encoding="utf-8")))
+                        from evidence_scope import read_formal
+                        receipt = read_formal(receipt_path, evidence)
                     except (OSError, ValueError, TypeError):
                         receipt = {}
                     checks.need(receipt.get("rule_id") == update.get("rule_id")
@@ -176,7 +177,8 @@ def validate_feedback(checks, target, expanding=False):
             if path is None:
                 continue
             try:
-                review = obj(json.loads(path.read_text(encoding="utf-8")))
+                from evidence_scope import read_formal
+                review = read_formal(path, evidence)
             except (OSError, ValueError, TypeError):
                 checks.need(False, label + " retest must be a readable JSON review record")
                 continue

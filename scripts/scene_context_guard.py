@@ -151,12 +151,6 @@ def downgrade_refs(data):
     return obj(obj(data.get("design")).get("cinematic_2d_background")).get("downgrades", [])
 
 
-def _unique_fields(pairs):
-    if len(dict(pairs)) != len(pairs):
-        raise ValueError("ambiguous approval")
-    return dict(pairs)
-
-
 def validate_downgrades(checks, phase="stills", shot_ids=None):
     """Private records of explicit consent. Structure cannot prove who spoke or what they meant."""
     data = checks.data
@@ -172,7 +166,8 @@ def validate_downgrades(checks, phase="stills", shot_ids=None):
             path = checks.evidence(ref, label)
             if path is None:
                 continue
-            grant = obj(json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_fields))
+            from evidence_scope import read_formal
+            grant = read_formal(path, ref)
         except (OSError, RuntimeError, ValueError, RecursionError):
             checks.need(False, label + " requires an unambiguous private JSON record")
             continue
@@ -650,6 +645,29 @@ def validate_background_review(checks, shot_ids=None):
         if checks.need(concrete(sid) and sid in layered, label + " review needs a layered shot in scope"):
             row = obj(obj(hybrid_choice(checks.data)).get("composite_shots"))[sid]
             plates = seq(row.get("plate_layers"))
+            if "native_scene_reuse" in obj(checks.data.get("design")):
+                links = obj(row.get("asset_bindings"))
+                packs = {obj(links.get(name)).get("asset_id") for name in plates}
+                if len(packs) > 1:
+                    import visual_gate as vg
+                    proof_id = review.get("asset_id")
+                    checks.need(proof_id in packs, label + " identify the actual proof pack")
+                    plates = [p for p in plates if obj(links.get(p)).get("asset_id") == proof_id]
+                    try:
+                        frame = vg.evidence(checks.root, review["frame"])
+                        asset, = [a for a in checks.data["assets"] if a["id"] == proof_id]
+                        blend = vg.evidence(checks.root, asset)
+                        found = False
+                        for ref in checks.data["execution"]["visual_reviews"]:
+                            packet_path = vg.evidence(checks.root, ref)
+                            packet = vg.read_formal(packet_path, ref)
+                            plan = vg.evidence(packet_path.parent, packet["plan"])
+                            if vg.evidence(plan.parent, vg.read_formal(plan)["blend"]) == blend:
+                                found |= any(f["shot_id"] == sid and vg.evidence(packet_path.parent, f) == frame
+                                             for f in packet["frames"])
+                        checks.need(found, label + " frame does not belong to this shot and packed scene")
+                    except vg.INVALID as exc:
+                        checks.need(False, label + " failed packed proof: " + str(exc))
             checks.need(ids(plates) and layer_notes(review.get("layers"), plates)
                         and review.get("plan_sha256") == composite_plan_sha256(checks.data, [sid]),
                         label + " actual representative layer observations and current plan binding required")

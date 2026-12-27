@@ -700,7 +700,8 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
     if not path:
         return
     try:
-        report = obj(json.loads(path.read_text(encoding="utf-8")))
+        from evidence_scope import read_formal
+        report = read_formal(path, entry)
     except (OSError, ValueError, UnicodeError):
         need(False, "unreadable hook report")
         return

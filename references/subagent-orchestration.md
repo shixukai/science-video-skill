@@ -24,11 +24,15 @@ For [Google Flow](google-flow-production.md), the parent coordinates the selecte
 - **Proportionate checks & bandwidth:** Enforce [risk-based rechecks](quality-acceptance.md#risk-based-rechecks-and-evidence-reuse) (no invented tolerances or per-shot frame quotas) and [local links & bandwidth conservation](../SKILL.md#local-review-links-and-bandwidth-conservation) on every role.
 - **No role expands authorization:** Maintenance commissions never resume live media jobs or publish; role definitions inherit host tools/permissions without granting new installation, upload, or publication authority.
 
+## Evidence ownership
+
+Use [review operations](review-operations.md). Research owns mechanism and source scope. Art and animation provide design, evaluation and motion evidence. Audio owns script continuity, captions and gain comparisons. The producer owns local trial eligibility, capture provenance and current delivery links. Independent reviewers report what they actually saw or heard, including missing evidence and missing samples separately. The parent shows cleared material to the creator during review without exposing one cold reviewer to the other. Keep P3 preferences optional. Escalate the same unresolved cause after two rounds and wait for a changed method and new evidence before retrying.
+
 ## Scheduling and handoff
 
 1. Assign work against the [production sequence](../SKILL.md#production-sequence) and the active route for each segment. Do not start a dependent render before its reviews.
-2. Give each heavy job an owner and a distinct output path. Coordinate resource use through `video_producer_windows` when available. Reuse verified outputs.
-3. Keep G5 explanation and expression reviews independent. Escalate recurring defects with the cause, remaining budget and proposed method change.
+2. Give each heavy job an owner and a distinct output path. Coordinate resource use through `video_producer_windows` when available. Reuse verified outputs and never restart workers or rebuild unaffected assets for minor `P2` polish.
+3. Follow [impact-based review triage, minor batching, and scoped rechecks](quality-acceptance.md#impact-based-review-triage-minor-defect-batching-and-scoped-rechecks). On any `P0`/`P1` blocker, pause affected downstream jobs immediately while letting valid independent ranges finish; keep G5 explanation and expression Round-1 passes strictly isolated before deduplicating `P2` `batch_fix` notes into one summary table (one batched repair pass per owner, `suggest_only` kept advisory). Dispatch localized rechecks only on changed ranges, adjacent joins, and affected dependents, and halt blind retries when a defect repeats without a causal method change.
 
 ## Independent review
 
@@ -36,7 +40,7 @@ Run independent reviews in **two phases**:
 1. **Phase 1 (Cold view):** Supply ONLY audience, responsibility, media/version, allowed viewing scope, capability limits, and any safety warning. Withhold intended answers, unseen question wording, author rationale, and predicted dropout points until the reviewer records its first-view account and time-coded findings (label as `informed` if already exposed).
 2. **Phase 2 (Diagnosis):** Supply the brief, fact cards, intended payoff, and references to diagnose concrete gaps.
 
-Reviewers must honestly state image, continuous-video, and audio perception capabilities (leaving unperceived items unreviewed) and record real reviewer/task identity — never sharing first-view observations across separate G5 explanation and expression passes.
+Reviewers must honestly state image, continuous-video, and audio perception capabilities (leaving unperceived items unreviewed), record real reviewer/task identity — never sharing first-view observations across separate G5 explanation and expression passes — and never edit scripts or media themselves. Log `P2` local polish without interrupting playback, report `P0`/`P1` blockers immediately with `location`, `evidence`, and `impact` (marking invalid downstream dependents `unreviewed` with an explicit resumption breakpoint), and never represent a scoped revision recheck as full final-export G5 acceptance.
 
 ## Installation and invocation
 

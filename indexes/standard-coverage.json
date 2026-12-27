@@ -109,7 +109,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "58d2f5b6d4582ed96839c25cb9993af0bb7280d745a2e74a8a8923fe451f09f8",
+      "sha256": "bb2d3513be198706c7edd0ddcf23c3b14843d153bdbc4f59faaaafe59eefde58",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -120,8 +120,10 @@
         "4-arrange-understanding-rhythm-around-actual-narration",
         "prior-episode-permissions",
         "start-lock-and-actual-rendering-entry",
+        "native-pictures-for-creator-review",
         "5-sole-entry-for-quality-judgments",
         "6-check-from-export-through-actual-platform-completion",
+        "reusing-original-ranges",
         "delivery-package-and-publication-receipts",
         "move-accepted-and-published-videos",
         "manual-clicks-and-publication-review-handoff",
@@ -176,6 +178,20 @@
         "make-the-opening-image-understandable-by-the-ending",
         "handoff-to-production-agents-and-internal-review",
         "diagnose-competing-attention-before-making-the-edit-faster"
+      ]
+    },
+    {
+      "owner_id": "production",
+      "file": "references/review-operations.md",
+      "sha256": "de9245cab5e5e8b95e19e1bb6326171a4dc3ffc1c13b966ded3bf08e495a9775",
+      "anchors": [
+        "review-operations",
+        "private-g1-a-experiment",
+        "formal-evidence-boundaries",
+        "change-evidence",
+        "gain-only-comparison",
+        "original-engineering-references",
+        "isolated-surface-study"
       ]
     },
     {
@@ -341,12 +357,13 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "b162d1689768e922316cbf63b3c35fdc01bb619e66b94ba85f1f3c120c255c67",
+      "sha256": "01c25d591aac852f7899ba72a8556b4c9b06ac2b20aef761068ff07141822239",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",
         "check-the-script-before-full-episode-synthesis",
         "check-the-meaning-at-each-pause",
+        "前后句因果承接禁过渡伪反问与脱画面全稿裸读",
         "edit-narration-and-dialogue-for-the-ear",
         "explain-the-effect-not-the-production",
         "reuse-the-accepted-voice-before-making-new-auditions",
@@ -384,7 +401,7 @@
     {
       "owner_id": "quality",
       "file": "references/quality-acceptance.md",
-      "sha256": "9015b814a12dde3ec3246e638fbc7c98bf15dd1e401a83956005136c4aa7fe02",
+      "sha256": "7a9a501d1461dbcbb458d70c8c35936e0de5b8f9b3f497b5e7af98f135054748",
       "anchors": [
         "quality-acceptance-references-behavior-evidence-and-return-conditions",
         "establish-traceable-references-first",
@@ -396,6 +413,7 @@
         "orientation-mapping-and-graphic-reuse",
         "reviewers-and-viewing-safety",
         "risk-based-rechecks-and-evidence-reuse",
+        "impact-based-review-triage-minor-defect-batching-and-scoped-rechecks",
         "evidence-from-samples-to-the-whole-film",
         "records-and-technical-checks",
         "handling-failures",
@@ -477,7 +495,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "44451b447b6b2578137490103a484b9a6fe56a4783818e76ff7d165fbcdd1b26",
+      "sha256": "27326b77959a39274b3693ea8344e73a024739fff587888a7658711be5b0e83f",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft",
         "scope-of-asset-only-tasks",
@@ -488,6 +506,7 @@
         "motivated-camera-choreography--eased-physical-timing",
         "mandatory-captioned-sentence-to-keyframe-beat-review-before-full-colab-render",
         "voice-locked-timeline-shot-distinctness-native-916-cameras-and-sharded-colab-renders",
+        "native-driver-verification",
         "physical-state-integrity-f-curve-semantics-and-pre-colab-numerical-audit",
         "lighting-and-materials-in-cycles",
         "blender-backgrounds-and-spatial-completion",
@@ -522,12 +541,13 @@
     {
       "owner_id": "engineering",
       "file": "references/visual-gate.md",
-      "sha256": "60633d90d8fdd19c3839c8f3fb0b20854814737af5b404d99c5c576864fd67c4",
+      "sha256": "6c24299b988cbbe7ea2daff943297d4d56aa2d2c4ba3065e8331134fb044a5e3",
       "anchors": [
         "mandatory-visual-review-for-mechanical-3d",
         "before-spending-gpu-time",
         "first-frame-host-check",
         "independent-review-before-presentation",
+        "receipt-boundaries",
         "approval-and-invalidation"
       ]
     },
@@ -614,11 +634,12 @@
     {
       "owner_id": "tools",
       "file": "references/subagent-orchestration.md",
-      "sha256": "51beae80b521fd79f452279576e470537f64010c8716bb54e70a2eb2cc023c63",
+      "sha256": "5b8c1867d217db5d4ef6487cd6e4963a854d730a5c48c6f177e63f9f18fa6b0e",
       "anchors": [
         "video-subagents",
         "roles-and-ownership",
         "shared-assignment-contract",
+        "evidence-ownership",
         "scheduling-and-handoff",
         "independent-review",
         "installation-and-invocation",

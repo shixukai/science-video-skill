@@ -8,8 +8,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import unicodedata
-from voice_provenance import (_is_google_flow_tool, _is_google_flow_url, _voice_ref_declared, check_single_generation,
-                              check_voice_segments, ready_voice_asset, substantive, voice_source_path)
+import evidence_scope
+from voice_provenance import (active_voice, voice_record, _is_google_flow_tool, _is_google_flow_url, _voice_ref_declared, check_single_generation,
+                              check_voice_segments, ready_voice_asset, reuse_subtitles, substantive, voice_source_path)
 from task_scope import cover_keys, validate_scope
 from subject_motion import validate as validate_subject_motion
 from cover_guard import validate_cover_review
@@ -44,7 +45,7 @@ def review_identity_errors(qa):
  errors=[]
  for key in ('reviewer','review_task_id'):
   vals=[r.get(key) for r in records]
-  if all(isinstance(v,str) and v.strip() for v in vals) and vals[0].strip()==vals[1].strip():
+  if all(isinstance(v,str) and v.strip() for v in vals) and vals[0].strip().casefold()==vals[1].strip().casefold():
    errors.append('G5 independent agent reviews must not reuse the same '+key)
  return errors
 
@@ -165,7 +166,7 @@ def _validate_single_voice_output(checks,narration,generated,cloud,audio_path):
   before=len(checks.errors)
   path=checks.evidence(ref,'narration postprocess record')
   if path is None or len(checks.errors)!=before:return
-  post=obj(json.loads(path.read_text(encoding='utf-8')))
+  post=voice_record(path.read_bytes(),ref)
   source,master=obj(post.get('source')),obj(post.get('output'))
   steps=seq(post.get('steps'))
   if not (type(post.get('schema_version')) is int and post['schema_version']==1
@@ -184,8 +185,8 @@ def _validate_single_voice_output(checks,narration,generated,cloud,audio_path):
   master_path=checks.voice_evidence(master,'narration postprocess output')
   if master_path and audio_path:
    checks.need(master_path==audio_path,'narration: master must reference the narration asset file')
- except (OSError,ValueError,RuntimeError):
-  checks.errors.append('narration: unsafe or unreadable postprocess record or audio')
+ except (OSError,ValueError,RuntimeError) as exc:
+  checks.errors.append('narration: unsafe or unreadable postprocess record or audio: '+str(exc))
 
 def _ready_voice_path(checks,narration):
  """Never take the first matching asset or trust two matching declarations alone."""
@@ -211,6 +212,13 @@ def validate_ready_voice_source(checks, *, complete=False):
  if not complete and narration.get('status')!='ready':return
  audio_path=_ready_voice_path(checks,narration)
  _validate_voice_provenance(checks,narration,audio_path)
+ if _voice_ref_declared(narration.get('gain_review')):
+  import gain_review
+  try:
+   packet=gain_review.evidence(checks.root,narration['gain_review'])
+   gain_review.verify(checks.root,gain_review.read(packet),checks.data)
+  except gain_review.INVALID+(RuntimeError,subprocess.SubprocessError) as exc:
+   checks.need(False,'narration: invalid gain reuse evidence: '+str(exc))
  if audio_path:return checks.duration(audio_path,require_video=False,label='source narration')
 
 def _validate_voice_provenance(checks,narration,audio_path):
@@ -222,6 +230,9 @@ def _validate_voice_provenance(checks,narration,audio_path):
  language=narration_language(checks.data)
  if language is None:
   checks.errors.append('narration: unsupported language for this production route')
+ if evidence_scope.veto(checks.data) or evidence_scope.veto(narration):
+  checks.need(False,'narration: ineligible episode or narration declaration')
+  return
  if voice_type=='human':
   if cloud:checks.errors.append('narration: the Google Flow route requires Google Flow-generated voiceover')
   if any(_voice_ref_declared(narration.get(k)) for k in ('generation_manifest','generation_record')):
@@ -235,12 +246,21 @@ def _validate_voice_provenance(checks,narration,audio_path):
  if issue:
   checks.errors.append(issue)
   return
+ try:active_voice(narration,source)
+ except ValueError as exc:
+  checks.need(False,'narration: '+str(exc))
+  return
  if source=='reuse':
   # A historical audio hash alone cannot authorize reuse with a revised script.
   script=narration.get('script_sha256')
   checks.need(isinstance(script,str) and bool(re.fullmatch(r'[0-9a-f]{64}',script))
               and narration['reuse_record'].get('script_sha256')==script,
               'narration: accepted reuse must bind the exact current script_sha256 and audio')
+  try:
+   ref=reuse_subtitles(checks.data)
+   if ref is not None:checks.voice_evidence(ref,'narration accepted subtitles')
+  except ValueError as exc:
+   checks.need(False,'narration: '+str(exc))
   return
  if source=='generation_manifest':
   errors=check_voice_segments(narration,checks.root,cloud=cloud,cloud_language=language)
@@ -254,14 +274,14 @@ def _validate_voice_provenance(checks,narration,audio_path):
   before=len(checks.errors)
   path=checks.evidence(narration.get(source),'narration generation record')
   if path and len(checks.errors)==before:
-   record=obj(json.loads(path.read_text(encoding='utf-8')))
+   record=voice_record(path.read_bytes(),narration[source])
    check_single_generation(checks,narration,record,cloud=cloud,language=language)
    if record.get('status')!='generated':
     checks.errors.append('narration: actual generated voice record required')
    else:
     _validate_single_voice_output(checks,narration,record,cloud,audio_path)
- except (OSError,ValueError,RuntimeError):
-  checks.errors.append('narration: unsafe or unreadable voice source')
+ except (OSError,ValueError,RuntimeError) as exc:
+  checks.errors.append('narration: unsafe or unreadable voice source: '+str(exc))
 
 def local_repair_scope(data):
  """Narrow chapter-only repair scope; never an episode or release exemption."""
@@ -358,10 +378,19 @@ def context_sha256(data, gate):
  if 'requested_cover_keys' in data:result['requested_cover_keys']=data['requested_cover_keys']
  if gate!='G1' and 'contract_version' in obj(data.get('execution')):
   result['execution_contract_version']=obj(data.get('execution'))['contract_version']
+ pictures=obj(obj(data.get("execution")).get("picture_sources"))
+ if pictures and gate!='G1':
+  phases=('roughcut',) if gate=='G2' else ('roughcut','sample') if gate=='G3' else ('roughcut','sample','full')
+  result['picture_sources']={k:pictures[k] for k in phases if k in pictures}
  if data.get("workflow_version") not in (None,2):result["workflow_version"]=data.get("workflow_version")
  if gate=='G1':
   result['viewing_order']=[obj(shot).get('id') for shot in seq(data.get('shots'))]
  if gate in ('G1','G2'):
+  design=obj(data.get('design'))
+  if 'host_reference' in design:
+   result['host_reference']=design['host_reference']
+  if 'native_scene_reuse' in design:
+   result['native_scene_reuse']=design['native_scene_reuse']
   choice=obj(obj(data.get('design')).get('cinematic_2d_background'))
   if choice:
    result['environment_plan']={k:v for k,v in choice.items() if k!='review'}
@@ -466,6 +495,7 @@ class Checks:
   return file_digest(path)
  def evidence(self,r,label):
   r=obj(r);name=r.get('file')
+  if not self.need(not evidence_scope.veto(r),label+' ineligible evidence reference'):return None
   if not self.need(text(name),label+' evidence file required'):return None
   p=self.file_path(name)
   if not self.need(p is not None and p.is_file(),label+' evidence path missing/unsafe'):return None
@@ -741,7 +771,7 @@ class Checks:
   for evidence in seq(row.get('retest_evidence')):
    path=self.evidence(evidence,'failure current retest')
    if path:
-    try:retests.append(obj(json.loads(path.read_text(encoding='utf-8'))))
+    try:retests.append(evidence_scope.read_formal(path,evidence))
     except (OSError,ValueError,TypeError):self.need(False,'failure current retest must be readable JSON')
   self.need(bool(retests) and all(review.get('media_sha256')==current and review.get('normal_speed_continuous_av') is True for review in retests),'failure resolution requires actual continuous retest of current repair media')
   if final:
@@ -1158,9 +1188,25 @@ class Checks:
    self.need(not(item.get('status')=='open' and item.get('scope') in ('whole_episode','series_style','segment')),
              'known visual failure blocks expansion; repair and re-review before extending')
  def run(self,target,policy):
-  if target in GATES[2:]:
+  from picture_guard import required as needs_native_pictures
+  from visual_gate import experimental
+  self.need(not experimental(self.data) and not experimental(self.data.get("execution")), "experimental material cannot satisfy stage checks")
+  if needs_native_pictures(self.data):
+   design=obj(self.data.get('design'))
+   from host_reference import valid_contract
+   self.need(valid_contract(design.get('host_reference')), 'G1 requires a frozen host_reference subject, scope and named_variant')
+  if target=='G1' and 'native_scene_reuse' in obj(self.data.get('design')):
+   import native_scene_reuse,visual_gate
+   try:
+    native_scene_reuse.planning(self.data,self.root)
+   except visual_gate.INVALID as exc:
+    self.need(False,'invalid native scene schedule: '+str(exc))
+  if target in GATES[2:] or (target=='G2' and needs_native_pictures(self.data)):
    from visual_gate import episode as visual_evidence
    visual_evidence(self)
+  if target in GATES[1:] and needs_native_pictures(self.data):
+   from realism_guard import validate_realism
+   validate_realism(self,[obj(s).get('id') for s in seq(self.data.get('shots'))],'roughcut')
   validate_scope(self)
   validate_topic_selection(self)
   voice_duration=validate_ready_voice_source(self)
@@ -1198,6 +1244,7 @@ class Checks:
   for role in (('producer','science_editor','director','art_animation','audio_caption','reviewer','publisher') if n>=5 else ('producer','science_editor','director','art_animation','audio_caption','reviewer')):self.need(text(obj(brief.get('roles')).get(role)),'responsible '+role+' required')
   for gate in GATES[:n+1]:
    r=obj(gates.get(gate));self.need(r.get('status')=='passed',gate+' not passed; no automatic promotion')
+   self.need(not evidence_scope.blocked(r),gate+' ineligible gate record')
    for k in ('reviewer','reviewed_at','scope'):self.need(text(r.get(k)),gate+' '+k+' required')
    self.need(r.get('context_sha256')==context_sha256(self.data,gate),gate+' stale stage context')
    refs=r.get('review_refs');expected={ref for ref in REQUIRED_REVIEWS[gate] if ref not in ('explanation_logic','expression_plan','explanation_review','expression_review') or ref in self.qa}
@@ -1205,7 +1252,9 @@ class Checks:
    self.need(isinstance(refs,list) and expected<=set(x for x in seq(refs) if text(x)),gate+' required QA references missing')
    for ref in seq(refs):
     if not text(ref):self.need(False,gate+' invalid QA reference');continue
-    record=self.record(ref);allowed=('editor_reviewed','audience_checked') if ref=='comprehension' else ('pass',)
+    record=self.record(ref)
+    self.need(not evidence_scope.blocked(record),gate+' ineligible referenced review: '+ref)
+    allowed=('editor_reviewed','audience_checked') if ref=='comprehension' else ('pass',)
     self.need(record.get('status') in allowed,gate+' referenced review not passed: '+ref)
     if ref not in ('release','publication','visual_frames.animation'):
      self.need(text(record.get('note')) and (text(record.get('evidence')) or ref in ('shotbook','science','rights','audio','narration','covers','mobile_preview','comprehension','topic_alignment','visual_frames')),gate+' review note/evidence missing: '+ref)

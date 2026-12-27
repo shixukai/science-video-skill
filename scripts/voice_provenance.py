@@ -13,14 +13,16 @@ import unicodedata
 from urllib.parse import urlparse
 
 if __package__:
+    from . import evidence_scope
     from .narration_wording import narration_wording_issue
     from .scene_context_guard import concrete, obj
 else:
+    import evidence_scope
     from narration_wording import narration_wording_issue
     from scene_context_guard import concrete, obj
 
 
-VOICE_RECORDS = {"generation_record", "generation_manifest", "postprocess_record", "upstream_record"}
+VOICE_RECORDS = {"gain_review", "gain_acceptance", "generation_record", "generation_manifest", "postprocess_record", "upstream_record"}
 
 
 def _voice_ref_declared(ref):
@@ -33,8 +35,31 @@ def voice_source_path(name):
     return text(name) and not PureWindowsPath(name).anchor and ".." not in PureWindowsPath(name).parts
 
 
+def active_voice(narration, source):
+    """Check the selected branch, never a provider's retained review history."""
+    if evidence_scope.veto(narration):
+        raise ValueError("narration declaration is ineligible")
+    fields = ["gain_review", "source_listen_review"]
+    if source in ("generation_record", "generation_manifest"):
+        fields += [source, "postprocess_record", "execution", "voice_override"]
+    elif source == "reuse":
+        fields.append("reuse_record")
+    evidence_scope.formal(*(narration.get(k) for k in fields))
+
+
+def voice_record(raw, ref):
+    body = evidence_scope.checked(evidence_scope.parse(raw), ref)
+    if body.get("dry_run", False) is not False or any(
+            type(body[k]) is not int or body[k] != 0 for k in ("returncode", "exit_code") if k in body):
+        raise ValueError("unsuccessful or simulated voice evidence")
+    if "schema_version" in body and type(body["schema_version"]) is not int:
+        raise ValueError("voice evidence schema_version must be an integer")
+    return body
+
+
 def read_voice_source(path, row):
     """Parse a parent only from the bytes bound by its referring record."""
+    evidence_scope.formal(row)
     role = row["role"]
     if role in VOICE_RECORDS:
         raw = path.read_bytes()
@@ -45,7 +70,7 @@ def read_voice_source(path, row):
     if row["sha256"] != digest:
         raise ValueError(f"Stale {role} SHA-256: {path.name}")
     if role in VOICE_RECORDS:
-        data = json.loads(raw.decode("utf-8-sig"))
+        data = voice_record(raw, row)
         if not isinstance(data, dict) or not data:
             raise ValueError(f"Malformed {role}: {path.name}")
         return data
@@ -62,23 +87,52 @@ def ready_voice_asset(data):
     digest = narration.get("audio_sha256")
     if not text(digest) or digest != matches[0].get("sha256"):
         raise ValueError("narration: ready audio_sha256 must match the audio asset")
+    evidence_scope.formal(matches[0])
     return matches[0]
+
+
+def reuse_subtitles(data):
+    """Return the active legacy subtitle edge, if declared, for ready, G5 and delivery."""
+    reuse = data["narration"]["reuse_record"]
+    if "subtitles" not in reuse:
+        return None
+    ref = obj(reuse["subtitles"])
+    evidence_scope.formal(ref)
+    name, digest = ref.get("file"), ref.get("sha256")
+    if not voice_source_path(name) or "\x00" in name or name.endswith(("/", "\\")):
+        raise ValueError("accepted subtitles require an episode-relative file")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("accepted subtitles require a SHA-256")
+    current = obj(data.get("deliverables")).get("captions")
+    reviewed = obj(obj(data.get("qa")).get("reviewed_sha256"))
+    if current and current != name:
+        raise ValueError("accepted subtitles differ from current captions")
+    if "captions" in reviewed and reviewed["captions"] != digest:
+        raise ValueError("accepted subtitles differ from reviewed captions SHA-256")
+    return ref
 
 
 def voice_sources(data, source, read):
     """Walk only typed episode-relative voice links, never arbitrary provider paths."""
     narration = data["narration"]
+    active_voice(narration, source)
     rows = []
 
     def visit(role, ref, parent=""):
         ref = obj(ref)
+        evidence_scope.formal(ref)
         row = {"role": role, "file": ref.get("file"), "sha256": ref.get("sha256"), "parent": parent}
         rows.append(row)
         body = read(row)
         if not body:
             return
         name = row["file"]
-        if role == "generation_manifest":
+        if role == "gain_review":
+            visit("gain_acceptance", body.get("acceptance"), name)
+            visit("gain_captions", body.get("captions"), name)
+        elif role == "gain_acceptance":
+            visit("listening_evidence", body.get("evidence"), name)
+        elif role == "generation_manifest":
             segments = body.get("segments")
             if not isinstance(segments, list) or len(segments) < 2:
                 raise ValueError("Invalid narration generation_manifest segments")
@@ -104,10 +158,16 @@ def voice_sources(data, source, read):
         visit("output", ready_voice_asset(data))
     if ready or narration.get("script_file"):
         visit("script", {"file": narration.get("script_file"), "sha256": narration.get("script_sha256")})
+    if source == "reuse":
+        subtitles = reuse_subtitles(data)
+        if subtitles is not None:
+            visit("reuse_captions", subtitles)
     if source in ("generation_record", "generation_manifest"):
         visit(source, narration.get(source))
         if _voice_ref_declared(narration.get("postprocess_record")):
             visit("postprocess_record", narration["postprocess_record"])
+    if _voice_ref_declared(narration.get("gain_review")):
+        visit("gain_review", narration["gain_review"])
     if source == "generation_manifest":
         boundaries = obj(narration.get("source_listen_review")).get("boundaries", [])
         if not isinstance(boundaries, list):
@@ -459,6 +519,10 @@ def _check_legacy_mandarin(generated, execution, need, label, segmented):
 def _check_generation(narration, generated, need, evidence, label, *, cloud, language, segmented):
     """Apply the same authorization, route and execution contract to every take."""
     execution = obj(narration.get("execution"))
+    need(not evidence_scope.blocked(generated) and not evidence_scope.blocked(execution)
+         and not evidence_scope.veto(narration) and not evidence_scope.blocked(narration.get("voice_override"))
+         and ("schema_version" not in generated or type(generated["schema_version"]) is int),
+         label + " ineligible generation or execution evidence")
     if not cloud:
         language = "Chinese"
     clone = language == "Chinese" and _is_creator_clone_record(generated)
@@ -495,6 +559,7 @@ def check_single_generation(checks, narration, generated, *, cloud, language):
         if not ok:
             checks.errors.append(message)
 
+    need(not evidence_scope.blocked(narration.get("generation_record")), "narration: ineligible generation reference")
     _check_generation(narration, generated, need, checks.voice_evidence, "narration:",
                       cloud=cloud, language=language, segmented=False)
     script = narration.get("script_sha256")
@@ -547,11 +612,11 @@ def check_voice_segments(narration, root, *, cloud=False, cloud_language="Chines
         path = evidence(ref, label)
         if path:
             try:
-                result = json.loads(path.read_text(encoding="utf-8"))
+                result = voice_record(path.read_bytes(), ref)
                 if need(isinstance(result, dict), label + " must be an object"):
                     return result
-            except (OSError, ValueError):
-                need(False, label + " unreadable JSON")
+            except (OSError, ValueError) as exc:
+                need(False, label + " unreadable JSON or ineligible record: " + str(exc))
         return {}
 
     def audio_info(path, label):
@@ -580,6 +645,11 @@ def check_voice_segments(narration, root, *, cloud=False, cloud_language="Chines
             need(False, label + " audio unreadable")
             return None
 
+    try:
+        active_voice(narration, "generation_manifest")
+    except ValueError as exc:
+        need(False, str(exc))
+        return errors
     manifest = read_record(narration.get("generation_manifest"), "generation manifest")
     need(manifest.get("schema_version") == 1 and manifest.get("mode") == "ordered_full_segments",
          "ordered_full_segments manifest schema required")

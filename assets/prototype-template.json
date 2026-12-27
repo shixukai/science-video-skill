@@ -1,0 +1,193 @@
+{
+  "request": {
+    "kind": "prototype_request_v1",
+    "scope": {
+      "episode": "",
+      "revision": "",
+      "shot": "",
+      "blend_sha256": "",
+      "start": null,
+      "end": null,
+      "fps": null,
+      "width": null,
+      "height": null,
+      "samples": null,
+      "mode": "still",
+      "route": "controlled_3d",
+      "node": "local"
+    },
+    "producer": "",
+    "question": "",
+    "unreviewed": [],
+    "authorization": {"file": "", "sha256": ""},
+    "science": {"file": "", "sha256": ""},
+    "engineering": {"file": "", "sha256": ""},
+    "blend": {"file": "", "sha256": ""},
+    "audit": {"file": "", "sha256": ""}
+  },
+  "authority": {
+    "kind": "prototype_authority_v1",
+    "scope": {
+      "episode": "",
+      "revision": "",
+      "shot": "",
+      "blend_sha256": "",
+      "start": null,
+      "end": null,
+      "fps": null,
+      "width": null,
+      "height": null,
+      "samples": null,
+      "mode": "still",
+      "route": "controlled_3d",
+      "node": "local"
+    },
+    "basis": "",
+    "active": false,
+    "revoked": null,
+    "local_test": false,
+    "private_creator_display": false,
+    "rights_scope": "",
+    "proof": {"file": "", "sha256": ""},
+    "assets": [
+      {
+        "file": "",
+        "sha256": "",
+        "rights_scope": "",
+        "proof": {"file": "", "sha256": ""},
+        "cleared": false
+      }
+    ]
+  },
+  "science": {
+    "kind": "prototype_science_v1",
+    "scope": {
+      "episode": "",
+      "revision": "",
+      "shot": "",
+      "blend_sha256": "",
+      "start": null,
+      "end": null,
+      "fps": null,
+      "width": null,
+      "height": null,
+      "samples": null,
+      "mode": "still",
+      "route": "controlled_3d",
+      "node": "local"
+    },
+    "reviewer": "",
+    "decision": "pending",
+    "blockers": [],
+    "proof": {"file": "", "sha256": ""},
+    "mechanism": "",
+    "limits": ""
+  },
+  "engineering": {
+    "kind": "prototype_engineering_v1",
+    "scope": {
+      "episode": "",
+      "revision": "",
+      "shot": "",
+      "blend_sha256": "",
+      "start": null,
+      "end": null,
+      "fps": null,
+      "width": null,
+      "height": null,
+      "samples": null,
+      "mode": "still",
+      "route": "controlled_3d",
+      "node": "local"
+    },
+    "reviewer": "",
+    "decision": "pending",
+    "blockers": [],
+    "proof": {"file": "", "sha256": ""},
+    "native_geometry": "",
+    "assembly": "",
+    "clearance": "",
+    "visibility": "",
+    "motion_range": ""
+  },
+  "capture": {
+    "kind": "prototype_blender_capture_v1",
+    "scope": {
+      "episode": "",
+      "revision": "",
+      "shot": "",
+      "blend_sha256": "",
+      "start": null,
+      "end": null,
+      "fps": null,
+      "width": null,
+      "height": null,
+      "samples": null,
+      "mode": "still",
+      "route": "controlled_3d",
+      "node": "local"
+    },
+    "request_sha256": "",
+    "engine": "CYCLES",
+    "native_camera": null,
+    "camera": "",
+    "sequencer": null,
+    "compositor": null,
+    "blender_build": "",
+    "returncode": null,
+    "log": {"file": "", "sha256": ""},
+    "frames": [
+      {
+        "file": "",
+        "sha256": "",
+        "frame": null
+      }
+    ],
+    "media": {"file": "", "sha256": ""}
+  },
+  "local_log": {
+    "kind": "prototype_local_log_v1",
+    "scope": {},
+    "request_sha256": "",
+    "blender_build": "",
+    "engine": "CYCLES",
+    "camera": "",
+    "device": "",
+    "single_shot_checked": false,
+    "hard_cut_frames": [],
+    "stdout": {"file": "", "sha256": ""},
+    "frames": []
+  },
+  "inspection": {
+    "kind": "prototype_inspection_v1",
+    "scope": {
+      "episode": "",
+      "revision": "",
+      "shot": "",
+      "blend_sha256": "",
+      "start": null,
+      "end": null,
+      "fps": null,
+      "width": null,
+      "height": null,
+      "samples": null,
+      "mode": "still",
+      "route": "controlled_3d",
+      "node": "local"
+    },
+    "reviewer": "",
+    "capture_sha256": "",
+    "native_log_inspected": false,
+    "native_scene_inspected": false,
+    "media_inspected": false,
+    "display_safe": false,
+    "observation": "",
+    "blockers": []
+  },
+  "display": {
+    "kind": "prototype_display_v1",
+    "request": {"file": "", "sha256": ""},
+    "capture": {"file": "", "sha256": ""},
+    "inspection": {"file": "", "sha256": ""}
+  }
+}

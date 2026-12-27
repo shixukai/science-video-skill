@@ -144,7 +144,8 @@ def validate_cover_review(checks):
     if path is None:
         return
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
+        from evidence_scope import read_formal
+        record = read_formal(path, covers)
     except (OSError, ValueError, UnicodeError):
         checks.need(False, "covers visual review JSON unreadable")
         return

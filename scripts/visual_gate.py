@@ -4,6 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from evidence_scope import experimental, formal, read_formal
+
 MACRO_REVIEW_MM = 75.0  # cue to inspect the sampled frame, never a focal-length limit
 
 
@@ -48,6 +50,8 @@ def note(value, label):
 def picture(path, hd=False):
     from PIL import Image
     with Image.open(path) as im:
+        require(getattr(im, "n_frames", 1) == 1 and not getattr(im, "is_animated", False),
+                "single decoded frame required: " + path.name)
         im.load()
         if hd:
             require(im.format == "PNG" and im.size == (1920, 1080), "need full 1920x1080 PNG: " + path.name)
@@ -57,9 +61,69 @@ def picture(path, hd=False):
         return hashlib.sha256(im.convert("RGB").tobytes()).hexdigest()
 
 
+def g1_refresh_path(root, data, resources):
+    """Name an additive check of the original G1 bytes under one exact ruleset."""
+    scope = [data["g1_episode"], data["g1_receipt"], resources]
+    key = hashlib.sha256(json.dumps(scope, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return root / ("g1-recheck-" + key + ".json")
+
+
+def _passed_g1(receipt, data):
+    formal(receipt)
+    require(type(receipt.get("schema_version")) is int and type(receipt.get("exit_code")) is int
+            and receipt.get("kind") == "local_check_receipt" and receipt.get("schema_version") == 1
+            and receipt.get("stage") == "G1" and receipt.get("result") == "local_checks_pass"
+            and receipt.get("exit_code") == 0 and receipt.get("errors") == []
+            and receipt["episode"]["sha256"] == data["g1_episode"]["sha256"]
+            and isinstance(receipt.get("validation_resources"), dict) and receipt["validation_resources"],
+            "failed, stale or mismatched G1 receipt")
+
+
+def current_g1(root, data, *, refresh=False):
+    """Never rewrite a plan, still approval or original receipt to update rule hashes."""
+    from check_episode import validation_resources
+    formal(data)
+    receipt = read_formal(evidence(root, data["g1_receipt"]))
+    _passed_g1(receipt, data)
+    resources = validation_resources()
+    if receipt["validation_resources"] == resources:
+        return None
+    source = evidence(root, data["g1_episode"])
+    path = g1_refresh_path(root, data, resources)
+    require(not path.is_symlink() and path.resolve().parent == root.resolve(), "unsafe G1 recheck path")
+    if path.is_file():
+        earlier = read_formal(path)
+        if (earlier.get("result") == "blocked" and earlier.get("exit_code") == 1
+                and earlier.get("episode") == receipt["episode"] and earlier.get("errors")):
+            # Retain a genuine failed run. Never overwrite a mismatched or forged pass.
+            path = path.with_name(path.stem + "-retry.json")
+            require(not path.is_symlink() and path.resolve().parent == root.resolve(), "unsafe retry path")
+    if refresh and not path.exists():
+        import subprocess
+        import sys
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=root) as scratch:
+            candidate = Path(scratch) / "current.json"
+            command = [sys.executable, "-B", "-X", "utf8", str(Path(__file__).with_name("check_episode.py")),
+                       str(source), "--stage", "G1", "--report", str(candidate)]
+            require(subprocess.run(command, check=False).returncode == 0, "current G1 validation failed")
+            trial = read(candidate)
+            _passed_g1(trial, data)
+            require(trial["validation_resources"] == resources and digest(source) == data["g1_episode"]["sha256"],
+                    "inputs changed during G1 validation")
+            with path.open("xb") as output:
+                output.write(candidate.read_bytes())
+    require(path.is_file(), "stale G1 rules, run visual_gate.py recheck on the original plan")
+    updated = read(path)
+    _passed_g1(updated, data)
+    require(updated["validation_resources"] == resources and validation_resources() == resources
+            and digest(source) == data["g1_episode"]["sha256"], "invalid or stale G1 recheck")
+    return path
+
+
 def g1_scene(root, data):
     """Validate a frozen planning snapshot before either live GPU entry point."""
-    from check_episode import check, validation_resources
+    from check_episode import check
     from scene_context_guard import validate_scene_context
     from stage_checks import Checks
 
@@ -67,13 +131,8 @@ def g1_scene(root, data):
             "missing g1_episode / g1_receipt: validate the scene and background at G1 before rendering")
     source = evidence(root, data["g1_episode"])
     snapshot = read(source)
-    receipt = read(evidence(root, data["g1_receipt"]))
-    require(receipt.get("kind") == "local_check_receipt" and receipt.get("schema_version") == 1
-            and receipt.get("stage") == "G1" and receipt.get("result") == "local_checks_pass"
-            and receipt.get("exit_code") == 0 and receipt.get("errors") == []
-            and receipt["episode"]["sha256"] == data["g1_episode"]["sha256"]
-            and receipt.get("validation_resources") == validation_resources(),
-            "failed, stale or mismatched G1 receipt")
+    formal(snapshot)
+    current_g1(root, data)
     design = snapshot.get("design", {})
     require(design.get("production_route") == "controlled_3d", "G1 must declare controlled_3d")
     checks = Checks(snapshot, source.parent)
@@ -94,7 +153,8 @@ def scene_identity(data):
     bg.pop("review", None)
     hook = data.get("topic_alignment", {}).get("opening", {}).get("hook", {})
     return (data.get("episode_id"), design.get("production_route"), design.get("scene_context"), bg,
-            tuple(hook.get(key) for key in ("host_relation", "host_system", "whole_to_part_bridge")))
+            tuple(hook.get(key) for key in ("host_relation", "host_system", "whole_to_part_bridge")),
+            (design.get("native_scene_reuse") or {}).get("sha256"), design.get("host_reference"))
 
 
 HOST_CHECKS = ("silhouette", "construction", "materials", "scale")
@@ -114,7 +174,8 @@ def host_targets(data, audit, snapshot):
     require(isinstance(data.get("host"), dict), "refresh plan.json with the opening host and photo targets")
     host, look = data["host"], data["look"]
     first = audit["summary"]["camera_staging"]["frame_start"]
-    require(type(first) is int and first >= 0 and type(host["frame"]) is int and host["frame"] == first,
+    require(type(first) is int and first >= 0 and type(host["frame"]) is int and host["frame"] == first
+            and type(audit["summary"]["frame"]) is int and audit["summary"]["frame"] == first,
             "use the audited scene start for the intact host")
     require(look["kind"] == "real_photo" and look["rights"]["status"] == "cleared",
             "cleared real appearance photograph required")
@@ -122,7 +183,7 @@ def host_targets(data, audit, snapshot):
         note(look["rights"][key], "look rights " + key)
     require(host["shot_id"] in {s["id"] for s in snapshot["shots"] if three_d(s)},
             "bind the audited opening to a frozen 3D shot")
-    require(host["scope"] in ("specific_variant", "representative_class")
+    require(host["scope"] in ("specific_variant", "representative_class", "original_engineering")
             and concrete(host["subject"]) and concrete(look["photo_subject"]),
             "specify the host and photographed subject")
     if host["scope"] == "specific_variant":
@@ -136,17 +197,65 @@ def host_targets(data, audit, snapshot):
             "distinct appearance targets required")
 
 
+def audit_contract(audit, *, local=True, study=False):
+    """Only the existing industrial screen may reach formal readers."""
+    allowed = {"schema_version", "profile", "review_status", "passed", "strict_passed",
+               "thresholds", "summary", "blocking_issues", "warnings", "review_cues", "candidates"}
+    if local:
+        allowed.update({"checked_at", "blend", "blender_executable", "strict", "strict_heuristics"})
+    limits, summary = audit["thresholds"], audit["summary"]
+    require(type(audit.get("schema_version")) is int and audit["schema_version"] == 1
+            and set(audit) <= allowed and audit["profile"] == "high_poly_industrial_v1"
+            and audit["review_status"] == "technical_screening_only_not_visual_acceptance"
+            and limits["require_packed"] is True and type(limits["min_scene_triangles"]) is int
+            and limits["min_scene_triangles"] >= 50000, "unsupported or mixed industrial audit")
+    if "candidates" in audit:
+        names = audit["candidates"]
+        require(set(names) == {"flat_shaded_curved_meshes", "unbeveled_low_detail_meshes"}
+                and all(isinstance(items, list) and all(isinstance(n, str) and n for n in items)
+                        for items in names.values()), "invalid raw candidate lists")
+        for key, items in names.items():
+            entries = [w for w in audit["warnings"] + audit["blocking_issues"] if w["code"] == key]
+            require((not items and not entries) or (items and len(entries) == 1
+                    and items[:20] == entries[0]["items"]
+                    and str(len(items)) == entries[0]["message"].split()[0]),
+                    "raw candidate count, ordering or screening result changed")
+    if study:
+        require(local and audit["strict"] is True and audit["passed"] is (not audit["blocking_issues"])
+                and audit["strict_passed"] is (not audit["warnings"] and not audit["blocking_issues"]),
+                "inconsistent raw study screen")
+    elif local:
+        require(audit["strict"] is True and audit["passed"] is True and audit["strict_passed"] is True
+                and audit["warnings"] == audit["blocking_issues"] == []
+                and summary["mesh_object_count"] > 0
+                and summary["evaluated_triangle_count"] >= limits["min_scene_triangles"]
+                and summary["missing_library_count"] == summary["unpacked_external_image_count"] == 0
+                and not any(audit.get("candidates", {}).values()), "failed or inconsistent strict audit")
+
+
 def plan(path, blend=None):
     data = read(path)
     root = path.parent
+    formal(data)
     snapshot = g1_scene(root, data)
     actual = evidence(root, data["blend"])
     require(actual.suffix.lower() == ".blend" and (blend is None or actual == blend.resolve()),
             "review must match the packed Blender input")
-    audit = read(evidence(root, data["audit"]))
-    require(audit["strict"] is True and audit["strict_passed"] is True
-            and audit["profile"] == "high_poly_industrial_v1"
-            and audit["blend"]["sha256"] == data["blend"]["sha256"],
+    if "native_scene_reuse" in snapshot["design"]:
+        import native_scene_reuse as reuse
+        scope = reuse.planning(snapshot, evidence(root, data["g1_episode"]).parent)
+        require(actual == scope.models[scope.rules["current_asset_id"]],
+                "a combined design requires fresh stills from the new packed scene")
+        host = data["host"]
+        new = scope.rules["current_asset_id"]
+        changed = {sid for sid, assets in scope.usage.items() if new in assets}
+        if len(changed) == 4:
+            require(any(s["asset_id"] == new and s["first_native"] <= host["frame"] <= s["last_native"]
+                        for s in scope.spans.get(host["shot_id"], [])),
+                    "only an in-range opening proof can represent a fourth changed shot")
+    audit = read_formal(evidence(root, data["audit"]))
+    audit_contract(audit)
+    require(audit["blend"]["sha256"] == data["blend"]["sha256"],
             "strict industrial audit missing, failed or for a different blend")
     require(data["cutaway"] is True or data["cutaway"] is False, "declare cutaway")
     references = set()
@@ -158,6 +267,8 @@ def plan(path, blend=None):
     require(len(references) == 2 and data["engineering"]["sha256"] != data["look"]["sha256"],
             "separate engineering and look evidence")
     host_targets(data, audit, snapshot)
+    import host_reference
+    host_reference.check(root, data, snapshot)
     for field in ("mounting", "motion_chain", "material_targets", "audit_changes"):
         note(data[field], field)
     return data
@@ -165,8 +276,9 @@ def plan(path, blend=None):
 
 def still_exports(receipt, design, plan_sha, host_sha):
     """Only one checked host render may come from outside the follow-up batch."""
+    formal(receipt)
     job, node = receipt["blender_stills"], receipt["compute_node"]
-    require(receipt["source_id"] == "google-colab-cli" and node["selected"] == "colab_cli"
+    require(type(receipt["exec_returncode"]) is int and receipt["source_id"] == "google-colab-cli" and node["selected"] == "colab_cli"
             and node["access_mode"] == "google_colab_cli" and receipt["status"] == "completed"
             and receipt["dry_run"] is False and receipt["exec_returncode"] == 0
             and job["proxy_mode"] is False and (job["width"], job["height"]) == (1920, 1080)
@@ -197,16 +309,20 @@ def host_review(path, blend=None, *, expected_plan=None):
     plan_file = evidence(root, record["plan"])
     require(expected_plan is None or plan_file == expected_plan, "host review belongs to another plan")
     design = plan(plan_file, blend)
-    snapshot = read(evidence(plan_file.parent, design["g1_episode"]))
+    snapshot = read_formal(evidence(plan_file.parent, design["g1_episode"]))
+    formal(record)
     independent(record, snapshot)
     frame, look = record["frame"], design["look"]
     require(record["look_sha256"] == look["sha256"] and record["unannotated"] is True
             and record["phone_width"] == 390 and frame["shot_id"] == design["host"]["shot_id"]
             and set(frame) == {"file", "sha256", "shot_id"},
             "review the actual photo and unannotated opening at full and phone width")
-    exports = still_exports(read(evidence(root, record["stills"])), design, record["plan"]["sha256"], None)
+    exports = still_exports(read_formal(evidence(root, record["stills"])), design, record["plan"]["sha256"], None)
     require(exports[design["host"]["frame"]] == frame["sha256"], "host absent from first-frame receipt")
     signature = picture(evidence(root, frame), hd=True)
+    import host_reference
+    require(signature not in host_reference.check(plan_file.parent, design, snapshot, host_review=record),
+            "reference substituted for native host frame")
     require(all(signature != picture(evidence(plan_file.parent, design[key])) for key in ("look", "engineering")),
             "a reference cannot stand in for the host render")
     checks = record["checks"]
@@ -226,11 +342,12 @@ def review(path, blend=None, *, approved=True):
     path = path.resolve()
     root = path.parent
     packet = read(path)
+    formal(packet)
     plan_file = evidence(root, packet["plan"])
     require(isinstance(packet.get("host_review"), dict), "missing host_review: review the opening separately")
     host = host_review(evidence(root, packet["host_review"]), blend, expected_plan=plan_file)
-    design = read(plan_file)
-    snapshot = read(evidence(plan_file.parent, design["g1_episode"]))
+    design = read_formal(plan_file)
+    snapshot = read_formal(evidence(plan_file.parent, design["g1_episode"]))
     from scene_context_guard import environment_modes, ids, layer_notes, three_d, validate_downgrades
     require(ids(packet["shot_ids"]) and packet["shot_ids"], "unique shot IDs required")
     covered = set(packet["shot_ids"])
@@ -246,9 +363,9 @@ def review(path, blend=None, *, approved=True):
         checks = Checks(snapshot, plan_file.parent)
         validate_downgrades(checks, "episode")
         require(not checks.errors, " | ".join(checks.errors))
-    exported = still_exports(read(evidence(root, packet["stills"])), design,
+    exported = still_exports(read_formal(evidence(root, packet["stills"])), design,
                              packet["plan"]["sha256"], packet["host_review"]["sha256"])
-    report = read(evidence(root, packet["cover_report"]))
+    report = read_formal(evidence(root, packet["cover_report"]))
     cover = evidence(root, packet["cover"])
     require(report["files"]["export"]["sha256"] == digest(cover)
             and report["typography"]["palette"] in ("dark_terracotta", "dark_ocean_gold"),
@@ -286,7 +403,13 @@ def review(path, blend=None, *, approved=True):
                 points.add(tuple(point))
             require(len(points) == 4, "mark four distinct visible features on one frame")
     require({"host", "mechanism", "result"} <= roles, "host, mechanism and result required")
-    stage = read(evidence(plan_file.parent, design["audit"]))["summary"]["camera_staging"]
+    if "native_scene_reuse" in snapshot["design"]:
+        import native_scene_reuse as reuse
+        scope = reuse.planning(snapshot, evidence(plan_file.parent, design["g1_episode"]).parent)
+        require(evidence(plan_file.parent, design["blend"]) == scope.models[scope.rules["current_asset_id"]],
+                "the new packet must inspect the new packed scene")
+        reuse.check_stills(scope, frames, exported, design["host"]["frame"])
+    stage = read_formal(evidence(plan_file.parent, design["audit"]))["summary"]["camera_staging"]
     if float(stage.get("max_lens_mm") or 0) > MACRO_REVIEW_MM:
         number = stage.get("max_lens_frame")
         exported[design["host"]["frame"]] = host["frame"]["sha256"]
@@ -302,7 +425,11 @@ def review(path, blend=None, *, approved=True):
                 and any(frame.get("shot_id") == sid and frame["sha256"] == proof.get("frame_sha256")
                         for frame in frames), "layered environment needs an inspected proof frame from a covered shot")
         rows = snapshot["design"]["cinematic_2d_background"]["composite_shots"]
-        require(layer_notes(proof.get("layers"), rows[sid]["plate_layers"]),
+        plates = rows[sid]["plate_layers"]
+        if "native_scene_reuse" in snapshot["design"] and len(scope.usage[sid]) > 1:
+            active = scope.rules["current_asset_id"]
+            plates = [name for name in plates if rows[sid]["asset_bindings"][name]["asset_id"] == active]
+        require(layer_notes(proof.get("layers"), plates),
                 "layered environment requires distinct visible findings for each planned layer")
         checks.append("layered_environment")
     if design["cutaway"]:
@@ -314,7 +441,7 @@ def review(path, blend=None, *, approved=True):
         require(value not in observations, "duplicate finding: " + field)
         observations.add(value)
     if approved:
-        approval = read(evidence(root, packet["approval"]))
+        approval = read_formal(evidence(root, packet["approval"]))
         require(approval["decision"] == "approve_visuals" and approval["role"] == "user"
                 and approval["review_sha256"] == review_id(packet), "missing or stale creator sign-off")
         note(approval["message_reference"], "creator message reference")
@@ -342,13 +469,17 @@ def episode(checks):
     try:
         refs = data.get("execution", {}).get("visual_reviews")
         require(isinstance(refs, list) and refs, "execution.visual_reviews required")
+        if "native_scene_reuse" in obj(data.get("design")):
+            from native_scene_reuse import approved
+            approved(data, checks.root)
+            return
         covered = set()
         for ref in refs:
             path = checks.evidence(ref, "visual review")
             if path:
                 packet = review(path)
                 planned = evidence(path.parent, packet["plan"])
-                snapshot = read(evidence(planned.parent, read(planned)["g1_episode"]))
+                snapshot = read_formal(evidence(planned.parent, read_formal(planned)["g1_episode"]))
                 require(scene_identity(snapshot) == scene_identity(data), "episode, scene or background changed since G1")
                 require(packet["producer"] == data["brief"]["roles"]["producer"], "producer identity mismatch")
                 ids = packet["shot_ids"]
@@ -362,11 +493,16 @@ def episode(checks):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("plan", "host", "present", "verify"))
+    parser.add_argument("mode", choices=("plan", "host", "present", "verify", "recheck"))
     parser.add_argument("file", type=Path)
     args = parser.parse_args()
     try:
-        if args.mode == "plan":
+        if args.mode == "recheck":
+            path = args.file.resolve()
+            result = current_g1(path.parent, read(path), refresh=True)
+            plan(path)
+            print(result or "G1 rules are current.", "No still, viewing or creator approval changed.")
+        elif args.mode == "plan":
             plan(args.file.resolve())
             print("Design evidence checked. One internal opening frame only.")
         elif args.mode == "host":

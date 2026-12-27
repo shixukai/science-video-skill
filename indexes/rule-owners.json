@@ -87,6 +87,7 @@
       ],
       "supporting_files": [
         "references/viewer-retention-design.md",
+        "references/review-operations.md",
         "references/delivery-and-manifests.md"
       ]
     },

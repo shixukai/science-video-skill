@@ -24,6 +24,47 @@ class _FakeProc:
         self.stderr = stderr
 
 
+def _clean_stats() -> dict:
+    return {
+        "frame": 1,
+        "mesh_object_count": 2,
+        "evaluated_polygon_count": 48000,
+        "evaluated_triangle_count": 96000,
+        "meshes": [
+            {
+                "name": "CNC_Housing_Main",
+                "polygon_count": 32000,
+                "triangle_count": 64000,
+                "smooth_face_ratio": 0.92,
+                "modifiers": ["BEVEL", "WEIGHTED_NORMAL"],
+                "has_bevel": True,
+                "has_subsurf": False,
+                "has_weighted_normal": True,
+                "has_solidify": False,
+                "has_node_material": True,
+            },
+            {
+                "name": "Graphite_Workbench_Floor",
+                "polygon_count": 16000,
+                "triangle_count": 32000,
+                "smooth_face_ratio": 0.85,
+                "modifiers": ["BEVEL", "EDGE_SPLIT"],
+                "has_bevel": True,
+                "has_subsurf": False,
+                "has_weighted_normal": True,
+                "has_solidify": False,
+                "has_node_material": True,
+            },
+        ],
+        "non_uniform_scale_objects": [],
+        "unapplied_uniform_scale_objects": [],
+        "viewport_only_material_objects": [],
+        "has_active_rigidbody_world": False,
+        "unpacked_external_images": [],
+        "missing_libraries": [],
+    }
+
+
 class ColabCliTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -31,6 +72,26 @@ class ColabCliTests(unittest.TestCase):
 
     def tearDown(self):
         self._tmp.cleanup()
+
+    def test_industrial_host_screen(self):
+        stats = _clean_stats()
+        mesh = stats["meshes"][0]
+        code = "procedural_toy_vehicle_or_host"
+        for name in ("Pearl.evsedan.tub", "CarConcept.glb"):
+            mesh["name"] = name
+            result = colab_cli.evaluate_industrial_audit(stats)
+            self.assertIn(code, [v["code"] for v in result["warnings"]])
+            self.assertFalse(result["strict_passed"])
+        mesh.update(name="Blue.car.body", base_triangles=1999, triangle_count=500000)
+        stats["host_curves"] = [dict(name="Blue.car.window.frame." + s, curve=True)
+                                for s in ("left", "right")]
+        result = colab_cli.evaluate_industrial_audit(stats, strict_heuristics=True)
+        self.assertIn(code, [v["code"] for v in result["blocking_issues"]])
+        for count, suffix in ((2000, ""), (100, ".seal")):
+            mesh["base_triangles"] = count
+            for curve in stats["host_curves"]:
+                curve["name"] += suffix
+            self.assertTrue(colab_cli.evaluate_industrial_audit(stats)["strict_passed"])
 
     def test_gpu_validation_and_cycles_backend_auto_selection(self):
         self.assertEqual(colab_cli.normalize_gpu("a100"), "A100")
@@ -266,6 +327,10 @@ class ColabCliTests(unittest.TestCase):
             ])
         self.assertEqual(rc_dup, 2)
 
+        self.assertEqual(rec["blender_render"]["driver_version"], "cycles-sequence-2.7")
+        self.assertEqual(rec["blender_render"]["crf"], 14)
+        self.assertIs(rec["blender_render"]["strict_heuristics"], False)
+
     def test_blender_render_happy_path_downloads_mp4_and_stops_vm(self):
         blend = self.tmp / "scene.blend"
         blend.write_bytes(b"BLENDER_PACKED_BYTES")
@@ -319,6 +384,167 @@ class ColabCliTests(unittest.TestCase):
         self.assertEqual(rec["remote_blender_meta"]["gpu"], "NVIDIA A100-SXM4-80GB")
         self.assertEqual(calls[0], ["colab", "new", "-s", "ep02-sh3", "--gpu", "G4"])
         self.assertEqual(calls[-1], ["colab", "stop", "-s", "ep02-sh3"])
+
+    def test_evaluate_industrial_audit_hard_faults_block_while_heuristics_warn_by_default(self):
+        # Clean scene passes both default and strict
+        clean = colab_cli.evaluate_industrial_audit(_clean_stats(), shards=2)
+        self.assertTrue(clean["passed"])
+        self.assertTrue(clean["strict_passed"])
+        self.assertEqual(clean["blocking_issues"], [])
+        self.assertEqual(clean["warnings"], [])
+
+        # All 5 physical hard faults ALWAYS block
+        hard_fault_stats = {
+            "frame": 1,
+            "mesh_object_count": 0,
+            "evaluated_polygon_count": 0,
+            "evaluated_triangle_count": 0,
+            "meshes": [],
+            "viewport_only_material_objects": ["MeshA"],
+            "has_active_rigidbody_world": True,
+            "unpacked_external_images": ["tex.png"],
+            "missing_libraries": ["//missing.blend"],
+        }
+        hard = colab_cli.evaluate_industrial_audit(hard_fault_stats, shards=2)
+        self.assertFalse(hard["passed"])
+        self.assertEqual(
+            {item["code"] for item in hard["blocking_issues"]},
+            {
+                "no_visible_meshes",
+                "unbaked_rigidbody_world",
+                "unpacked_external_images",
+                "missing_linked_libraries",
+                "viewport_only_materials",
+            },
+        )
+
+        # All 16 modeling/scene/camera heuristics warn/advise without blocking by default
+        heuristic_stats = {
+            "frame": 0,
+            "mesh_object_count": 2,
+            "evaluated_polygon_count": 48,
+            "evaluated_triangle_count": 96,
+            "meshes": [
+                {
+                    "name": "LowPoly_Flat",
+                    "polygon_count": 32,
+                    "triangle_count": 64,
+                    "smooth_face_ratio": 0.0,
+                    "modifiers": [],
+                    "has_bevel": False,
+                    "has_subsurf": False,
+                    "has_weighted_normal": False,
+                    "has_solidify": False,
+                    "has_node_material": True,
+                },
+                {
+                    "name": "Beveled_NoWN",
+                    "polygon_count": 16,
+                    "triangle_count": 32,
+                    "smooth_face_ratio": 1.0,
+                    "modifiers": ["BEVEL"],
+                    "has_bevel": True,
+                    "has_subsurf": False,
+                    "has_weighted_normal": False,
+                    "has_solidify": False,
+                    "has_node_material": True,
+                },
+            ],
+            "non_uniform_scale_objects": [{"name": "LowPoly_Flat", "scale": [1, 1, 2]}],
+            "unapplied_uniform_scale_objects": [{"name": "Beveled_NoWN", "scale": [2, 2, 2]}],
+            "viewport_only_material_objects": [],
+            "has_active_rigidbody_world": False,
+            "unpacked_external_images": [],
+            "missing_libraries": [],
+            "fake_backdrop_objects": [{"name": "Stage_MacroBackdrop"}],
+            "body_scene_persistence": {"environment_vanished": True, "sampled_frames": []},
+            "primitive_box_hero_objects": [{"name": "BoxHero"}],
+            "solid_field_noodle_objects": [{"name": "SoundWave_Noodle"}],
+            "toy_mannequin_objects": [{"name": "Mannequin_EggHead"}],
+            "camera_staging": {
+                "fps": 30.0, "frame_start": 0, "frame_end": 1200, "duration_s": 40.0,
+                "hard_cut_count": 1, "longest_unbroken_shot_s": 30.0,
+                "unresolved_scale_count": 1, "max_lens_mm": 105.0, "max_lens_frame": 300,
+                "shot_count": 8, "static_shot_count": 6, "static_shot_ratio": 0.75,
+                "moving_shot_count": 2, "median_moving_cam_speed_cv": 0.02, "cam_eased_kf_count": 0,
+            },
+        }
+        advisory = colab_cli.evaluate_industrial_audit(heuristic_stats, shards=2)
+        self.assertTrue(advisory["passed"])
+        self.assertFalse(advisory["strict_passed"])
+        self.assertEqual(advisory["blocking_issues"], [])
+        expected_heuristics = {
+            "non_uniform_scale",
+            "unapplied_uniform_scale",
+            "fake_backdrop_plane_detected",
+            "environment_vanished_mid_episode",
+            "primitive_box_hero_detected",
+            "solid_field_noodle_detected",
+            "toy_mannequin_standin_detected",
+            "low_poly_scene",
+            "flat_shaded_curved_meshes",
+            "unbeveled_low_detail_meshes",
+            "beveled_without_weighted_normal",
+            "mostly_static_camera_staging",
+            "mechanical_linear_camera_motion",
+        }
+        self.assertEqual({w["code"] for w in advisory["warnings"]}, expected_heuristics)
+        self.assertEqual(
+            {c["code"] for c in advisory["review_cues"]},
+            {"hollow_single_stage_glide", "unresolved_camera_scale", "macro_framing"},
+        )
+
+        # Explicit strict_heuristics=True promotes heuristics back into blocking_issues
+        strict = colab_cli.evaluate_industrial_audit(heuristic_stats, shards=2, strict_heuristics=True)
+        self.assertFalse(strict["passed"])
+        self.assertFalse(strict["strict_passed"])
+        self.assertEqual({b["code"] for b in strict["blocking_issues"]}, expected_heuristics)
+        self.assertEqual(strict["warnings"], [])
+
+    def test_audit_blend_cli_default_vs_strict_heuristics_flag(self):
+        blend = self.tmp / "hero.blend"
+        blend.write_bytes(b"BLENDER_FAKE")
+        fake_blender = self.tmp / "blender.exe"
+        fake_blender.write_bytes(b"FAKE_BIN")
+        report_default = self.tmp / "audit-default.json"
+        report_strict_h = self.tmp / "audit-strict-h.json"
+
+        heur_stats = {
+            **_clean_stats(),
+            "non_uniform_scale_objects": [{"name": "CNC_Housing_Main", "scale": [1, 1, 2]}],
+            "fake_backdrop_objects": [{"name": "Stage_MacroBackdrop"}],
+        }
+
+        def fake_blender_run(cmd, **_kwargs):
+            out_idx = cmd.index("--out-json") + 1
+            Path(cmd[out_idx]).write_text(json.dumps(heur_stats), encoding="utf-8")
+            return _FakeProc(0, stdout="INDUSTRIAL_AUDIT_STATS=" + json.dumps(heur_stats) + "\n")
+
+        # Default mode passes (exit 0) with heuristics reported as warnings
+        with mock.patch("sys.stdout", io.StringIO()):
+            args1 = colab_cli.build_parser().parse_args([
+                "audit-blend", "--blend", str(blend), "--blender", str(fake_blender),
+                "--report", str(report_default),
+            ])
+            rc1 = colab_cli.cmd_audit_blend(args1, runner=fake_blender_run)
+        self.assertEqual(rc1, 0)
+        rec1 = json.loads(report_default.read_text(encoding="utf-8"))
+        self.assertTrue(rec1["passed"])
+        self.assertEqual(rec1["blocking_issues"], [])
+        self.assertEqual({w["code"] for w in rec1["warnings"]}, {"non_uniform_scale", "fake_backdrop_plane_detected"})
+
+        # Explicit --strict-heuristics re-enables blocking (exit 1)
+        with mock.patch("sys.stdout", io.StringIO()):
+            args2 = colab_cli.build_parser().parse_args([
+                "audit-blend", "--blend", str(blend), "--blender", str(fake_blender),
+                "--strict-heuristics", "--report", str(report_strict_h),
+            ])
+            rc2 = colab_cli.cmd_audit_blend(args2, runner=fake_blender_run)
+        self.assertEqual(rc2, 1)
+        rec2 = json.loads(report_strict_h.read_text(encoding="utf-8"))
+        self.assertFalse(rec2["passed"])
+        self.assertTrue(rec2["strict_heuristics"])
+        self.assertEqual({b["code"] for b in rec2["blocking_issues"]}, {"non_uniform_scale", "fake_backdrop_plane_detected"})
 
     def test_evaluate_industrial_audit_passes_clean_high_poly_scene(self):
         stats = {
@@ -432,7 +658,6 @@ class ColabCliTests(unittest.TestCase):
                 "unpacked_external_images",
                 "missing_linked_libraries",
                 "viewport_only_materials",
-                "non_uniform_scale",
             },
         )
         self.assertEqual(
@@ -443,6 +668,7 @@ class ColabCliTests(unittest.TestCase):
                 "unbeveled_low_detail_meshes",
                 "beveled_without_weighted_normal",
                 "unapplied_uniform_scale",
+                "non_uniform_scale",
             },
         )
 
@@ -450,7 +676,7 @@ class ColabCliTests(unittest.TestCase):
         custom_audit = colab_cli.evaluate_industrial_audit(stats, modeling_profile="custom", shards=2)
         self.assertEqual(custom_audit["profile"], "custom")
         self.assertFalse(custom_audit["passed"])
-        self.assertEqual({item["code"] for item in custom_audit["warnings"]}, {"unapplied_uniform_scale"})
+        self.assertEqual({item["code"] for item in custom_audit["warnings"]}, {"unapplied_uniform_scale", "non_uniform_scale"})
 
     def test_remote_blender_driver_compiles_with_oidn_albedo_normal_and_audit(self):
         driver_src = colab_cli._build_remote_blender_driver(
@@ -672,7 +898,7 @@ class ColabCliTests(unittest.TestCase):
                 "min_lens_mm": 35.0, "max_lens_mm": 95.0, "max_lens_frame": 420,
             },
         }
-        res = colab_cli.evaluate_industrial_audit(stats)
+        res = colab_cli.evaluate_industrial_audit(stats, strict_heuristics=True)
         self.assertFalse(res["passed"])
         self.assertFalse(res["strict_passed"])
         blocking_codes = {item["code"] for item in res["blocking_issues"]}
@@ -716,7 +942,7 @@ class ColabCliTests(unittest.TestCase):
             solid_field_noodle_objects=[{"name": "SoundWave_Noodle_01", "frame": 0, "triangle_count": 4096}],
             toy_mannequin_objects=[{"name": "Mannequin_EggHead", "frame": 0, "triangle_count": 1024}],
         )
-        res_toys = colab_cli.evaluate_industrial_audit(bad_toys)
+        res_toys = colab_cli.evaluate_industrial_audit(bad_toys, strict_heuristics=True)
         self.assertFalse(res_toys["passed"])
         self.assertFalse(res_toys["strict_passed"])
         toy_codes = {item["code"] for item in res_toys["blocking_issues"]}

@@ -31,7 +31,8 @@ def read_permissions(checks):
         if path is None:
             continue
         try:
-            record = obj(json.loads(path.read_text(encoding="utf-8-sig")))
+            from evidence_scope import read_formal
+            record = read_formal(path, ref)
         except (OSError, ValueError):
             checks.need(False, label + " requires a private JSON instruction record")
             continue

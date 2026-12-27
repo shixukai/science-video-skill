@@ -544,10 +544,11 @@ def read_upstream(path, root, source, source_hash, output, record, profile):
         raise VoiceMasterError("upstream-record must be a distinct existing episode-contained file")
     raw = path.read_bytes()
     try:
-        data = json.loads(raw)
+        from evidence_scope import checked, parse
+        data = checked(parse(raw))
     except ValueError:
         raise VoiceMasterError("Invalid upstream record JSON") from None
-    if (not isinstance(data, dict) or data.get("schema_version") != 1 or
+    if (type(data.get("schema_version")) is not int or data.get("schema_version") != 1 or
             data.get("status") != "processed" or data.get("mode") != "concatenate_full_segments"):
         raise VoiceMasterError("upstream-record must be a processed concatenate_full_segments record")
 

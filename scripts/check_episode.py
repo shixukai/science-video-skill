@@ -12,6 +12,7 @@ import sys
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import evidence_scope
 from task_scope import cover_keys, validate_scope
 from video_storage import bind_stored_video
 from opening_alignment_guard import check_opening_plan
@@ -306,6 +307,9 @@ def check(data, root, stage, *, stored_video=None):
     # macOS /var and /private/var may name the same temporary directory.
     # Normalize once before all containment checks, including the public API.
     root = Path(root).resolve()
+    from visual_gate import experimental
+    if experimental(data) or experimental(data.get("execution")):
+        return ["Experimental records cannot enter production gates"], []
     if stage == "covers":
         checks = Checks(data, root)
         validate_cover_review(checks)
@@ -331,6 +335,13 @@ def check(data, root, stage, *, stored_video=None):
         return errors, notes
     complete = stage in ("delivery", "quality", "publish_ready")
     selection = Checks(data, root, stored_video=stored_video); validate_scope(selection); validate_topic_selection(selection)
+    if isinstance(data.get("design"), dict) and "native_scene_reuse" in data["design"]:
+        import native_scene_reuse
+        import visual_gate
+        try:
+            native_scene_reuse.planning(data, root)
+        except visual_gate.INVALID as exc:
+            selection.need(False, "invalid native scene schedule: " + str(exc))
     errors, notes = list(selection.errors), semantic_warnings(data)
 
     def require(ok, message):
@@ -684,6 +695,14 @@ def check(data, root, stage, *, stored_video=None):
 # The receipt tests verify that import coverage (including lazy imports) cannot drift.
 VALIDATION_RESOURCE_PATHS = (
     "scripts/check_episode.py",
+    "scripts/evidence_scope.py",
+    "scripts/blender_batch.py",
+    "scripts/colab_cli.py",
+    "scripts/media_rates.py",
+    "scripts/native_render_sources.py",
+    "scripts/native_scene_reuse.py",
+    "scripts/picture_compare.py",
+    "scripts/picture_guard.py",
     "scripts/connection_guard.py",
     "scripts/cover_guard.py",
     "scripts/episode_reference_guard.py",
@@ -698,7 +717,12 @@ VALIDATION_RESOURCE_PATHS = (
     "scripts/presentation_checks.py",
     "scripts/realism_guard.py",
     "scripts/render_gate.py",
+    "scripts/review_delta.py",
+    "scripts/gain_review.py",
+    "scripts/host_reference.py",
+    "scripts/prepare_voice_master.py",
     "scripts/visual_gate.py",
+    "config/legacy-driver-deltas.json",
     "scripts/scene_context_guard.py",
     "scripts/stage_checks.py",
     "scripts/story_gate.py",
@@ -759,7 +783,7 @@ def main():
         raw = args.episode.read_bytes()
         packet_hash = hashlib.sha256(raw).hexdigest()
         resources = validation_resources() if args.report else {}
-        data = json.loads(raw.decode("utf-8"))
+        data = evidence_scope.parse(raw)
         if not isinstance(data, dict):
             raise ValueError("episode JSON must be an object")
         episode_dir = args.episode.resolve().parent
@@ -785,8 +809,11 @@ def main():
         result, exit_code = ("blocked", 1) if errors else ("local_checks_pass", 0)
     except (OSError, ValueError, TypeError) as exc:
         errors.append(str(exc))
+    from review_delta import group_errors
+    groups = group_errors(errors)
     if args.report:
         receipt = {
+            "error_groups": groups,
             "schema_version": 1, "kind": "local_check_receipt",
             "stage": args.stage, "result": result, "exit_code": exit_code,
             "started_at": started_at, "completed_at": datetime.now(timezone.utc).isoformat(),
@@ -809,6 +836,9 @@ def main():
     stream = sys.stderr if exit_code == 2 else sys.stdout
     for note in notes:
         print(f"NOTE: {note}", file=stream)
+    for group in groups:
+        if group["count"] > 1:
+            print(f"GROUP: {group['contract']} ({group['count']} details below)", file=stream)
     for error in errors:
         print(f"ERROR: {error}", file=stream)
     print(f"{args.stage.upper()}: {result.upper().replace('_', ' ')}", file=stream)

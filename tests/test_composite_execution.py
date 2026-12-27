@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import test_stage_checks as base
 from stage_fixture import gates, refresh
+import picture_guard
 import render_gate
 import visual_gate
 from tests_story_fixture import fixture as story_fixture
@@ -46,6 +47,8 @@ class CompositeExecutionTests(unittest.TestCase):
     def setUp(self):
         self.d = d = copy.deepcopy(self.base)
         story_fixture(self.root / d["narration"]["script_file"])
+        self.enterContext(patch.object(picture_guard, "check_timeline", side_effect=self.synthetic_plan))
+        self.enterContext(patch.object(picture_guard.Plan, "compare", return_value={"test_only": True}))
         # Isolate the external review packet parser tested by test_visual_gate.
         # The episode must still validate scene identity, coverage and receipt hashes.
         parser = patch.object(visual_gate, "review", side_effect=visual_gate.read)
@@ -64,6 +67,7 @@ class CompositeExecutionTests(unittest.TestCase):
                                       shared_landmarks="bench seam", editorial_function="marks the pivot")
         frame = self.ref("synthetic-approved-cover.png")
         d["design"].update(
+            host_reference=dict(scope="representative_class", subject="synthetic bench pivot", named_variant=False),
             cinematic_2d_background=dict(use=True, reason="synthetic bench", shot_scope="SH2",
                 source="fixture only", treatment="flat plate", depth_and_occlusion="behind the arm",
                 review=dict(status="pass", observation="Synthetic room", frame=frame), composite_shots=plan),
@@ -100,6 +104,11 @@ class CompositeExecutionTests(unittest.TestCase):
             review["overlay_evidence"] = self.ref(name)
         self.rebind()
 
+    def synthetic_plan(self, checks, phase, ids, spec):
+        rows = [dict(shot_id=s["id"], start_frame=round(s["shotbook"]["start"] * 100),
+                     end_frame=round(s["shotbook"]["end"] * 100)) for s in self.d["shots"] if s["id"] in ids]
+        return picture_guard.Plan(dict(purpose="review", test_only=phase, fps=100, shots=rows), {}, [1], {})
+
     def rebind(self):
         # Recreate all bindings, so a failure cannot be blamed on stale fixture hashes.
         d = self.d
@@ -124,6 +133,12 @@ class CompositeExecutionTests(unittest.TestCase):
         full = json.loads((self.root / d["execution"]["full_receipt"]["file"]).read_text())
         full["input_files"] = render_gate.input_snapshot(gates.Checks(d, self.root), self.ids, "full")
         self.sample = dict(full, phase="sample")
+        rough = dict(full, phase="roughcut", roughcut_plan_sha256=render_gate.roughcut_plan_context(d))
+        if picture_guard.required(d):
+            for row in (rough, self.sample, full):
+                row.update(picture_trace=self.synthetic_plan(None, row["phase"], self.ids, {}).trace,
+                           picture_comparison={"test_only": True})
+        self.receipt("roughcut", rough)
         self.receipt("sample", self.sample)
         full.update(sample_receipt=d["execution"]["sample_receipt"],
                     started_at="2026-01-01T00:00:00Z", completed_at="2026-01-01T00:00:00Z")
@@ -146,6 +161,17 @@ class CompositeExecutionTests(unittest.TestCase):
 
     def test_current_evidence_passes_each_entry_point(self):
         self.accepted()
+
+    def test_external_receipt_veto_propagates_through_stages(self):
+        self.assertEqual(self.stage_errors("G2"), [])
+        for phase, stages in (("roughcut", ("G2", "G3", "G5")), ("sample", ("G3", "full", "G5")),
+                              ("full", ("G5",))):
+            ref = self.d["execution"][phase + "_receipt"]
+            prior = json.loads((self.root / ref["file"]).read_bytes())
+            self.receipt(phase, dict(prior, formal_evidence=False, purpose="G1-A"))
+            self.rejection("ineligible", stages)
+            self.receipt(phase, prior)
+        self.assertEqual(self.stage_errors("G5"), [])
 
     def test_missing_visual_review_blocks_sample(self):
         self.d["execution"].pop("visual_reviews")

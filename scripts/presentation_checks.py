@@ -298,12 +298,13 @@ def validate_voice_continuity(checks, gate, viewing):
         try:
             path = checks.evidence(manifest_ref, label+"generation manifest")
             if path:
-                value = json.loads(path.read_text(encoding="utf-8"))
+                from evidence_scope import read_formal
+                value = read_formal(path, manifest_ref, plan)
                 need(isinstance(value, dict), "generation manifest must be an object")
                 manifest = obj(value)
         except (OSError, ValueError, RuntimeError):
             need(False, "generation manifest unreadable/unsafe")
-        need(manifest.get("schema_version") == 1 and manifest.get("mode") == "ordered_full_segments",
+        need(type(manifest.get("schema_version")) is int and manifest["schema_version"] == 1 and manifest.get("mode") == "ordered_full_segments",
              "ordered full-segment generation manifest required")
         reason = obj(manifest.get("reason"))
         need(reason.get("kind") in ("interface_limit", "generation_stability", "contextual_retake")

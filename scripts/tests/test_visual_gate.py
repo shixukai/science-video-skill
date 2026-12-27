@@ -57,9 +57,14 @@ class VisualGateTests(unittest.TestCase):
 
     def packet(self, *, through="episode", layered=False, mixed=False, reviewed=None, lens_frame=None):
         blend = self.ref("test.blend")
-        audit = self.ref("audit.json", dict(strict=True, strict_passed=True,
+        audit = self.ref("audit.json", dict(strict=True, strict_passed=True, schema_version=1,
+                        passed=True, warnings=[], blocking_issues=[],
+                        review_status="technical_screening_only_not_visual_acceptance",
+                        thresholds=dict(require_packed=True, min_scene_triangles=50000),
                         profile="high_poly_industrial_v1", blend=blend,
-                        summary=dict(camera_staging=dict(frame_start=1, max_lens_frame=lens_frame,
+                        summary=dict(mesh_object_count=2, evaluated_triangle_count=60000, frame=1,
+                                     missing_library_count=0, unpacked_external_image_count=0,
+                                     camera_staging=dict(frame_start=1, max_lens_frame=lens_frame,
                                                          max_lens_mm=100 if lens_frame is not None else 45))))
         import check_episode
         recheck = mock.patch.object(check_episode, "check", return_value=([], []))
@@ -70,6 +75,7 @@ class VisualGateTests(unittest.TestCase):
                        topic_alignment=dict(opening=dict(hook=dict(host_relation="part_of_host",
                            host_system="fixture vehicle", whole_to_part_bridge="track arm to mount"))),
                        design=dict(production_route="controlled_3d",
+                         host_reference=dict(scope="specific_variant", subject="fixture roadster G", named_variant=True),
                          scene_context=dict(setting="driveway", activity="wiping", why_here="rain shower",
                             support_and_drive="shaft and bracket", local_reveal="remove cowl", return_to_host="restore cowl"),
                          cinematic_2d_background=dict(use=False, reason="orbit requires parallax", shot_scope="all",
@@ -134,6 +140,30 @@ class VisualGateTests(unittest.TestCase):
         self.ref("review.json", packet)
         return packet
 
+    def test_frozen_identity_and_mixed_receipt(self):
+        self.packet()
+        path = self.root/"plan.json"
+        plan = gate.read(path)
+        gate.plan(path)
+        receipt = gate.read(self.root/"g1.json")
+        for additions in (dict(formal_evidence=False, purpose="G1-A"),dict(exit_code=False),dict(schema_version=True)):
+            plan["g1_receipt"] = self.ref("g1.json", dict(receipt, **additions))
+            self.ref("plan.json", plan)
+            with self.assertRaises(ValueError):
+                gate.plan(path)
+        plan["host"]["scope"] = "representative_class"
+        plan["look"]["equivalence_basis"] = "Shared steering system"
+        for contract in (None, dict(scope="representative_class",subject="fixture roadster G",named_variant=True)):
+            self.g1["design"]["host_reference"] = contract
+            plan.update(self.g1_refs())
+            self.ref("plan.json", plan)
+            with self.assertRaisesRegex(ValueError,"commissioned identity"):
+                gate.plan(path)
+        self.g1["design"]["host_reference"]["named_variant"] = False
+        plan.update(self.g1_refs())
+        self.ref("plan.json", plan)
+        gate.plan(path)
+
     def test_long_lens_uses_existing_mechanism_proof(self):
         self.packet(lens_frame=7)
         gate.review(self.file)
@@ -167,6 +197,8 @@ class VisualGateTests(unittest.TestCase):
             with self.assertRaises(gate.INVALID):
                 gate.plan(path)
         plan = json.loads(original)
+        self.g1["design"]["host_reference"] = dict(scope="representative_class", subject="test vehicles", named_variant=False)
+        plan.update(self.g1_refs())
         plan["host"].update(scope="representative_class", subject="test vehicles")
         plan["look"]["equivalence_basis"] = "fixture catalog: shared profile, construction and scale only"
         self.ref(path.name, plan)
@@ -404,6 +436,11 @@ class VisualGateTests(unittest.TestCase):
     def test_present_then_approve(self):
         packet = self.packet()
         self.assertEqual(gate.review(self.file, self.scene), packet)
+        approval = gate.read(self.root/"creator.json")
+        packet["approval"] = self.ref("creator.json",dict(approval, formal_evidence=False))
+        self.ref("review.json",packet)
+        with self.assertRaisesRegex(ValueError,"experimental"):
+            gate.review(self.file, self.scene)
         packet.pop("approval")
         self.ref("review.json", packet)
         gate.review(self.file, approved=False)
