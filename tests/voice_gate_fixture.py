@@ -82,7 +82,7 @@ def attach_segmented_voice(f, voice, record, *, mastered=False):
     voice['source_listen_review'] = {
         'status': 'pass', 'scope': 'assembled_voice_track', **f.ref('audio.bin'),
         'method': 'continuous_playback', 'playback_speed': 1, 'heard': True,
-        'reviewer': 'synthetic fixture', 'capability': 'no actual listening', 'environment': 'synthetic fixture',
+        'reviewer': 'synthetic fixture', 'capability': 'audio playback', 'environment': 'synthetic fixture',
         'reviewed_at': '2026-01-01T00:00:00Z', 'boundaries': [{
             'left_segment_id': 'segment-1', 'right_segment_id': 'segment-2', 'at_seconds': 0.5,
             'range': [0.4, 0.6], 'note': 'fixture only', 'evidence': f.ref('script.txt')}]}

@@ -53,22 +53,12 @@ def verify(root, packet, episode=None):
             packet["postprocess_record"], accepted["evidence"]]
     src, out, script, captions, _, _, receipt = [evidence(root, ref) for ref in refs]
     need(len({src, out, script, captions, receipt}) == 5, "independent source and evidence files required")
-    listen_methods = (
-        "continuous_playback", "normal_speed_continuous_listening",
-        "frame_and_audio_inspection", "separated_av_inspection", "segmented_av_inspection",
-        "local_audio_inspection", "separated_audio_inspection",
-        "local_audio_review", "digital_audio_inspection",
-    )
-    method = accepted.get("method")
-    speed = accepted.get("playback_speed")
-    if method == "continuous_playback":
-        speed_ok = type(speed) in (int, float) and speed == 1
-    else:
-        speed_ok = speed is None or (type(speed) in (int, float) and math.isfinite(speed) and speed > 0)
+    from review_playback import continuous
+    speed_ok = continuous(accepted, audio=True)
     need(accepted["kind"] == "accepted_narration_v1" and accepted["status"] == "previously_accepted"
          and accepted["audio"] == source and accepted["script"] == packet["script"]
          and accepted["captions"] == packet["captions"] and accepted["heard"] is True
-         and accepted["caption_sync_checked"] is True and method in listen_methods
+         and accepted["caption_sync_checked"] is True
          and speed_ok
          and accepted["blockers"] == [] and accepted["revoked"] is False
          and receipt.stat().st_size and script.stat().st_size and captions.stat().st_size,

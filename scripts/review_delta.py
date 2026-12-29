@@ -93,7 +93,7 @@ def _extract_findings_from_payload(payload):
         return findings, segments, True
     if not isinstance(passes, list) or not passes:
         raise ValueError("independent_passes must be a nonempty list when supplied")
-    reviewers = set()
+    reviewers, tasks = set(), set()
     all_complete = len(passes) >= 2
     if _identity(payload.get("stage")) == "g5":
         all_complete = (_identity(payload.get("producer")) not in ("", "unknown", "pending")
@@ -108,6 +108,11 @@ def _extract_findings_from_payload(payload):
             raise ValueError("Named independent reviewer required")
         if rev_key in reviewers:
             raise ValueError(f"Duplicate reviewer '{entry['reviewer']}' in independent_passes")
+        task = _identity(entry.get("review_task_id"))
+        if task and task in tasks:
+            raise ValueError("Duplicate review task in independent passes")
+        if task:
+            tasks.add(task)
         reviewers.add(rev_key)
         status = str(entry.get("status", "unreviewed")).strip().casefold()
         if status != "completed":
@@ -166,7 +171,7 @@ def triage_findings(payload, *, escalate_threshold=None):
 
     if any(dep not in seg_deps for deps in seg_deps.values() for dep in deps):
         raise ValueError("Unknown segment dependency")
-    pending = {"pending_evidence": [], "pending_sample": []}
+    pending = {"pending_evidence": [], "pending_sample": [], "pending_requirement": []}
     causes = {}
     for idx, item in enumerate(findings, 1):
         if not isinstance(item, dict):
@@ -205,7 +210,7 @@ def triage_findings(payload, *, escalate_threshold=None):
             raise ValueError(f"Finding {idx}: phenomenon/issue/evidence text required")
         impact = str(item.get("impact") or {
             "blocker": phenomenon, "pending_sample": "check at the scheduled sample",
-            "pending_evidence": "required evidence missing", "minor": "local polish",
+            "pending_evidence": "required evidence missing", "pending_requirement": "unmet delivery requirement", "minor": "local polish",
         }[result]).strip()
 
         cause = str(item.get("root_cause") or phenomenon).strip()
@@ -227,7 +232,7 @@ def triage_findings(payload, *, escalate_threshold=None):
             if not hit_segs and not sample:
                 if location in seg_deps:
                     hit_segs = [location]
-                elif seg_order and result == "blocker" and (structured or structured_impact(item)):
+                elif seg_order and result in ("blocker", "pending_requirement") and (structured or structured_impact(item)):
                     raise ValueError("Locate the P0 in the affected segments before assigning repairs")
                 else:
                     # Legacy failures and missing prerequisites cannot be silently cleared.
@@ -237,9 +242,9 @@ def triage_findings(payload, *, escalate_threshold=None):
                 "state": state,
                 "root_cause": cause,
                 "id": str(item.get("id") or (f"SAMPLE-{idx}" if sample else f"BLK-{idx}")),
-                "severity": {"blocker": "P0", "pending_sample": "P1", "pending_evidence": None}[result],
+                "severity": {"blocker": "P0", "pending_sample": "P1", "pending_evidence": None, "pending_requirement": None}[result],
                 "next_action": {"blocker": "resolve_blocker", "pending_sample": "inspect_at_planned_sample",
-                                "pending_evidence": "obtain_prerequisite"}[result],
+                                "pending_evidence": "obtain_prerequisite", "pending_requirement": "meet_requirement"}[result],
                 "category": category,
                 "owner": owner,
                 "location": location,
@@ -337,7 +342,7 @@ def triage_findings(payload, *, escalate_threshold=None):
         "aggregation_deferred": not all_complete,
         "root_causes": list(causes.values()),
         **pending,
-        "has_severe_blockers": bool(immediate_actions),
+        "has_severe_blockers": any(action["severity"] == "P0" for action in immediate_actions),
         "has_acceptance_holds": bool(immediate_actions or sample_actions or not all_complete),
         "sample_actions": sample_actions,
         "grants_authorization": False,
@@ -434,6 +439,126 @@ def _snapshot_triage(state):
     return triage_findings(payload)
 
 
+def retry_decisions(before, after):
+    """Count observed failed review rounds, never reviewers, versions or edits.
+
+    Keep an issue linked by any stable ID or original cause as its wording evolves.
+    An unlabeled legacy pair can require diagnosis but cannot prove three rounds.
+    """
+    from review_playback import policy
+    rules = policy()["review_operations"]
+    events, aliases = [], {}
+
+    def find(key):
+        aliases.setdefault(key, key)
+        while aliases[key] != key:
+            aliases[key] = aliases[aliases[key]]
+            key = aliases[key]
+        return key
+
+    def round_key(value):
+        return str(value) if type(value) is int and value > 0 else _identity(value)
+
+    def add(item, fallback, current=False):
+        if not isinstance(item, dict):
+            raise ValueError("Invalid retry observation")
+        if item.get("status") in ("planned", "unreviewed", "cancelled", "resolved", "pass", "passed"):
+            return
+        if classify(_open_finding(item)) == "minor":
+            return
+        keys = [("cause" if k in ("root_cause", "original_cause") else "id", _evidence_key(item[k]))
+                for k in ("root_cause", "original_cause", "root_cause_id", "feedback_id", "id")
+                if _identity(item.get(k))]
+        if not keys and (item.get("progress") is False or item.get("no_progress") is True):
+            raise ValueError("Review retry held: no progress, identify the issue and change method")
+        if not keys:
+            if current or fallback:
+                return
+            raise ValueError("Identify the original cause or issue")
+        for key in keys[1:]:
+            aliases[find(key)] = find(keys[0])
+        rid = round_key(item.get("round_id")) or fallback
+        if not rid:
+            raise ValueError("Identify the actual review round in review_history")
+        events.append((keys[0], rid, item, current))
+
+    for side, state in enumerate((before, after)):
+        history = state.get("review_history", [])
+        if not isinstance(history, list):
+            raise ValueError("review_history must be a list")
+        for row in history:
+            if not isinstance(row, dict):
+                raise ValueError("Invalid review history")
+            if row.get("status") in ("planned", "unreviewed", "pending", "cancelled", "resolved", "passed", "pass"):
+                continue
+            if not any(k in row for k in ("open_issues", "new_notes", "root_cause", "root_cause_id", "feedback_id", "round_id")):
+                # Descriptive historical metadata supplies neither review rounds nor clearance.
+                continue
+            if "open_issues" not in row and "new_notes" not in row:
+                add(row, round_key(row.get("round_id")))
+            else:
+                for key in ("open_issues", "new_notes"):
+                    items = row.get(key, [])
+                    if not isinstance(items, list):
+                        raise ValueError("Invalid review history issues")
+                    for item in items:
+                        add(item, round_key(row.get("round_id")))
+        for key in ("open_issues", "new_notes"):
+            items = state.get(key, [])
+            if not isinstance(items, list):
+                raise ValueError("Invalid current review issues")
+            for item in items:
+                add(item, round_key(state.get("round_id")) or ("legacy", side), bool(side))
+
+    groups = {}
+    for key, rid, item, current in events:
+        group = groups.setdefault(find(key), {"rounds": {}, "current": {}})
+        if current:
+            group["current"].setdefault(rid, []).append(item)
+        group["rounds"].setdefault(rid, []).append(item)
+    decisions = []
+    for group in groups.values():
+        rounds, current = group["rounds"], group["current"]
+        if not current:
+            continue
+        real = {rid for rid in rounds if isinstance(rid, str)}
+        # An undated restatement is not another round. If different current
+        # round IDs compete, only an explicit selection can establish freshness.
+        selected = real.intersection(current)
+        latest = round_key(after.get("round_id"))
+        if latest not in selected:
+            latest = next(iter(selected)) if len(selected) == 1 else None
+        if not real:
+            latest = ("legacy", 1)
+        no_progress = any(row.get("progress") is False or row.get("no_progress") is True
+                          or row.get("progress") in ("none", "stalled", "no_progress")
+                          for rows in rounds.values() for row in rows)
+        count = len(real) or len(rounds)
+        if count < rules["unresolved_rounds_before_analysis"] and not no_progress:
+            continue
+        earlier = {_evidence_key(row.get("new_evidence")) for rid, rows in rounds.items()
+                   if rid != latest and (not real or rid in real) for row in rows}
+        # A complete, verified account can accompany other observations of the
+        # same round. Never splice incomplete statements into a synthetic receipt.
+        candidates = [row for rows in current.values() for row in rows]
+        proofs = [row for row in rounds.get(latest, [])
+                  if row.get("method_changed") is True and row.get("evidence_verified") is True
+                  and has_observation(row.get("analysis"))
+                  and has_observation(row.get("new_evidence"), record=row, citation=True)
+                  and _evidence_key(row.get("new_evidence")) not in earlier]
+        fresh = bool(proofs)
+        item = min(proofs or candidates, key=lambda row: json.dumps(row, sort_keys=True, ensure_ascii=False))
+        stop = (rules["stop_on_no_progress"] and no_progress) or len(real) >= rules["stop_original_method_by_round"]
+        decisions.append(dict(id=item.get("id"), root_cause=item.get("root_cause") or item.get("id"),
+            owner=item.get("owner") or "production", unresolved_rounds=len(real), requires_root_cause_analysis=True,
+            method_changed=item.get("method_changed") is True, halt_blind_retry=stop or not fresh,
+            stop_original_method=stop, grants_authorization=False,
+            next_action=("stop_original_method_and_report_to_creator" if stop else
+                         "verify_new_method_on_affected_scope" if fresh else
+                         "escalate_root_cause_and_change_method_before_retry")))
+    return decisions
+
+
 def plan_recheck(before, after):
     """Compute scoped revision recheck targets, stalled-defect halts, and evidence-reuse limits."""
     if not isinstance(before, dict) or not isinstance(after, dict):
@@ -441,42 +566,9 @@ def plan_recheck(before, after):
 
     prior_notes = _snapshot_triage(before)
     triage_of_notes = _snapshot_triage(after)
-    before_issues = before.get("open_issues", [])
-    after_issues = after.get("open_issues", [])
-
-    prior_causes = {}
-    seen_evidence = {}
-    for item in before_issues:
-        if classify(_open_finding(item)) not in ("blocker", "cumulative_blocker", "pending_evidence"):
-            continue
-        key = _identity(item.get("root_cause")) or _identity(item.get("id"))
-        if key:
-            prior_causes[key] = item
-            seen_evidence.setdefault(key, set()).add(_evidence_key(item.get("new_evidence")))
-    stalled_issues = []
-    for item in after_issues:
-        if classify(_open_finding(item)) not in ("blocker", "cumulative_blocker", "pending_evidence"):
-            continue
-        key = _identity(item.get("root_cause")) or _identity(item.get("id"))
-        if key and key in prior_causes:
-            new = _evidence_key(item.get("new_evidence"))
-            fresh = (item.get("method_changed") is True and item.get("evidence_verified") is True
-                     and has_observation(item.get("analysis"))
-                     and has_observation(item.get("new_evidence"), record=item, citation=True)
-                     and new not in seen_evidence[key])
-            stalled_issues.append({
-                "requires_root_cause_analysis": True,
-                "id": item.get("id") or prior_causes[key].get("id") or key,
-                "root_cause": item.get("root_cause") or prior_causes[key].get("root_cause") or key,
-                "owner": item.get("owner") or prior_causes[key].get("owner") or "production",
-                "method_changed": bool(item.get("method_changed")),
-                "halt_blind_retry": not fresh,
-                "next_action": (
-                    "escalate_root_cause_and_change_method_before_retry"
-                    if not fresh
-                    else "verify_new_method_on_affected_scope"
-                ),
-            })
+    stalled_issues = retry_decisions(before, after) if before.get("episode_id") == after.get("episode_id") else []
+    global_change = any(after.get(k) for k in ("global_change", "major_change", "global_mix",
+                                               "global_remix", "timing_changed", "timeline_changed"))
 
     before_order, before_segs = _index_segments(before, "before")
     after_order, after_segs = _index_segments(after, "after")
@@ -522,13 +614,14 @@ def plan_recheck(before, after):
         )
     )
 
-    context_changed = (any(before.get(k) != after.get(k) for k in
+    context_changed = (any("timeline_sha256" in changes
+                           for changes in component_changes.values()) or any(before.get(k) != after.get(k) for k in
                            ("mechanism_sha256", "dependencies", "episode_id"))
                        or any(dep not in after_segs for seg in after_segs.values() for dep in seg["depends_on"]))
     if (
         same_scope
         and not context_changed
-        and not after.get("global_change")
+        and not global_change
         and not prior_notes["has_acceptance_holds"]
         and not triage_of_notes["has_acceptance_holds"]
         and all_before_verified
@@ -553,7 +646,7 @@ def plan_recheck(before, after):
 
     reordered = ([s for s in before_order if s in after_segs] !=
                  [s for s in after_order if s in before_segs])
-    if (not after_order or after.get("global_change") or not same_scope or context_changed
+    if (not after_order or global_change or not same_scope or context_changed
             or reordered or (same_segments and not same_top_media and
                                           (before.get("media_sha256") or after.get("media_sha256")))):
         return {
@@ -712,18 +805,8 @@ def _resolved_samples(root, references, prior_hash, before, after, media):
             raise ValueError("Inactive or conflicting sample resolution")
         index = receipt.get("note_index")
         reviewer = _identity(receipt.get("reviewer"))
-        method = receipt.get("method")
-        allowed_methods = (
-            "continuous_playback", "frame_and_audio_inspection",
-            "separated_av_inspection", "segmented_av_inspection",
-        )
-        speed = receipt.get("playback_speed")
-        if method is None or method == "continuous_playback":
-            speed_ok = type(speed) in (float, int) and speed == 1
-        elif method in allowed_methods:
-            speed_ok = speed is None or (type(speed) in (float, int) and speed > 0)
-        else:
-            speed_ok = False
+        from review_playback import continuous
+        speed_ok = continuous(receipt)
         if (type(index) is not int or not 0 <= index < len(before["new_notes"]) or index in seen
                 or receipt.get("kind") != "sample_resolution_v1"
                 or receipt.get("prior_snapshot_sha256") != prior_hash
@@ -787,7 +870,9 @@ def evidence_plan(prior, current):
             raise ValueError("Identify the episode, lane and scope")
         state = dict(episode_id=doc["episode_id"], producer=doc["producer"], scope=[lane, doc["scope"]],
                      sample_resolutions=doc.get("sample_resolutions", []),
-                     global_change=doc.get("global_change", False),
+                     global_change=any(doc.get(k) for k in ("global_change", "major_change", "global_mix",
+                                                           "global_remix", "timing_changed", "timeline_changed")),
+                     review_history=doc.get("review_history", []), round_id=doc.get("round_id"),
                      open_issues=doc.get("open_issues", []), new_notes=doc.get("new_notes", []), segments=[])
         if "impact_version" in doc:
             state["impact_version"] = doc["impact_version"]

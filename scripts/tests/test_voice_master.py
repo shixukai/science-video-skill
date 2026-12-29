@@ -208,7 +208,7 @@ class VoiceSegmentCoreTests(unittest.TestCase):
             "source_listen_review": {
                 "status": "pass", "scope": "assembled_voice_track", **self.ref("assembled.wav"),
                 "method": "continuous_playback", "playback_speed": 1, "heard": True,
-                "reviewer": "mock reviewer", "capability": "fixture only", "environment": "fixture device",
+                "reviewer": "mock reviewer", "capability": "audio playback", "environment": "fixture device",
                 "reviewed_at": "2026-10-10T00:00:00Z",
                 "boundaries": [{"left_segment_id": "segment-1", "right_segment_id": "segment-2",
                                 "at_seconds": 0.2, "range": [0.1, 0.3], "note": "Mock observation",

@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "version": "1.7.2",
+  "version": "1.8.0",
   "review_operations": {
     "owner": "references/quality-acceptance.md",
     "formal_evidence_check": "scripts/evidence_scope.py",
     "formal_scope": "selected_record_reference_and_active_declarations",
-    "slimmed_gate_policy": "2.9.2_director_review",
+    "slimmed_gate_policy": "2.10.0_director_review",
     "review_cadence": "two_gate_director_review",
-    "stop_affected": ["P0", "pending_evidence"],
+    "stop_affected": ["P0", "pending_evidence", "pending_requirement"],
     "impact_version": 1,
     "story_review_schema": 2,
     "impact_checks": ["science_misleading", "delivery_visible", "core_broken", "rights_or_release_risk"],
@@ -30,6 +30,9 @@
     "gain_caption_check": "bounded_nonoverlapping_srt_and_human_sync",
     "advisory": "P3",
     "unresolved_rounds_before_analysis": 2,
+    "stop_original_method_by_round": 3,
+    "stop_on_no_progress": true,
+    "feedback_sources": ["user", "self_check"],
     "final_coverage": ["explanation", "expression"],
     "gain_reuse": "scripts/gain_review.py",
     "host_scopes": ["specific_variant", "representative_class", "original_engineering"],
@@ -37,8 +40,21 @@
   },
   "director_review": {
     "owner": "references/quality-acceptance.md#director-review-system-macro-three-questions-and-two-complete-gates",
-    "policy_version": "2.9.2",
+    "policy_version": "2.10.0",
     "cadence": "two_gate_director_review",
+    "formal_playback": {
+      "method": "continuous_playback",
+      "speed": 1,
+      "gates": ["G2", "G5"],
+      "local_reuse": "verified_unchanged_content_timing_context_plus_independent_affected_ranges_dependencies_and_joins",
+      "diagnostic_only": ["segmented_av_inspection", "separated_av_inspection", "frame_and_audio_inspection", "offline", "waveform", "screenshots"]
+    },
+    "representative_sample": {
+      "stage": "G3",
+      "required_for": "explicit risk, commission, retained hold or applicable production requirement",
+      "decision": "scripts/scene_context_guard.py#sample_required",
+      "extra_full_review": false
+    },
     "macro_three_questions_first": {
       "playback_speed": 1,
       "stop_immediately_on_any_fail": true,
@@ -47,17 +63,17 @@
         {
           "id": "texture_and_finish",
           "label": "质感关",
-          "check": "Compare against real-world benchmarks: do materials, lighting, and environment read as premium rather than cheap or downgraded?"
+          "check": "Compare with approved art and peers. Check materials, space and local light inside exposed sections from this angle. Allow motivated darkness."
         },
         {
           "id": "real_3d_motion",
           "label": "真动关",
-          "check": "At 1x playback, is there continuous genuine 3D mechanical motion with no long static-PPT stretches, violent jitter, or fake motion?"
+          "check": "At 1x, does the subject show the claimed phenomenon? For mechanisms inspect contact, drive and result. Text, arrows and camera moves cannot substitute. Allow intentional holds."
         },
         {
           "id": "layperson_comprehension",
           "label": "看懂关",
-          "check": "Would an ordinary viewer stay past the first 3 seconds and immediately grasp the core causal mechanism?"
+          "check": "Recognize object and puzzle by 2 s, want to stay by 3 s, then retell causes, conditions and result after the explanation. Verify the science separately."
         }
       ]
     },
@@ -65,7 +81,7 @@
       {
         "id": "gate_1_voiced_animatic",
         "label": "关口1：开正式精渲前唯一中审（带配音完整低耗动态预剪）",
-        "scope": "Review the full-context low-cost moving animatic with working or final narration once for opening, pacing, mechanism, and aesthetics before committing to final high-quality renders.",
+        "scope": "Continuously watch and listen at 1x to the full-context low-cost moving animatic with working or final narration once for opening, pacing, mechanism, and aesthetics before committing to final high-quality renders.",
         "abolishes": "slicing_into_2_to_4s_isolated_silent_windows_for_three_tier_science_expression_director_ping_pong"
       },
       {
@@ -92,6 +108,8 @@
         "anti_forgery_no_self_approval_no_user_impersonation"
       ]
     },
+    "category_3_includes": "core speech masked to the point of incomprehension",
+    "separate_holds": ["missing_evidence", "unmet_delivery_requirement", "wrong_version"],
     "p0_narrowed_categories": [
       "visual_degradation_or_fake_motion",
       "scientific_causality_error",
@@ -150,6 +168,7 @@
   "status": "adopted_requirements_pending_media_validation",
   "meaning": "H requirements cannot be offset by scores; D values are internal calibration starting points, not platform or industry standards.",
   "gates": {
+    "applicability": "G3 entries in stage lists apply only to triggered representative work. Preserve the separate opening check before expansion.",
     "order": [
       "G1",
       "G2",
@@ -169,7 +188,8 @@
       "passed",
       "pass"
     ],
-    "legacy_cross_version_exemption": true,
+    "source_validation": "current_gate",
+    "historical_locks_provenance_only": true,
     "evidence_owner": "episode.qa.gates",
     "no_automatic_promotion": true
   },
@@ -219,7 +239,7 @@
       "local_audio_review",
       "digital_audio_inspection"
     ],
-    "normal_speed_complete_final_export": false,
+    "normal_speed_complete_final_export": true,
     "actual_complete_final_export_required": true
   },
   "defaults": {
@@ -758,7 +778,7 @@
     "same_speaker_seed_decode_asr_is_not_acceptance": true,
     "feedback_failure_owner": "qa.visual_frames.failures",
     "actual_audio_inspection_required": true,
-    "actual_continuous_listening_required": false,
+    "actual_continuous_listening_required": true,
     "pre_recording_target_optional": true,
     "silent_visual_tail_max_s": 5.0
   },

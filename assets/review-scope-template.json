@@ -70,6 +70,8 @@
       }
     ],
     "sample_resolutions": [],
+    "round_id": "",
+    "review_history": [],
     "open_issues": [],
     "new_notes": []
   },
@@ -100,6 +102,7 @@
     ]
   },
   "retry_issue": {
+    "round_id": "",
     "root_cause": "",
     "owner": "",
     "segment_id": "",

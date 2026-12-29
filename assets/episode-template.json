@@ -337,7 +337,7 @@
     "expression_plan": { "status": "pending", "reviewed_step_ids": [], "expression_card_ids": [] },
     "shotbook": {
       "status": "pending",
-      "viewing": { "status": "pending", "method": "", "watched": false, "heard": false, "ranges": [] },
+      "viewing": { "status": "pending", "method": "", "playback_speed": null, "watched": false, "heard": false, "ranges": [] },
       "subject_motion": {
         "status": "pending",
         "object_result_review": { "status": "pending", "media_sha256": "", "units": [] }
@@ -346,10 +346,10 @@
     "visual_frames": {
       "status": "pending",
       "failures": [],
-      "viewing": { "status": "pending", "method": "", "watched": false, "heard": false, "ranges": [] },
+      "viewing": { "status": "pending", "method": "", "playback_speed": null, "watched": false, "heard": false, "ranges": [] },
       "animation": {
         "status": "pending",
-        "next_action": "repair_sample",
+        "next_action": "",
         "subject_motion": {
           "status": "pending",
           "object_result_review": { "status": "pending", "media_sha256": "", "units": [] }
@@ -371,8 +371,8 @@
     "captions": { "status": "pending" },
     "flicker": { "status": "pending" },
     "presentation_text": {},
-    "explanation_review": { "status": "pending", "actual_information_only": true, "independent_of_generation_context": true },
-    "expression_review": { "status": "pending", "actual_information_only": true, "independent_of_generation_context": true },
+    "explanation_review": { "status": "pending", "actual_information_only": false, "independent_of_generation_context": false, "reviewer": "", "viewing": {} },
+    "expression_review": { "status": "pending", "actual_information_only": false, "independent_of_generation_context": false, "reviewer": "", "viewing": {} },
     "comprehension": { "status": "pending", "optional_audience_feedback": { "status": "not_run" } },
     "covers": { "status": "pending", "visual_review": { "file": "", "sha256": "" } },
     "feed_package": { "status": "pending", "report": { "file": "", "sha256": "" } },
@@ -381,6 +381,7 @@
     "publication": { "status": "pending" },
     "feedback": [],
     "feedback_expected_ids": [],
+    "feedback_sources": [],
     "gates": {
       "G1": { "status": "not_reviewed", "evidence": [] },
       "G2": { "status": "not_reviewed", "evidence": [] },

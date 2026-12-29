@@ -333,7 +333,7 @@ def check(root):
              and continuity["segmentation_requires_verified_capability_and_context_handoff"] is True
              and continuity["same_speaker_seed_decode_asr_is_not_acceptance"] is True
              and continuity.get("actual_audio_inspection_required") is True
-             and continuity.get("actual_continuous_listening_required") is False
+             and continuity.get("actual_continuous_listening_required") is True
              and continuity.get("pre_recording_target_optional") is True
              and type(continuity.get("silent_visual_tail_max_s")) in (int, float)
              and 0 < continuity["silent_visual_tail_max_s"] <= 10.0
@@ -464,9 +464,10 @@ def check(root):
         need("narrative_depth" not in flow_audit and "min_episode_duration_s" not in flow_audit,
              "google flow audit must not impose mandatory episode duration or word-count floors")
         need(policy["gates"]["order"] == [f"G{i}" for i in range(1, 8)], "G1-G7 stage order required")
-        need(policy["gates"].get("legacy_cross_version_exemption") is True
+        need(policy["gates"].get("source_validation") == "current_gate"
+             and policy["gates"].get("historical_locks_provenance_only") is True
              and set(policy["gates"].get("accepted_pass_statuses", [])) == {"passed", "pass"},
-             "gates must preserve legacy cross-version exemption and accept pass/passed")
+             "gates require current source checks, preserve lock provenance and accept pass/passed")
         need(sum(policy["quality"]["weights"].values()) == 100, "quality weights must sum to 100")
         need("cold_view" not in policy and policy["internal_review"]["real_audience_required"] is False
              and policy["optional_audience_feedback"]["required"] is False
@@ -483,7 +484,7 @@ def check(root):
         need(type(listening.get("min_actual_environments")) is int and listening["min_actual_environments"] >= 1
              and listening.get("required_environments") == []
              and set(listening.get("recommended_environments", [])) == {"headphones", "phone_speaker"}
-             and listening.get("normal_speed_complete_final_export") is False
+             and listening.get("normal_speed_complete_final_export") is True
              and listening.get("actual_complete_final_export_required") is True,
              "at least one actual listening environment required; dual physical devices must stay optional")
         retired_review_phrases = (
@@ -516,6 +517,12 @@ def check(root):
              and dr.get("owner") == "references/quality-acceptance.md#director-review-system-macro-three-questions-and-two-complete-gates"
              and dr.get("cadence") == "two_gate_director_review"
              and policy.get("review_operations", {}).get("review_cadence") == "two_gate_director_review"
+             and dr.get("formal_playback", {}).get("method") == "continuous_playback"
+             and dr.get("formal_playback", {}).get("speed") == 1
+             and dr.get("formal_playback", {}).get("gates") == ["G2", "G5"]
+             and dr.get("representative_sample", {}).get("extra_full_review") is False
+             and policy["review_operations"].get("unresolved_rounds_before_analysis") == 2
+             and policy["review_operations"].get("stop_original_method_by_round") == 3
              and isinstance(dr_macro, dict)
              and dr_macro.get("playback_speed") == 1
              and dr_macro.get("stop_immediately_on_any_fail") is True
@@ -541,12 +548,12 @@ def check(root):
                  "composition_and_camera_impact",
                  "premium_material_and_lighting_craft",
              ],
-             "director_review policy must lock 2.9.2 macro 3-question gate, 2 complete gates, anti-forensic-theater, 4 narrowed P0s, non-P0 batching, and 4 positive aesthetic rubric items")
+             "director_review policy must lock current macro 3-question gate, 2 complete gates, anti-forensic-theater, 4 narrowed P0s, non-P0 batching, and 4 positive aesthetic rubric items")
         for rel_dr in ("SKILL.md", "references/quality-acceptance.md", "agents/video_reviewer.toml"):
             dr_text = (root / rel_dr).read_text(encoding="utf-8")
             for required_token in ("质感关", "真动关", "看懂关", "canonical_yuv420p_md5"):
                 need(required_token in dr_text,
-                     f"{rel_dr} must carry 2.9.2 Director Review rule token: {required_token}")
+                     f"{rel_dr} must carry current Director Review rule token: {required_token}")
         vg_app = policy.get("visual_gate_approval", {})
         need(isinstance(vg_app, dict)
              and vg_app.get("owner") == "references/visual-gate.md#approval-and-invalidation"

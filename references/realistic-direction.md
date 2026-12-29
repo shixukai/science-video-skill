@@ -39,7 +39,7 @@ Set `shotbook.realism.time_scale` (`real_time`, `slowed_xN`, `time_lapse_xN`, `e
 
 ### Audit physical plausibility on the hardest event
 
-Frame-step the key physical event at G3 and repair failures at the source (captions never fix broken physics):
+For a specific risk at applicable G3, diagnose the event after normal playback and repair failures at the source (captions never fix broken physics):
 - **Liquids:** crisp sheets/droplets, volume conserved, flat settling, matching viscosity (reject syrupy water or refilling glasses).
 - **Steam/smoke/flames:** steam forms above hot water and vanishes into dry air; smoke persists; flames flicker at size-appropriate rates.
 - **Light:** consistent shadow direction, parallax reflections, real glass refraction/caustics.

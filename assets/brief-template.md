@@ -50,7 +50,7 @@ Optional [G1-A](../references/review-operations.md#private-g1-a-experiment) reco
 ## 5. Review, Packaging & Delivery
 
 Use [review records](../references/review-operations.md#change-evidence) to retain raw findings, show the creator permitted samples during review and map rechecks by version, lane, owner, cause, affected range and dependencies.
-- **Hook sample (0–5 s) & G3 representative sample**: file, `opening_hook.py` report, cold 2 s test, continuous audiovisual notes
+- **Hook sample (0–5 s) & applicable G3 representative sample**: file, `opening_hook.py` report, cold 2 s test, continuous audiovisual notes
 - **Final candidate (G5)**: full-resolution `1920×1080` inspection, actual final audio inspection (optional headphones + phone speaker human check), independent explanation & expression review, [vertical feed](../references/viral-appeal-and-packaging.md#package-the-landscape-master-for-vertical-feeds) where commissioned (native 9:16 planned at G1 for Douyin-primary), `compose_cover.py` covers (`3:4` / `4:3`)
 - **Delivery & release handoff (G6/G7)**: `check_episode.py` receipt, archive move (`release-candidate` → `archive` after user confirms publish), Douyin standing collection (`透视日常造物` / `解码巅峰工程` / `丈量天地寰宇` / `探秘生命法则`), `#科普` tag, no-download toggle, AI disclosure.
 - **Unresolved gaps / pending items**:

@@ -50,7 +50,7 @@ shutil.copyfile('baseline.mp4',a.output)
             'user_instruction': 'Synthetic fixture only. Use SYNTH-OLD lighting for SYNTHETIC.'}))
         view = {**self.ref('baseline.mp4'), 'duration': .5, 'ranges': [[0, .5]],
                 'method': 'continuous_playback', 'playback_speed': 1, 'watched': True, 'heard': True,
-                'reviewer': 'synthetic baseline reviewer', 'capability': 'synthetic fixture, no perception',
+                'reviewer': 'synthetic baseline reviewer', 'capability': 'audiovisual playback',
                 'reviewed_at': gate.now(), 'note': 'Synthetic observation only, no actual acceptance.', 'scope': 'approved_film'}
         self.data = {'episode_id': 'SYNTHETIC', 'brief': {'roles': {'producer': 'synthetic producer'}},
                      'shots': [{'id': 'SH1', 'shotbook': {key: 'synthetic concrete ' + key for key in
@@ -201,6 +201,14 @@ shutil.copyfile('baseline.mp4',a.output)
         code, record = self.run_sample()
         self.assertEqual(code, 1, record)
         self.assertIn('explicit user permission', str(record['preflight_errors']))
+        self.assertFalse((self.root / 'invoked.json').exists())
+
+    def test_stalled_sample_never_invokes_adapter(self):
+        self.data['qa']['new_notes'] = [dict(id='join', severity='P1', root_cause='broken link',
+                                             note='test the joint', progress=False)]
+        code, record = self.run_sample()
+        self.assertEqual(code, 1, record)
+        self.assertIn('stop_original_method_and_report_to_creator', str(record['preflight_errors']))
         self.assertFalse((self.root / 'invoked.json').exists())
 
     def test_first_dynamic_sample_runs_without_future_g3(self):

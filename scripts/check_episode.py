@@ -588,7 +588,7 @@ def check(data, root, stage, *, stored_video=None):
             and is_pass_status(qa_book_view.get("status"))
             and nonempty(qa_book_view.get("note"))
         )
-        require(shotbook_passed, "qa.shotbook: actual representative audiovisual review required")
+        require(shotbook_passed, "qa.shotbook: actual full voiced roughcut review required")
         binding_version = qa_book.get("review_binding_version", 1)
         require(type(binding_version) is int and binding_version in (1, 2), "qa.shotbook: unknown review binding version")
         if binding_version == 2:
@@ -739,6 +739,7 @@ VALIDATION_RESOURCE_PATHS = (
     "scripts/render_gate.py",
     "scripts/review_delta.py",
     "scripts/review_impact.py",
+    "scripts/review_playback.py",
     "scripts/gain_review.py",
     "scripts/host_reference.py",
     "scripts/prepare_voice_master.py",

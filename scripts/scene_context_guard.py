@@ -347,6 +347,44 @@ def guarded_visual_sample(data):
     return bool(marker_asset_ids(data, [obj(row).get("shot_id") for row in seq(sample.get("shot_intervals"))]))
 
 
+def sample_required(data):
+    """One G3 applicability decision for planning, expansion, receipts and delivery.
+
+    An empty template is neutral. A chosen or blocked sample cannot be discarded
+    by setting a negative flag. The opening check is a separate prerequisite.
+    """
+    qa, brief = obj(data.get("qa")), obj(data.get("brief"))
+    gate = obj(obj(qa.get("gates")).get("G3"))
+    visual = obj(qa.get("visual_frames"))
+    animation = obj(visual.get("animation"))
+    execution = obj(data.get("execution"))
+    shots = [obj(s).get("id") for s in seq(data.get("shots"))]
+    from review_playback import gate_holds
+    if gate_holds(qa, "G3") or guarded_visual_sample(data) or marker_asset_ids(data, shots):
+        return True
+    receipt = execution.get("sample_receipt")
+    submitted = receipt not in (None, {}, {"file": "", "sha256": ""})
+    if (brief.get("validation_triggers") or brief.get("sample_risks")
+            or submitted or obj(execution.get("picture_sources")).get("sample")
+            or animation.get("next_action") or obj(animation.get("viewing")).get("file")):
+        return True
+    for record in (data, brief, execution, obj(data.get("design")), gate, animation, qa):
+        if any(record.get(k) for k in ("sample_required", "g3_required", "representative_sample_required",
+                                       "sample_risk", "sample_requested")):
+            return True
+    for record in (animation, gate):
+        if (record.get("required") or record.get("risk") or record.get("blockers") or record.get("unresolved_risks")
+                or record.get("status") not in (None, "", "pending", "not_reviewed", "not_applicable")):
+            return True
+    if any(obj(item).get("status") == "open" or obj(obj(item).get("resolution")).get("binding_version") == 2
+           for item in seq(visual.get("failures"))):
+        return True
+    if any("G3" in seq(obj(row).get("applies_to_gates")) for row in seq(qa.get("feedback"))):
+        return True
+    return any(obj(i).get("severity") == "P1" or obj(i).get("state") == "pending_sample"
+               for i in seq(qa.get("open_issues")) + seq(qa.get("new_notes")))
+
+
 def validate_input_roles(checks, plan, stage=None, shot_ids=None):
     """Check direct shot inputs in both directions, including a negative background decision."""
     from label_permission_guard import validate_label_plan

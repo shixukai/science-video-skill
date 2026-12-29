@@ -92,28 +92,11 @@ def _passed_g1(receipt, data):
             "failed, stale or mismatched G1 receipt")
 
 
-def is_legacy_g1(root, data):
-    """Return True when a valid passed G1 receipt predates the current Skill ruleset."""
-    from check_episode import validation_resources
-    try:
-        receipt = read_formal(evidence(root, data["g1_receipt"]))
-        _passed_g1(receipt, data)
-    except INVALID:
-        return False
-    resources = validation_resources()
-    if receipt["validation_resources"] == resources:
-        return False
-    path = g1_refresh_path(root, data, resources)
-    return not path.is_file()
-
-
 def current_g1(root, data, *, refresh=False):
     """Never rewrite a plan, still approval or original receipt to update rule hashes.
 
-    Under 2.9.0 cross-version exemption, an untouched valid passed G1 receipt whose
-    episode SHA-256 and validation_resources are intact is preserved without blocking
-    on newer Skill ruleset fingerprints; explicit ``refresh=True`` still writes an
-    additive current recheck receipt when requested.
+    Authenticate the original receipt as provenance. g1_scene always validates
+    the frozen packet under current rules, even without an additive refresh.
     """
     from check_episode import validation_resources
     formal(data)
@@ -168,23 +151,17 @@ def g1_scene(root, data):
     source = evidence(root, data["g1_episode"])
     snapshot = read(source)
     formal(snapshot)
-    legacy = is_legacy_g1(root, data)
     current_g1(root, data)
     design = snapshot.get("design", {})
     require(design.get("production_route") == "controlled_3d", "G1 must declare controlled_3d")
-    if not legacy:
-        checks = Checks(snapshot, source.parent)
-        validate_scene_context(checks)
-        require(not checks.errors, "G1 scene: " + " | ".join(checks.errors))
-        bg = design["cinematic_2d_background"]
-        if bg["use"] is False:
-            note(bg.get("visible_environment"), "visible_environment for native 3D instead of a 2D plate")
-        errors, _ = check(snapshot, source.parent, "G1")
-        require(not errors, "G1 recheck: " + " | ".join(errors[:8]))
-    else:
-        require(isinstance(snapshot.get("shots"), list) and bool(snapshot["shots"]), "G1 shots required")
-        require(isinstance(snapshot.get("brief", {}).get("roles", {}).get("producer"), str)
-                and bool(snapshot["brief"]["roles"]["producer"].strip()), "G1 producer required")
+    checks = Checks(snapshot, source.parent)
+    validate_scene_context(checks)
+    require(not checks.errors, "G1 scene: " + " | ".join(checks.errors))
+    bg = design["cinematic_2d_background"]
+    if bg["use"] is False:
+        note(bg.get("visible_environment"), "visible_environment for native 3D instead of a 2D plate")
+    errors, _ = check(snapshot, source.parent, "G1")
+    require(not errors, "G1 recheck: " + " | ".join(errors[:8]))
     require(digest(source) == data["g1_episode"]["sha256"], "G1 snapshot changed during validation")
     return snapshot
 
@@ -279,7 +256,6 @@ def plan(path, blend=None):
     data = read(path)
     root = path.parent
     formal(data)
-    legacy = is_legacy_g1(root, data)
     snapshot = g1_scene(root, data)
     actual = evidence(root, data["blend"])
     require(actual.suffix.lower() == ".blend", "review must match the packed Blender input")
@@ -316,7 +292,7 @@ def plan(path, blend=None):
             "separate engineering and look evidence")
     host_targets(data, audit, snapshot)
     import host_reference
-    host_reference.check(root, data, snapshot, legacy=legacy)
+    host_reference.check(root, data, snapshot)
     for field in ("mounting", "motion_chain", "material_targets", "audit_changes"):
         note(data[field], field)
     return data
@@ -369,8 +345,7 @@ def host_review(path, blend=None, *, expected_plan=None):
     require(exports[design["host"]["frame"]] == frame["sha256"], "host absent from first-frame receipt")
     signature = picture(evidence(root, frame), hd=True)
     import host_reference
-    require(signature not in host_reference.check(plan_file.parent, design, snapshot, host_review=record,
-                                                  legacy=is_legacy_g1(plan_file.parent, design)),
+    require(signature not in host_reference.check(plan_file.parent, design, snapshot, host_review=record),
             "reference substituted for native host frame")
     require(all(signature != picture(evidence(plan_file.parent, design[key])) for key in ("look", "engineering")),
             "a reference cannot stand in for the host render")

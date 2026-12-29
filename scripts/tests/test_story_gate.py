@@ -236,7 +236,7 @@ class StoryTest(unittest.TestCase):
         cum["suggestions"][0].update(accumulates_to_blocker=True,
                                      impact="Repeated omissions make pressure appear to increase when it drops.")
         gate.review_path(v1).write_text(json.dumps(cum, ensure_ascii=False), "utf8")
-        with self.assertRaisesRegex(ValueError, "cumulative harm is P0"):
+        with self.assertRaisesRegex(ValueError, "four actual harms for P0"):
             gate.require(v1)
 
     def test_current_and_legacy_suggestion_boundaries(self):
@@ -441,7 +441,7 @@ class ReviewDeltaWorkflowTests(unittest.TestCase):
                     "reviewer": "g5_explanation",
                     "status": "completed",
                     "findings": [
-                        {"id": "F1", "severity": "P1", "category": "comprehension_failure",
+                        {"id": "F1", "severity": "P1", "category": "key_action_obscured",
                          "owner": "animation", "segment_id": "SH2", "location": "00:12-00:18",
                          "evidence": "Valve gate occluded by opaque wall during speech beat",
                          "impact": "Viewer cannot see which port closes"},

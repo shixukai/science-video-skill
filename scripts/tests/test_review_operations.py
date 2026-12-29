@@ -44,7 +44,7 @@ class ReviewOperations(unittest.TestCase):
             review_delta.triage_findings([dict(severity="P3", category="rights", issue="missing license")])
         partial = review_delta.triage_findings({"independent_passes": [
             dict(reviewer="independent", status="in_progress",
-                 findings=[dict(severity="P0", issue="hold"), dict(severity="P2", issue="private")])]})
+                 findings=[dict(severity="P0", category="false_causality", issue="cause reversed"), dict(severity="P2", issue="private")])]})
         self.assertTrue(partial["aggregation_deferred"])
         self.assertEqual(len(partial["root_causes"]), 1)
         self.assertTrue(partial["has_severe_blockers"])
@@ -134,7 +134,7 @@ class ReviewOperations(unittest.TestCase):
             self.assertEqual(result["immediate_actions"][0]["next_action"], "obtain_prerequisite")
         for category in ("false_causality", "obvious_intersection", "disconnection", "key_action_obscured",
                          "impossible_motion", "severe_av_desync", "obvious_distortion", "rights", "release_risk"):
-            hard = dict(risk, category=category)
+            hard = dict(risk, category=category, impact_checks=dict(checks, core_broken=True))
             self.assertEqual(triage([hard])["immediate_actions"][0]["severity"], "P0")
             with self.assertRaisesRegex(ValueError, "cannot be downgraded"):
                 triage([dict(hard, severity="P2")])
@@ -159,7 +159,7 @@ class ReviewOperations(unittest.TestCase):
         self.assertEqual(plan["reused_segments"], ["1", "3"])
         self.assertFalse(plan["claims_full_final_acceptance"])
         legacy = dict(risk, category="comprehension_failure")
-        self.assertEqual(review_delta.triage_findings([legacy])["immediate_actions"][0]["severity"], "P0")
+        self.assertEqual(review_delta.triage_findings([legacy])["immediate_actions"][0]["state"], "pending_requirement")
 
     def test_current_template_distinguishes_unknown_from_negative_and_keeps_legacy_notes(self):
         root = Path(__file__).resolve().parents[2]
@@ -177,6 +177,40 @@ class ReviewOperations(unittest.TestCase):
             review_delta.plan_recheck({}, dict(form["snapshot"], segments=[], new_notes=[legacy]))
         with self.assertRaisesRegex(ValueError, "impact_version"):
             review_delta.triage_findings(dict(impact_version=True, findings=[row]))
+
+    def test_impact_requirements_and_preferences_are_distinct(self):
+        clear = dict.fromkeys(IMPACT_KEYS, False)
+        row = dict(issue="shorter dwell", evidence="The complete latch action is legible.", impact_checks=clear)
+        def triage(**changes):
+            return review_delta.triage_findings(dict(impact_version=1, findings=[dict(row, **changes)]))
+        for key in ("hard_requirement", "wrong_version"):
+            report = triage(**{key: True})
+            self.assertTrue(report["pending_requirement"])
+            self.assertFalse(report["has_severe_blockers"])
+            self.assertIsNone(report["immediate_actions"][0]["severity"])
+        self.assertEqual(triage(severity="P1")["sample_actions"][0]["severity"], "P1")
+        self.assertEqual(triage(severity="P2")["batch_table"][0]["severity"], "P2")
+        self.assertFalse(triage(preference_only=True)["has_acceptance_holds"])
+        report = triage(category="masked_core_speech", evidence="Impact masks the only explanation of force.",
+                        impact_checks=dict(clear, core_broken=True))
+        self.assertEqual(report["immediate_actions"][0]["severity"], "P0")
+
+    def test_retry_history_counts_actual_rounds_across_versions_and_lanes(self):
+        first = dict(id="C", round_id="r1", root_cause="missing link", new_evidence="original clip")
+        second = dict(first, id="D", round_id="r2", owner="new owner", media_version="v2")
+        third = dict(second, round_id="r3", root_cause="renamed problem", method_changed=True,
+                     analysis="missing drive constraint", new_evidence="verified contact trace", evidence_verified=True)
+        base = dict(open_issues=[first])
+        def plan(items, current):
+            return review_delta.plan_recheck(base, dict(review_history=items, open_issues=[current]))
+        self.assertFalse(plan([first, dict(first, reviewer="B", segment_id="S2")], first)["stalled_issues"])
+        self.assertTrue(plan([], dict(first, progress=False))["halt_blind_retry"])
+        self.assertTrue(plan([first], second)["halt_blind_retry"])
+        self.assertFalse(plan([first], dict(third, root_cause="missing link", round_id="r2"))["halt_blind_retry"])
+        result = plan([first, second, dict(second, reviewer="B")], third)
+        self.assertEqual(result["stalled_issues"][0]["unresolved_rounds"], 3)
+        self.assertTrue(result["halt_blind_retry"])
+        self.assertEqual(result["stalled_issues"][0]["next_action"], "stop_original_method_and_report_to_creator")
 
     def test_delta(self):
         state = dict(verified=True, reviewer="listener", evidence="full review",
@@ -458,7 +492,7 @@ class Fixture(unittest.TestCase):
                      sound="Fixture tone audible in sync") for s in "RFD"]
         receipt = dict(kind="sample_resolution_v1", prior_snapshot_sha256=prior["sha256"], note_index=0,
                        lane=doc["lane"], scope=doc["scope"], episode_id=doc["episode_id"], reviewer="reader",
-                       decision="pass", blockers=[], revoked=False, independent=True, playback_speed=1,
+                       decision="pass", blockers=[], revoked=False, independent=True, method="continuous_playback", playback_speed=1,
                        observations=rows)
         def plan(change, **link):
             ref = self.ref("review.json", dict(receipt, **change))
@@ -468,10 +502,8 @@ class Fixture(unittest.TestCase):
         self.assertEqual(result["mode"], "no_reopen")
         self.assertEqual(result["resolved_sample_indices"], [0])
         self.assertFalse(result["formal_evidence"])
-        # Honest offline separated AV inspection (without forcing continuous_playback / playback_speed=1) also passes.
-        offline = plan({"method": "separated_av_inspection", "playback_speed": None})
-        self.assertEqual(offline["mode"], "no_reopen")
-        self.assertEqual(offline["resolved_sample_indices"], [0])
+        with self.assertRaisesRegex(ValueError, "independent sample resolution"):
+            plan({"method": "separated_av_inspection", "playback_speed": None})
         with self.assertRaises(ValueError):
             plan({"method": "unsupported_method", "playback_speed": None})
         for phone in ("手机上未能核实", "Not yet seen", "未能看到样片", "Review unavailable"):
@@ -493,7 +525,7 @@ class Fixture(unittest.TestCase):
         result = review_delta.evidence_plan(self.root/"old-with-issue.json", self.root/"current.json")
         self.assertEqual(result["required_recheck_segments"], ["Z"])
         for change in (dict(prior_snapshot_sha256="0"*64), dict(note_index=False), dict(lane="explanation"),
-                       dict(reviewer="writer"), dict(revoked=True), dict(playback_speed=True),
+                       dict(reviewer="writer"), dict(revoked=True), dict(method=None), dict(playback_speed=True),
                        dict(observations=rows[:-1]), dict(observations=[dict(rows[0], phone="未审"), *rows[1:]]),
                        dict(observations=[dict(rows[0], heard=False), *rows[1:]])):
             with self.subTest(change=change), self.assertRaises(ValueError):

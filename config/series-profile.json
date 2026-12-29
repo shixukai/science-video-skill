@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "bright-nature-series",
-  "version": "2.9.3",
+  "version": "2.10.0",
   "status": "working_baseline",
   "adoption_scope": "Guidance and implementation defaults; not media, motion, science, platform or publication approval.",
   "editorial_positioning": {
@@ -25,7 +25,7 @@
       ],
       "direction_status": "requested_default; actual_sample_review_required",
       "material_identity_and_scientific_colors_preserved": true,
-      "review": "existing_G3_and_G5_actual_media; statistics_and_parameters_do_not_approve_appearance",
+      "review": "applicable_G3_and_G5_actual_media; statistics_and_parameters_do_not_approve_appearance",
       "palette_start_points": "../assets/style/bright-premium-palettes.json",
       "composition": "specific_observation_target; framing_relative_to_feature_scale; color_roles; meaningful_depth; recognizable_host_and_support; no_texture_or_bright_spot_competition",
       "cleanliness": "diagnose_sampling_grain_fireflies_shader_texture_aliasing_denoise_and_encoding_separately; no_default_film_grain",

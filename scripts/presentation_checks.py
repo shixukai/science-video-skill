@@ -354,10 +354,10 @@ def _ranges_cover_audio(ranges, min_end, max_end):
         if not (isinstance(span, list) and len(span) == 2 and all(number(v) for v in span)):
             return False
         a, b = span
-        if not (0 <= a <= cursor + 0.05 and a < b and b <= max_end + 0.05):
+        if not (0 <= a <= cursor and a < b and b <= max_end + 0.05):
             return False
         cursor = max(cursor, b)
-    return cursor >= min_end - 0.05
+    return cursor >= min_end - 0.001
 
 
 def _effective_audio_end(checks, gate, viewing):
@@ -373,21 +373,10 @@ def _effective_audio_end(checks, gate, viewing):
         vpath = checks.file_path(vfile)
         if vpath is not None and vpath.is_file():
             stream_dur = checks.audio_duration(vpath)
-            if number(stream_dur) and 0 <= video_dur - stream_dur <= 5.05:
+            if number(stream_dur) and 0 <= video_dur - stream_dur <= 5.001:
                 candidates.append(stream_dur)
-    # 2. For full roughcut/episode (G2/G5), the bound narration audio file duration.
-    if gate != "G3":
-        narration = obj(checks.data.get("narration"))
-        aid = narration.get("asset_id")
-        audio = next((obj(a) for a in seq(checks.data.get("assets")) if obj(a).get("id") == aid), {})
-        afile = audio.get("file")
-        if isinstance(afile, str) and afile.strip():
-            apath = checks.file_path(afile)
-            if apath is not None and apath.is_file():
-                voice_dur = checks.duration(apath, require_video=False, label="source narration")
-                if number(voice_dur) and 0 <= video_dur - voice_dur <= 5.05:
-                    candidates.append(voice_dur)
-    return min(candidates) if candidates else video_dur
+    # A shorter narration stem never shortens the embedded final mix.
+    return candidates[0] if candidates else video_dur
 
 
 def validate_voice_continuity(checks, gate, viewing):
@@ -444,26 +433,20 @@ def validate_voice_continuity(checks, gate, viewing):
     need(is_pass_status(r.get("status")), "failed/unreviewed")
     need(r.get("context_sha256") == context_sha256(checks.data, gate) and r.get("media_sha256") == viewing.get("sha256")
          and r.get("audio_sha256") == narration.get("audio_sha256") and r.get("plan_sha256") == digest(plan), "stale media/audio/target plan")
-    VOICE_CONTINUITY_METHODS = (
-        "normal_speed_continuous_listening",
-        "continuous_playback",
-        "frame_and_audio_inspection",
-        "separated_av_inspection",
-        "segmented_av_inspection",
-        "local_audio_inspection",
-        "separated_audio_inspection",
-        "local_audio_review",
-        "digital_audio_inspection",
-    )
+    from review_playback import continuous, independent, validate_scoped_view
+    scoped = gate in getattr(checks, "local", {}) and r.get("method") in ("scoped_recheck", "unchanged_reuse")
+    if scoped:
+        validate_scoped_view(checks, gate, r, label, None, True)
     from review_impact import evidence_withheld, has_observation
-    need(r.get("method") in VOICE_CONTINUITY_METHODS and r.get("actually_heard") is True
+    need((scoped or (continuous(r, audio=True) and r.get("actually_heard") is True))
+         and independent(checks.data, r)
          and substantive(r.get("reviewer")) and substantive(r.get("capability")) and substantive(r.get("evidence"))
          and not evidence_withheld(r) and has_observation(r.get("evidence"), record=r, citation=True),
          "actual complete audio inspection required; same speaker/seed/ASR/decoding is insufficient")
     audio_end = _effective_audio_end(checks, gate, viewing)
     video_end = viewing.get("duration")
-    ranges_ok = (r.get("ranges") == viewing.get("ranges")
-                 or _ranges_cover_audio(r.get("ranges"), audio_end, video_end))
+    ranges_ok = scoped or (len(seq(r.get("ranges"))) == 1
+                 and _ranges_cover_audio(r.get("ranges"), audio_end, video_end))
     need(ranges_ok, "listening must cover complete actual audio track")
     criteria = obj(r.get("criteria"))
     need(set(criteria) == VOICE_CRITERIA, "tone/rhythm/rate/loudness/joins criteria required")

@@ -378,7 +378,7 @@ class VisualGateTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "stale evidence"):
                     gate.review(self.file, self.scene)
 
-    def test_slim_290_blend_sha256_path_flexibility_and_legacy_g1_exemption(self):
+    def test_blend_sha256_path_flexibility_and_current_g1_check(self):
         # Positive 1: identical .blend bytes copied to a different path pass plan() and review().
         packet = self.packet()
         copied_blend = self.root / "relocated_copy.blend"
@@ -392,8 +392,7 @@ class VisualGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "packed Blender"):
             gate.plan(self.root / "plan.json", mutated_blend)
 
-        # Positive 2: legacy passed G1 receipt bound to unchanged g1_episode SHA-256 with older
-        # validation_resources passes plan() and present() without requiring a separate recheck file.
+        # Preserve older receipt bytes. Require a current check even with matching G1 bytes.
         plan_data = gate.read(self.root / "plan.json")
         g1_rec_file = plan_data["g1_receipt"]["file"]
         g1_ep_file = plan_data["g1_episode"]["file"]
@@ -402,7 +401,11 @@ class VisualGateTests(unittest.TestCase):
         plan_data["g1_receipt"] = self.ref(g1_rec_file, g1_rec)
         plan_ref = self.ref("plan.json", plan_data)
         self.assertEqual(gate.plan(self.root / "plan.json", self.scene)["host"]["frame"], 1)
-        # Re-bind the test fixture's stills receipts to the legacy plan SHA-256
+        self.recheck.return_value = (['current evidence incomplete'], [])
+        with self.assertRaisesRegex(ValueError, 'current evidence incomplete'):
+            gate.plan(self.root / "plan.json", self.scene)
+        self.recheck.return_value = ([], [])
+        # Rebind the stills receipts to the historical plan.
         host_data = gate.read(self.root / "host-review.json")
         host_stills_file = host_data["stills"]["file"]
         host_stills = gate.read(self.root / host_stills_file)

@@ -173,8 +173,7 @@ def _review(inputs, digest, blend, asset_id):
     visual_gate.formal(host, packet, plan, frozen)
     visual_gate.independent(host, frozen)
     import host_reference
-    host_reference.check(base, plan, frozen, host_review=host, bind=inputs.ref,
-                         legacy=visual_gate.is_legacy_g1(base, plan))
+    host_reference.check(base, plan, frozen, host_review=host, bind=inputs.ref)
     _require(inputs.ref(host["plan"], host_path.parent) == plan_path, "opening belongs to another plan")
     frames = visual_gate.still_exports(visual_gate.read_formal(inputs.ref(packet["stills"], root)),
                                        plan, packet["plan"]["sha256"], packet["host_review"]["sha256"])

@@ -18,11 +18,11 @@ def valid_contract(contract):
             and (contract["scope"] != ORIGINAL or isinstance(contract.get("inventory"), dict)))
 
 
-def check(root, plan, frozen, *, host_review=None, bind=None, legacy=False):
+def check(root, plan, frozen, *, host_review=None, bind=None):
     host, look = plan["host"], plan["look"]
     contract = frozen["design"].get("host_reference")
-    if contract is None and (bind is not None or legacy):  # Historical native provenance / legacy frozen G1.
-        require("original" not in plan and (legacy or host["scope"] == "specific_variant"),
+    if contract is None and bind is not None:  # Historical native provenance only.
+        require("original" not in plan and host["scope"] == "specific_variant",
                 "legacy provenance cannot establish class equivalence or original scope")
         return set()
     require(valid_contract(contract)

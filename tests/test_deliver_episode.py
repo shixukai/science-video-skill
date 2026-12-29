@@ -261,6 +261,12 @@ class DeliverEpisodeCoreTests(unittest.TestCase):
             (files["qa_dir"] / "older.json").write_text(json.dumps(superseded), encoding="utf-8")
             report.write_text(json.dumps(valid), encoding="utf-8")
             self.assertEqual(_run_cli(args + ["--dry-run"])[0], 0)
+            source = files["ep_json"].parent / "feedback-sources.json"
+            episode = json.loads(files["ep_json"].read_bytes())
+            source.write_text(json.dumps(dict(episode_id=episode["episode_id"], feedback_sources=[
+                dict(origin="user", feedback_id="F", source_ref="synthetic later correction")])))
+            self.assertEqual(_run_cli(args + ["--force", "--dry-run"])[0], 2)
+            source.unlink()
             files["master"].write_bytes(b"unreviewed replacement")
             self.assertEqual(_run_cli(args)[0], 2)
 
@@ -350,6 +356,174 @@ class DeliverEpisodeCoreTests(unittest.TestCase):
             shipped.unlink()
             with self.assertRaisesRegex(ValueError, "reuse_captions"):
                 deliver._validate_staged_release(bundle, manifest, force=False)
+
+    def test_delivery_record_scope_precedes_copy_and_covers_aliases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files, base, stage = self._delivery_case(root)
+            work = files["ep_json"].parent
+            shared = work / "records"
+            shared.mkdir()
+            (shared / "summary.md").write_text("Synthetic handoff")
+            (shared / "topic-anchor.json").write_text(json.dumps({"episode_id": "case", "topic": "fixture"}))
+            # A current packet can be selected once even if no private files exist alongside it.
+            self.assertEqual(_run_cli(stage + ["--records-dir", str(work), "--dry-run"])[0], 0)
+            index = work / "feedback-sources.json"
+            index.write_text(json.dumps({"episode_id": "case", "feedback_sources": [], "note": "private marker"}))
+
+            def rejected(*args):
+                with mock.patch.object(deliver, "copy_file_verified") as copying:
+                    code, result = _run_cli(stage + list(args))
+                    self.assertEqual(code, 2, result)
+                    self.assertIn("Private or unverified delivery record", result["message"])
+                    self.assertNotIn("private marker", str(result))
+                    copying.assert_not_called()
+
+            rejected("--records-dir", str(work))
+            rejected("--qa-dir", str(work), "--force", "--dry-run")
+            alias = shared / "handoff.md"
+            alias.hardlink_to(index)
+            rejected("--records-dir", str(shared), "--force")
+            alias.unlink()
+            alias.write_text(json.dumps(json.loads(index.read_bytes()), indent=2))
+            rejected("--script-dir", str(shared))
+            alias.write_text(json.dumps({"episode_id": "case", "qa": {"feedback_sources": []}}))
+            rejected("--records-dir", str(shared))
+            disguised = alias.rename(shared / "extra.bin")
+            disguised.write_bytes(b" " * 8192 + index.read_bytes())
+            rejected("--publish-copy", str(disguised))
+            disguised.unlink()
+            code, result = _run_cli(stage + ["--records-dir", str(shared)])
+            self.assertEqual(code, 0, result)
+            bundle = Path(result["destination_dir"])
+            self.assertEqual({p.name for p in (bundle / "materials/records").iterdir()},
+                             {"episode.json", "topic-anchor.json", "summary.md"})
+            self.assertEqual(_run_cli(["approve", *base, "--dry-run"])[0], 0)
+
+            # A previously staged leak can have a consistent inventory and perfectly valid QA.
+            leaked = bundle / "materials/records/old-summary.md"
+            leaked.write_bytes(index.read_bytes())
+            dj, dm = (bundle / name for name in deliver.MANIFEST_FILENAMES["delivery_manifest"])
+            manifest = json.loads(dj.read_bytes())
+            manifest["materials"]["records"].append(dict(rel_path=leaked.relative_to(bundle).as_posix(),
+                bytes=leaked.stat().st_size, sha256=deliver.sha256_file(leaked)))
+            dj.write_text(json.dumps(manifest), encoding="utf8")
+            dm.write_bytes(deliver.render_delivery_manifest_md(manifest).encode("utf8"))
+            for args in (["approve", *base, "--force", "--dry-run"],
+                         ["archive", *base, "--source", "review-pending", "--allow-skip-review",
+                          *ARCHIVE_EVIDENCE, "--force", "--dry-run"], ["inspect", *base]):
+                code, result = _run_cli(args)
+                self.assertNotEqual(code, 0, result)
+                self.assertIn("Private or unverified delivery record", str(result))
+                self.assertNotIn("private marker", str(result))
+                self.assertNotIn("old-summary.md", str(result))
+
+    def test_local_sources_are_never_a_palette_exception(self):
+        import copy
+        import sys
+        import check_episode
+        from stage_fixture import technical_packet
+        from environment_fixture import native_fixture
+        from tests.test_check_episode import PROJECT, paper
+
+        def packet(path, prior):
+            path.mkdir()
+            (path / "topic-anchor.json").write_bytes((PROJECT / "examples/blue-sky/topic-anchor.json").read_bytes())
+            plan = copy.deepcopy(paper)
+            native_fixture(plan, path)
+            return technical_packet(path, plan, check_episode, three_shots=True, prior=prior)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "work"
+            data = packet(root, False)
+            old = packet(root / "prior", True)
+            prior = root / "prior" / "episode.json"
+            prior.write_text(json.dumps(old))
+            ep = root / "current.json"
+            qa = data["qa"]
+            ref = dict(file="prior/episode.json", sha256=deliver.sha256_file(prior))
+            qa["gates"]["G5"]["local_recheck"] = dict(
+                prior=ref, media_sha256=qa["reviewed_sha256"]["video"], change_scope="local",
+                lanes=["expression"], dependencies=[], context_evidence="Last shot rim finish only.",
+                unchanged_explanation="The marked contact and direction remain identical.")
+            for key in ("visual_frames", "expression_review"):
+                qa[key]["viewing"].update(method="scoped_recheck", ranges=[[.6, 1]])
+            for view in (qa["explanation_review"]["viewing"], qa["audio"]["listening"]["headphones"]):
+                view.update(method="unchanged_reuse", ranges=[], watched=False, heard=False,
+                            actual_viewed=False, actually_heard=False)
+            ep.write_text(json.dumps(data))
+            reports = root / "qa"
+            reports.mkdir()
+            report = reports / "delivery.json"
+            argv = ["check_episode.py", str(ep), "--stage", "delivery", "--report", str(report)]
+            with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check_episode.main(), 0)
+
+            base = ["--archive-root", str(Path(tmp) / "out"), "--slug", "fixture"]
+            stage = ["stage", *base, "--master", str(root / "master.mp4"), "--episode-json", str(ep),
+                     "--qa-dir", str(reports), "--yes"]
+            light = ["--cover", str(root / "l.png")]
+            self._cover_receipt({"qa_dir": reports, "cover43": root / "l.png"}, palette="daylight_terracotta")
+            candidate = ["--target", "release-candidate", "--force", "--dry-run"]
+            approve = ["approve", *base, "--dry-run"]
+            # An approved palette cannot authorize the inherited packet, its directory or a copy.
+            alias_dir = root / "separate"
+            alias_dir.mkdir()
+            alias = alias_dir / "summary.md"
+            alias.write_bytes(prior.read_bytes())
+            for role, folder in (("--records-dir", prior.parent), ("--script-dir", prior.parent),
+                                 ("--records-dir", alias_dir), ("--audio-dir", prior.parent)):
+                with self.subTest(role=role, folder=folder), mock.patch.object(deliver, "copy_file_verified") as copy_file:
+                    code, result = _run_cli(stage + light + [role, str(folder), "--force"])
+                    self.assertEqual(code, 2, result)
+                    self.assertIn("Private or unverified delivery record", result["message"])
+                    copy_file.assert_not_called()
+            self.assertEqual(_run_cli(stage + ["--dry-run"])[1]["gate_status"], "local_checks_pass")
+            code, result = _run_cli(stage + light)
+            self.assertEqual(code, 0, result)
+            bundle = Path(result["destination_dir"])
+            self.assertFalse(any(p.name in ("script.txt", "episode.json") for p in bundle.rglob("*")))
+            self.assertEqual(_run_cli(approve)[0], 2)
+            self.assertEqual(_run_cli(approve + ["--force"])[0], 0)
+            self.assertEqual(_run_cli(stage + light + candidate)[0], 0)
+
+            # Historical drafts cannot prove why they were blocked. Keep the manifest pair consistent.
+            dj, dm = (bundle / name for name in deliver.MANIFEST_FILENAMES["delivery_manifest"])
+            manifest = json.loads(dj.read_bytes())
+            summary = manifest["qa_summary"]
+            self.assertIsNone(summary["creator_override"])
+            self.assertEqual(summary["gate_status"], "blocked")
+            pending = summary.pop("pending_override")
+            self.assertEqual([s["scope"] for s in pending["scopes"]], ["light_cover_palette"])
+            for message in ("pending creator exception", "local source check"):
+                if message == "local source check":
+                    manifest["videos"]["masters"][0].pop("local_source_sha256")
+                dj.write_text(json.dumps(manifest), encoding="utf8")
+                dm.write_bytes(deliver.render_delivery_manifest_md(manifest).encode("utf8"))
+                code, result = _run_cli(approve + ["--force"])
+                self.assertEqual(code, 2, result)
+                self.assertIn(message, result["message"])
+
+            # Both pending and release must stop before copying, even with explicit palette consent.
+            script = prior.parent / "script.txt"
+            original = script.read_bytes()
+            script.unlink()
+            for cause in ("script", "full primary explanation evidence incomplete"):
+                if cause != "script":
+                    script.write_bytes(original)
+                    old["qa"]["visual_frames"]["process_steps"] = []
+                    prior.write_text(json.dumps(old))
+                    ref["sha256"] = deliver.sha256_file(prior)
+                    ep.write_text(json.dumps(data))
+                    forged = json.loads(report.read_bytes())
+                    forged["episode"]["sha256"] = deliver.sha256_file(ep)
+                    report.write_text(json.dumps(forged))
+                for options in (["--replace"], [*light, "--replace", "--force"], light + candidate):
+                    with self.subTest(cause=cause, options=options):
+                        code, result = _run_cli(stage + options)
+                        self.assertEqual(code, 2, result)
+                        self.assertIn("Current G5 local reuse blocked", result["message"])
+                        self.assertIn(cause, result["message"])
 
     def test_pending_qa_cannot_promote_or_archive_even_with_force(self):
         with tempfile.TemporaryDirectory() as tmp:

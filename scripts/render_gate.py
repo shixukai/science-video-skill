@@ -15,7 +15,7 @@ import picture_guard
 import evidence_scope
 from video_storage import LOCAL_CONFIG
 from episode_reference_guard import permission_refs, validate_project_references
-from scene_context_guard import (downgrade_refs, frame_refs, guarded_visual_sample, hybrid_choice, marker_asset_ids,
+from scene_context_guard import (downgrade_refs, frame_refs, guarded_visual_sample, sample_required, hybrid_choice, marker_asset_ids,
                                  MODEL_KINDS, sources, three_d, validate_scene_context)
 
 LIMITS = "Records and execution checks do not prove actual viewing, taste, hearing, science or authorization. A rendered candidate remains unreviewed."
@@ -127,7 +127,7 @@ def check_lock(checks):
         if hasattr(checks, "warn"):
             checks.warn(
                 f"legacy Skill lock {record.get('version')} ({str(record.get('tree_sha256'))[:12]}) preserved "
-                f"under cross-version exemption; installed Skill is {actual.get('version')} ({actual['tree_sha256'][:12]})"
+                f"as provenance only. Current checks use Skill {actual.get('version')} ({actual['tree_sha256'][:12]})"
             )
         return record
     checks.need(False, "execution installed Skill differs from locked version/hash; explicitly migrate before rendering")
@@ -450,6 +450,12 @@ def preflight(data, root, phase, shot_ids):
     c.need(phase in ("roughcut", "sample", "full"), "execution phase must be roughcut, sample or full")
     picture = picture_guard.prepare(c, phase, shot_ids, allow_internal=True)
     native_roughcut = phase == "roughcut" and picture is not None and bool(picture.frames)
+    if phase == "sample":
+        from feedback_guard import validate_sample_retry
+        try:
+            validate_sample_retry(c)
+        except (ValueError, TypeError, OSError, KeyError) as exc:
+            c.need(False, "sample review history or feedback invalid: " + str(exc))
     if phase == "sample" or native_roughcut:
         from visual_gate import episode as visual_evidence
         visual_evidence(c)
@@ -483,12 +489,14 @@ def preflight(data, root, phase, shot_ids):
     c.need(entry is not None and entry.suffix == ".py", "execution project Python adapter required")
     if phase == "full":
         c.need(shot_ids == [obj(s).get("id") for s in seq(data.get("shots"))], "execution full render must include every designed shot in order")
-        c.need(c.record("visual_frames.animation").get("next_action") == "expand", "execution full render requires explicit expansion after sample review")
+        required = sample_required(data)
+        if required:
+            c.need(c.record("visual_frames.animation").get("next_action") == "expand", "execution full render requires explicit expansion after sample review")
         c.expansion_failures(True)
         c.errors.extend(check_stage(data, root, "G3"))
         for key in ("technical", "audio", "narration"):
             c.need(c.record(key).get("status") not in ("fail", "failed", "blocked", "needs_changes"), "execution known " + key + " failure blocks expansion")
-        if not guarded_visual_sample(data):  # Otherwise G3 already checked the receipt.
+        if required and not guarded_visual_sample(data):  # Guarded receipts are checked in G3.
             validate_sample_execution(c, baseline_hash)
     return c.errors
 

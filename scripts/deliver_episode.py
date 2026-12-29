@@ -157,16 +157,23 @@ def probe_video_stream(path: Path) -> dict[str, Any] | None:
         return None
 
 
-def copy_file_verified(src: Path, dst: Path) -> dict[str, Any]:
+def copy_file_verified(src: Path, dst: Path, *, record_sha256: str | None = None) -> dict[str, Any]:
     """SMB-safe atomic copy via temp sibling with read-back size & SHA-256 verification."""
     if not src.is_file():
         raise FileNotFoundError(f"Missing source file: {src}")
     dst.parent.mkdir(parents=True, exist_ok=True)
     src_size = src.stat().st_size
-    src_hash = sha256_file(src)
+    # Write exactly the bytes screened for privacy. Detect replacement before a destination write.
+    record = src.read_bytes() if record_sha256 is not None else None
+    src_hash = hashlib.sha256(record).hexdigest() if record is not None else sha256_file(src)
+    if record_sha256 is not None and src_hash != record_sha256:
+        raise _PrivateRecord()
     tmp = dst.parent / f".{dst.name}.{os.getpid()}.part"
     try:
-        shutil.copy2(src, tmp)
+        if record is None:
+            shutil.copy2(src, tmp)
+        else:
+            tmp.write_bytes(record)
         dst_size = tmp.stat().st_size
         dst_hash = sha256_file(tmp)
         if dst_size != src_size or dst_hash != src_hash:
@@ -233,7 +240,7 @@ def _reviewed_cover_ratio(cover: Path, digest: str, hashes: dict[str, Any]) -> s
 
 def _cover_exceptions(covers: list[Path], hashes: dict[str, Any],
                       receipts: dict[str, list[tuple[str, dict[str, Any]]]], *,
-                      force: bool) -> list[dict[str, str]]:
+                      force: bool, defer: bool = False) -> list[dict[str, str]]:
     """Use the primary master's reviewed cover and only the receipts for that exact export."""
     if not covers:
         return []
@@ -265,7 +272,7 @@ def _cover_exceptions(covers: list[Path], hashes: dict[str, Any],
         palette = matches[0][1]
         if not spec.get("require_explicit_light_override") or palette in spec["series_allowed_palettes"]:
             continue
-        if not force or palette not in spec.get("light_override_palettes", []):
+        if not (force or defer) or palette not in spec.get("light_override_palettes", []):
             raise ValueError(f"Refusing {key} palette {palette!r} for {cover.name}; re-compose a dark cover "
                              "or pass --force only for an explicitly authorized light palette")
         for name, _ in matches:
@@ -295,7 +302,11 @@ def _strict_json(raw: bytes) -> Any:
                       parse_constant=reject_constant, parse_float=finite_float)
 
 
-class _InvalidQAJSON(ValueError):
+class _InvalidSource(ValueError):
+    """Private input failures cannot be quarantined as pending creator exceptions."""
+
+
+class _InvalidQAJSON(_InvalidSource):
     """An unreadable evidence record is not a well-formed, negative gate result."""
 
 
@@ -313,10 +324,15 @@ def _qa_documents(qa_files: list[Path]) -> list[tuple[Path, dict[str, Any]]]:
     return documents
 
 
+def _uses_local_recheck(checks) -> bool:
+    return any("local_recheck" in checks.record("gates." + gate) for gate in ("G2", "G5"))
+
+
 def _validate_release_candidate_qa(
     qa_files: list[Path], *, episodes: list[Path] | None = None,
     masters: list[Path] | None = None, force: bool = False, covers: list[Path] | None = None,
-    voice_indexes: dict[str, list] | None = None,
+    voice_indexes: dict[str, list] | None = None, packaged: bool = False,
+    source_checks: dict[str, str] | None = None, defer: bool = False,
 ) -> list[dict[str, str]]:
     """Require distinct reviewed packets and masters. Return only exceptions actually needed."""
     from check_episode import validation_resources
@@ -360,6 +376,16 @@ def _validate_release_candidate_qa(
         if (not isinstance(episode, dict) or not isinstance(episode.get("episode_id"), str)
                 or not episode["episode_id"].strip()):
             raise ValueError(f"Missing episode_id in {packet.name}")
+        # Reconcile any later local corrections before staging. Never package the private index.
+        from feedback_guard import reconcile_sources
+        from stage_checks import Checks
+        intake = Checks(episode, packet.parent)
+        try:
+            reconcile_sources(intake, intake.qa.get("feedback", []))
+        except (OSError, ValueError) as exc:
+            raise _InvalidSource(f"Cannot verify feedback sources for {packet.name}") from exc
+        if intake.errors:
+            raise _InvalidSource("Outstanding feedback source mismatch in " + packet.name)
         try:
             video = episode["deliverables"]["video"]
             reviewed = episode["qa"]["reviewed_sha256"]["video"]
@@ -380,6 +406,7 @@ def _validate_release_candidate_qa(
         # An unrelated packet or a lexically later filename cannot clear a blocker.
         latest = max(t for t, _, _ in current)
         indexes = []
+        stored_master = False
         for stamp, name, record in current:
             if stamp != latest:
                 continue
@@ -391,10 +418,30 @@ def _validate_release_candidate_qa(
             if record.get("validation_resources") != rules:
                 raise ValueError(f"Stale or missing checker resources in {name}; rerun check_episode.py")
             if "stored_video" in record:
+                stored_master = True
                 stored = record["stored_video"]
                 if not isinstance(stored, dict) or stored.get("episode_file") != video or stored.get("sha256") != reviewed:
                     raise ValueError(f"Wrong stored video binding in {name}")
             indexes.append(record.get("voice_sources"))
+        if _uses_local_recheck(intake):
+            # Persist only an input binding. Never resolve private paths from a relocated bundle.
+            binding = hashlib.sha256(json.dumps([episode_hash, reviewed, rules], sort_keys=True,
+                                                separators=(",", ":")).encode()).hexdigest()
+            if packaged:
+                if (source_checks or {}).get(packet.name) != binding:
+                    raise _InvalidSource(f"Missing or stale local source check for {packet.name}. Restage from source")
+            else:
+                from check_episode import check
+                from video_storage import StoredVideo, file_identity
+                try:
+                    bound = StoredVideo(video, master, reviewed, file_identity(master)) if stored_master else None
+                    errors, _ = check(episode, packet.parent, "G5", stored_video=bound)
+                    if errors or (bound and not bound.unchanged()):
+                        raise ValueError(" | ".join(errors or ["master changed"]))
+                except (ValueError, OSError) as exc:
+                    raise _InvalidSource(f"Current G5 local reuse blocked: {exc}") from exc
+                if source_checks is not None:
+                    source_checks[packet.name] = binding
         if any(index != indexes[0] for index in indexes):
             raise ValueError(f"Conflicting G5 voice sources for {packet.name}; rerun check_episode.py")
         narration = episode.get("narration")
@@ -406,7 +453,7 @@ def _validate_release_candidate_qa(
             if voice_indexes is not None:
                 voice_indexes[packet.name] = indexes[0]
 
-    return _cover_exceptions(covers or [], primary_hashes, cover_receipts, force=force)
+    return _cover_exceptions(covers or [], primary_hashes, cover_receipts, force=force, defer=defer)
 
 
 def _check_picture_masters(episodes, masters, route, feeds=(), textless=(), qa=(), *, local=False):
@@ -490,7 +537,8 @@ def _require_acceptance(value: Any) -> None:
 def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path], *,
                  release: bool, force: bool, covers: list[Path], tracked: dict[str, Path],
                  voice_bindings: dict[str, dict[str, str]],
-                 direct: bool = False,
+                 direct: bool = False, packaged: bool = False,
+                 source_checks: dict[str, str] | None = None,
                  asserted: str | None = None, bind_inputs: bool = False) -> tuple[str, list[dict[str, str]]]:
     """Apply the same evidence and status assertion to the inputs and the packaged bytes."""
     if direct:
@@ -498,17 +546,25 @@ def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path]
         if asserted is not None and asserted != DIRECT_GATE:
             raise ValueError(f"--gate-status cannot override verified state: {DIRECT_GATE}")
         return DIRECT_GATE, []
+    if source_checks is None:
+        source_checks = {}
     try:
         indexes = {}
         qa_issue = None
         try:
             overrides = _validate_release_candidate_qa(
                 qa_files, episodes=episodes, masters=masters, covers=covers, force=release and force,
-                voice_indexes=indexes)
-        except _InvalidQAJSON:
+                voice_indexes=indexes, packaged=packaged, source_checks=source_checks, defer=not release)
+        except _InvalidSource:
             raise
         except (ValueError, OSError) as exc:
-            # A pending bundle may still need e.g. a palette exception at promotion.
+            # An earlier receipt error must never hide an unchecked local source.
+            if not release:
+                from stage_checks import Checks
+                for packet in episodes:
+                    if packet.name not in source_checks and _uses_local_recheck(
+                            Checks(evidence_scope.parse(packet.read_bytes()), packet.parent)):
+                        raise _InvalidSource(f"Local source check incomplete for {packet.name}: {exc}") from exc
             qa_issue = exc
         # Resolve every master's sources even for pending bundles needing a creator exception.
         voice_exceptions = []
@@ -523,16 +579,17 @@ def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path]
         # Identical basenames are legitimate when bound to another exact source.
         if unresolved - resolved:
             raise ValueError(f"Unbound voice source: {min(unresolved - resolved)}; include its exact directory")
-        if voice_exceptions and not (release and force):
+        if voice_exceptions and release and not force:
             raise ValueError(
                 "Refusing promotion to release-candidate: Mandarin episode uses non-clone voice without explicit "
                 "creator voice_override authorization. Use the configured IndexTTS or Qwen3 clone "
                 "or pass --force only for an explicitly authorized exception."
             )
         overrides.extend(voice_exceptions)
-        status = "local_checks_pass"
+        # A blocked draft can request precisely these scopes only after all checks above pass.
+        status = "blocked" if overrides and not release else "local_checks_pass"
     except (ValueError, OSError) as exc:
-        if release or isinstance(exc, _InvalidQAJSON):
+        if release or isinstance(exc, _InvalidSource):
             raise
         status = "unverified" if isinstance(exc, _NotReviewed) else "blocked"
         overrides = []
@@ -678,6 +735,123 @@ def _validate_release_candidate_voice(
     lang_raw = str(nar.get("language") or "zh-CN").strip().lower()
     return (source == "generation_record" and (lang_raw.startswith("zh") or lang_raw == "chinese")
             and not _has_explicit_mandarin_voice_override(nar, record) and not _is_creator_clone_record(record))
+
+
+class _PrivateRecord(ValueError):
+    def __init__(self):
+        # Paths, source text and JSON diagnostics can themselves identify a private input.
+        super().__init__("Private or unverified delivery record. Select separate shareable inputs and restage")
+
+
+def _private_review_inputs(packets, *, live):
+    """Follow only active G2/G5 source edges. Never open paths from a relocated packet."""
+    from stage_checks import Checks, obj
+
+    hashes, private_dirs, identities = set(), set(), set()
+    roots = {path.parent for path in packets}
+    pending = [(path, data, ("G2", "G5")) for path, data in packets.items()]
+    while pending:
+        path, data, gates = pending.pop()
+        checks = Checks(data, path.parent)
+        if live:
+            index = path.parent / "feedback-sources.json"
+            if index.is_file():
+                identities.add(_entry_id(index, directory=False))
+                hashes.add(sha256_file(index))
+        for gate in gates:
+            local = obj(checks.record("gates." + gate).get("local_recheck"))
+            ref = obj(local.get("prior"))
+            if not ref:
+                continue
+            if isinstance(ref.get("sha256"), str):
+                hashes.add(ref["sha256"])
+            if not live or not isinstance(ref.get("file"), str):
+                continue
+            prior = checks.file_path(ref["file"])
+            if prior is None or not prior.is_file():
+                continue  # The live gate rejects missing evidence.
+            identities.add(_entry_id(prior, directory=False))
+            if prior.parent not in roots:
+                private_dirs.add(prior.parent)
+            raw = prior.read_bytes()
+            digest = hashlib.sha256(raw).hexdigest()
+            hashes.add(digest)
+            if digest == ref.get("sha256"):
+                # Both source roots have their own private index. Only G5 can descend to G2.
+                pending.append((prior, evidence_scope.parse(raw), ("G2",) if gate == "G5" else ()))
+    return hashes, private_dirs, identities
+
+
+def _record_scope(inputs: dict[str, Path], packet_names: set[str], *, live: bool) -> dict[Path, str]:
+    """Check all selected roles before copying and again from the portable inventory."""
+    pins, packets = {}, {}
+    try:
+        for rel, path in inputs.items():
+            packet = rel in packet_names
+            if (path.is_symlink() or _target_key(path.name) == "feedback-sources.json"
+                    or (rel.startswith("materials/records/") and not packet
+                        and path.suffix.lower() not in (".json", ".md"))):
+                raise _PrivateRecord()
+            # A renamed JSON document is still a record even in a media or script slot.
+            structured = packet or path.suffix.lower() == ".json"
+            if not structured and path.suffix.lower() not in (".md", ".txt"):
+                with path.open("rb") as stream:
+                    head = stream.read(4096).removeprefix(b"\xef\xbb\xbf").lstrip()
+                    while not head and (chunk := stream.read(4096)):
+                        head = chunk.lstrip()
+                if not head.startswith((b"{", b"[")):
+                    continue
+            raw = path.read_bytes()
+            pins[path] = hashlib.sha256(raw).hexdigest()
+            if not structured and not raw.removeprefix(b"\xef\xbb\xbf").lstrip().startswith((b"{", b"[")):
+                continue
+            try:
+                data = _strict_json(raw)
+            except ValueError:
+                if structured:
+                    raise _PrivateRecord() from None
+                continue  # Ordinary Markdown and script text may start with a bracket.
+            if packet:
+                if not isinstance(data, dict):
+                    raise _PrivateRecord()
+                packets[path] = data
+            for row in data if isinstance(data, list) else [data]:
+                if not isinstance(row, dict):
+                    continue
+                qa = row.get("qa")
+                episode = isinstance(qa, dict) and "deliverables" in row
+                source_index = "feedback_sources" in row or (isinstance(qa, dict) and "feedback_sources" in qa)
+                if ((source_index and not (packet and episode))
+                        or {"feedback_id", "source_ref"} <= row.keys()
+                        or row.get("private") is True or row.get("visibility") == "private"
+                        or (episode and not packet)):
+                    raise _PrivateRecord()
+        hashes, private_dirs, identities = _private_review_inputs(packets, live=live)
+        for path in inputs.values():
+            if (pins.get(path) in hashes or any(path.resolve().is_relative_to(d) for d in private_dirs)
+                    or (identities and _entry_id(path, directory=False) in identities)):
+                raise _PrivateRecord()
+    except (OSError, ValueError, RecursionError, TypeError):
+        raise _PrivateRecord() from None
+    return pins
+
+
+def _check_bundle_records(src: Path, manifest: dict[str, Any]) -> None:
+    """Only master-bound packets and explicitly selected direct-release history are episode records."""
+    direct = manifest.get("direct_release") is True
+    names = set() if direct else {row.get("episode_record", "materials/records/episode.json")
+                                  for row in manifest["videos"]["masters"]}
+    inputs = {}
+    for folder, row in _manifest_entries(manifest):
+        rel = row["rel_path"]
+        path = src / rel
+        if not path.resolve().is_relative_to(src.resolve()):
+            raise _PrivateRecord()
+        if direct and folder == "materials/records" and row.get("historical_episode") is True:
+            names.add(rel)
+        if path.is_file():  # The inventory and voice checks diagnose absent payloads.
+            inputs[rel] = path
+    _record_scope(inputs, names, live=False)
 
 
 def _list_clean_files(directory: Path | None, exts: set[str] | None = None) -> list[Path]:
@@ -1101,7 +1275,7 @@ def _verify_manifest_files(ep_dir: Path, manifest: dict[str, Any]) -> tuple[list
     return checked, errors
 
 
-def _creator_override(manifest: dict[str, Any], scopes: list[dict[str, str]]) -> dict[str, Any] | None:
+def _scope_binding(manifest: dict[str, Any], scopes: list[dict[str, str]]) -> dict[str, Any] | None:
     """Bind explicit exceptions to verified input hashes, not to mutable tier or generated manifests."""
     if not scopes:
         return None
@@ -1111,7 +1285,12 @@ def _creator_override(manifest: dict[str, Any], scopes: list[dict[str, str]]) ->
         "materials": manifest["materials"],
     }
     digest = hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    return {"authorization": "explicit_creator_approval_via_--force", "scopes": scopes, "inputs_sha256": digest}
+    return {"scopes": scopes, "inputs_sha256": digest}
+
+
+def _creator_override(manifest: dict[str, Any], scopes: list[dict[str, str]]) -> dict[str, Any] | None:
+    binding = _scope_binding(manifest, scopes)
+    return {"authorization": "explicit_creator_approval_via_--force", **binding} if binding else None
 
 
 def _xiaohongshu_status(covers: list[dict[str, Any]], gate_status: str) -> str:
@@ -1169,6 +1348,7 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     slug = expected_slug or src.name
     if manifest.get("slug") != slug or manifest.get("manifest_type") != "delivery_manifest":
         raise ValueError("Current episode delivery manifest required")
+    _check_bundle_records(src, manifest)
     direct = manifest.get("direct_release") is True
     if direct:
         _require_acceptance(manifest.get("creator_acceptance"))
@@ -1181,6 +1361,7 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     records = {r["rel_path"] for r in (manifest.get("materials") or {}).get("records", [])}
     masters, episodes = [], []
     voice_bindings = {}
+    source_checks = {}
     for row in (manifest.get("videos") or {}).get("masters", []):
         rel = row["rel_path"]
         if direct:
@@ -1194,12 +1375,14 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
             raise ValueError("Master and episode packet must be tracked in this bundle")
         masters.append(src / rel)
         episodes.append(src / packet)
+        if "local_source_sha256" in row:
+            source_checks[Path(packet).name] = row["local_source_sha256"]
         if "generation_records" in row:
             if not isinstance(row["generation_records"], dict):
                 raise ValueError(f"Invalid generation_record binding for {packet}")
             voice_bindings[Path(packet).name] = row["generation_records"]
     tracked = {r["rel_path"] for r in manifest.get("qa_files", [])}
-    qa_files = [src / rel for rel in tracked]
+    qa_files = [src / row["rel_path"] for row in manifest.get("qa_files", [])]
     summary = manifest.get("qa_summary")
     kit = manifest.get("publish_kit")
     if not isinstance(summary, dict) or not isinstance(kit, dict) or not isinstance(kit.get("covers"), list):
@@ -1216,8 +1399,8 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     # Only promotion can grant an exception. Subsequent checks must reproduce it exactly.
     saved = summary.get("creator_override")
     gate, scopes = _gate_status(
-        qa_files, episodes, masters, release=True, force=force if promoting else saved is not None, direct=direct,
-        covers=[src / c["rel_path"] for c in kit["covers"]],
+        qa_files, episodes, masters, release=True, force=force if promoting else saved is not None, direct=direct, packaged=True,
+        source_checks=source_checks, covers=[src / c["rel_path"] for c in kit["covers"]],
         tracked={rel: src / rel for rel in tracked | records | audio | scripts | captions}, voice_bindings=voice_bindings,
     )
     expected = _creator_override(manifest, scopes)
@@ -1225,8 +1408,12 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     # or a mismatched publish pair that inspection would already have rejected.
     grant = promoting and summary.get("gate_status") != "local_checks_pass"
     if grant:
+        if (summary.get("gate_status") != "blocked" or saved is not None or not force or not scopes
+                or summary.get("pending_override") != _scope_binding(manifest, scopes)):
+            raise ValueError("No matching pending creator exception. Restage from verified sources")
+        del summary["pending_override"]
         summary.update(gate_status=gate, creator_override=expected)
-    elif saved != expected or summary.get("gate_status") != gate:
+    elif "pending_override" in summary or saved != expected or summary.get("gate_status") != gate:
         raise ValueError("Gate status or creator override does not match the current evidence; restage and review")
 
     pj, pm = (f"publish_kit/{name}" for name in MANIFEST_FILENAMES["publish_manifest"])
@@ -1394,11 +1581,14 @@ def _inspect_bundle(directory: Path, tier: str, *,
             if tier in ("release-candidate", "archive") or passed or manifest.get("direct_release") is True:
                 _validate_staged_release(directory, manifest, force=False, expected_slug=manifest["slug"])
             else:
+                _check_bundle_records(directory, manifest)
                 # Quarantine may defer approval, never the structural integrity of evidence.
                 _qa_documents([directory / row["rel_path"] for row in manifest.get("qa_files", [])])
             check.verify_pair(directory, tier)
             if tier == "archive":
                 _check_archive_receipt(directory, manifest, checked)
+    except _PrivateRecord as exc:
+        return [], [str(exc)]
     except (KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
         errors.append(f"Malformed delivery-manifest.json: {exc}")
     except (OSError, ValueError) as exc:
@@ -2021,39 +2211,10 @@ def cmd_stage(args: argparse.Namespace) -> int:
         packets = [Path(path).resolve() for path in args.episode_json]
         # Optional historical packets travel as records only for an accepted finished file.
         episodes = [] if direct else packets
-        environment_errors = []
-        for packet in episodes:
-            from visual_gate import episode as visual_evidence
-            from stage_checks import Checks
-            from scene_context_guard import validate_scene_context
-
-            check = Checks(_read_optional_json(packet), packet.parent)
-            visual_evidence(check)
-            if check.errors:
-                raise ValueError(" / ".join(check.errors))
-            if check.data.get("shots"):
-                validate_scene_context(check, inspect_frames=True, phase="episode")
-                environment_errors.extend(check.errors)
-        ep_json = episodes[0] if episodes else None
         td_json = Path(args.topic_decision).resolve() if args.topic_decision else None
-        meta = _extract_episode_meta(ep_json, td_json, local_preview=args.local_only)
-        topic_name = args.topic or meta["topic"] or slug
-        title = args.title if args.title is not None else meta["title"]
-        if args.title is not None and not title.strip():
-            raise ValueError("--title cannot be blank")
-        title_subject = meta.get("title_subject") or title_subject_for(args.topic)
-        if args.title_subject is not None:
-            title_subject = args.title_subject
-        _validate_release_title(title, title_subject, local=args.local_only)
-        mechanisms = args.mechanisms or meta["mechanisms"]
-        collection = args.collection or meta["collection"]
-        route = args.route or meta["production_route"]
-
         # Gather optional companion artifacts
         copy_file = Path(args.publish_copy).resolve() if args.publish_copy else None
         qa_inputs = _list_clean_files(Path(args.qa_dir).resolve(), QA_EXTS) if args.qa_dir else []
-        pins = {} if direct else _check_picture_masters(
-            episodes, masters, route, feeds, textless, qa_inputs, local=args.local_only)
         release = target_tier == "release-candidate" and not args.local_only
         script_inputs = _list_clean_files(Path(args.script_dir).resolve(), SCRIPT_EXTS) if args.script_dir else []
         caption_inputs = _list_clean_files(Path(args.captions_dir).resolve(), CAPTION_EXTS) if args.captions_dir else []
@@ -2076,17 +2237,50 @@ def cmd_stage(args: argparse.Namespace) -> int:
             "qa": qa_inputs, "materials/script": script_inputs, "materials/captions": caption_inputs,
             "materials/records": record_inputs, "materials/audio": audio_inputs,
         })
+        packet_names = {f"materials/records/{path.name}" for path in packets}
+        record_pins = _record_scope(planned, packet_names, live=True)
+
+        environment_errors = []
+        for packet in episodes:
+            from visual_gate import episode as visual_evidence
+            from stage_checks import Checks
+            from scene_context_guard import validate_scene_context
+
+            check = Checks(_read_optional_json(packet), packet.parent)
+            visual_evidence(check)
+            if check.errors:
+                raise ValueError(" / ".join(check.errors))
+            if check.data.get("shots"):
+                validate_scene_context(check, inspect_frames=True, phase="episode")
+                environment_errors.extend(check.errors)
+        ep_json = episodes[0] if episodes else None
+        meta = _extract_episode_meta(ep_json, td_json, local_preview=args.local_only)
+        topic_name = args.topic or meta["topic"] or slug
+        title = args.title if args.title is not None else meta["title"]
+        if args.title is not None and not title.strip():
+            raise ValueError("--title cannot be blank")
+        title_subject = meta.get("title_subject") or title_subject_for(args.topic)
+        if args.title_subject is not None:
+            title_subject = args.title_subject
+        _validate_release_title(title, title_subject, local=args.local_only)
+        mechanisms = args.mechanisms or meta["mechanisms"]
+        collection = args.collection or meta["collection"]
+        route = args.route or meta["production_route"]
+
+        pins = {} if direct else _check_picture_masters(
+            episodes, masters, route, feeds, textless, qa_inputs, local=args.local_only)
         voice_bindings = {packet.name: {} for packet in episodes}
         if direct:
             pins = {path: sha256_file(path) for path in set(planned.values())}
+        source_checks = {}
         initial_gate, initial_scopes = _gate_status(
             qa_inputs, episodes, masters, release=release, force=args.force, covers=covers, direct=direct,
-            tracked=planned, voice_bindings=voice_bindings, asserted=args.gate_status, bind_inputs=True,
+            tracked=planned, voice_bindings=voice_bindings, asserted=args.gate_status, bind_inputs=True, source_checks=source_checks,
         )
         # Preserve blocked diagnostic quarantine; it cannot be promoted as a cleared package.
         if not args.local_only and initial_gate in ("local_checks_pass", DIRECT_GATE) and not meaningful(title):
             raise ValueError("Missing final episode title; provide the reviewed --title, not a topic label")
-        if environment_errors and (release or initial_gate != "blocked"):
+        if environment_errors and (release or initial_scopes or initial_gate != "blocked"):
             raise ValueError(" / ".join(environment_errors))
         if args.dry_run:
             print(json.dumps({
@@ -2128,7 +2322,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 out_rows: list[dict[str, Any]] = []
                 for src in items:
                     rel = f"{subdir}/{src.name}" if subdir else src.name
-                    info = copy_file_verified(src, tmp_dir / rel)
+                    info = copy_file_verified(src, tmp_dir / rel, record_sha256=record_pins.get(src))
                     _verify_picture_copy(pins, src, info)
                     row: dict[str, Any] = {"rel_path": rel, "bytes": info["bytes"], "sha256": info["sha256"]}
                     if probe:
@@ -2148,20 +2342,27 @@ def cmd_stage(args: argparse.Namespace) -> int:
             script_rows = _copy_list(script_inputs, "materials/script")
             caption_rows = _copy_list(caption_inputs, "materials/captions")
             record_rows = _copy_list(record_inputs, "materials/records")
+            if direct:
+                for row in record_rows:
+                    if row["rel_path"] in packet_names:
+                        row["historical_episode"] = True
             audio_rows = _copy_list(audio_inputs, "materials/audio")
 
             # Recheck the bytes that will actually be staged, not just the initial paths.
             packet_paths = [f"materials/records/{p.name}" for p in episodes]
             for row, packet_path in zip(master_rows, packet_paths):
                 row["episode_record"] = packet_path
-                row["generation_records"] = voice_bindings[Path(packet_path).name]
+                name = Path(packet_path).name
+                row["generation_records"] = voice_bindings[name]
+                if name in source_checks:
+                    row["local_source_sha256"] = source_checks[name]
             gate_status, scopes = _gate_status(
                 [tmp_dir / row["rel_path"] for row in qa_rows],
                 [tmp_dir / rel for rel in packet_paths],
                 [tmp_dir / row["rel_path"] for row in master_rows],
                 release=release, force=args.force, covers=[tmp_dir / row["rel_path"] for row in cover_rows],
                 tracked={rel: tmp_dir / rel for rel in planned}, voice_bindings=voice_bindings,
-                asserted=args.gate_status, direct=direct,
+                asserted=args.gate_status, direct=direct, packaged=True, source_checks=source_checks,
             )
             if (gate_status, scopes) != (initial_gate, initial_scopes):
                 raise ValueError("Evidence or required exceptions changed during staging; review the inputs again")
@@ -2257,7 +2458,10 @@ def cmd_stage(args: argparse.Namespace) -> int:
             }
             if direct:
                 delivery_manifest.update(direct_release=True, creator_acceptance=args.creator_acceptance)
-            delivery_manifest["qa_summary"]["creator_override"] = _creator_override(delivery_manifest, scopes)
+            summary = delivery_manifest["qa_summary"]
+            summary["creator_override"] = _creator_override(delivery_manifest, scopes) if release else None
+            if scopes and not release:
+                summary["pending_override"] = _scope_binding(delivery_manifest, scopes)
             dj_name, dm_name = MANIFEST_FILENAMES["delivery_manifest"]
             dj_info = write_json_atomic(tmp_dir / dj_name, delivery_manifest)
             dm_info = write_md_atomic(tmp_dir / dm_name, render_delivery_manifest_md(delivery_manifest))
@@ -2570,7 +2774,7 @@ def main(argv: list[str] | None = None) -> int:
     p_st.add_argument("--qa-dir", default=None, help="Directory of QA receipts/boards")
     p_st.add_argument("--script-dir", default=None, help="Directory of scripts/briefs")
     p_st.add_argument("--captions-dir", default=None, help="Directory of formal .srt/.ass captions")
-    p_st.add_argument("--records-dir", default=None, help="Directory of episode/topic JSON records")
+    p_st.add_argument("--records-dir", default=None, help="Separate directory of shareable JSON and Markdown records. Select episode packets via --episode-json")
     p_st.add_argument("--audio-dir", default=None, help="Optional directory of mastered voice/mix audio")
     p_st.add_argument("--episode-json", action="append", default=[], help="One reviewed packet per --master in order; use distinct filenames")
     p_st.add_argument("--topic-decision", default=None, help="Path to topic-decision.json (extracts metadata + copies to materials/script)")

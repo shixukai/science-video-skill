@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "e7f1c2501c480cb6c4bc21297fd095aeb35e22e7d5802d861540452cd820f3ed",
+      "sha256": "1e65ebe4eb57594cdc96a3a76c1c1243e67773fdbdba1d6cd76f188b68b553b6",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -110,7 +110,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "ffdd927dbf5e82b2603afcb6b00419e7cb616461f6841a027704c16c8c485c3b",
+      "sha256": "c8057712aa681b70a2c7050d5a6517539c2e3f8f1329fb61d55fc6e5ef653bb7",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -185,12 +185,13 @@
     {
       "owner_id": "production",
       "file": "references/review-operations.md",
-      "sha256": "e110a50dd770ef7a4cd3b6cd2763a003c87941574db2bb1431f84d0cf2b7b376",
+      "sha256": "d7c39da2ddf1630b91e12945465fd965c352afdbdacf4deac9f14f8f9b12d4ec",
       "anchors": [
         "review-operations",
         "private-g1-a-experiment",
         "formal-evidence-boundaries",
         "change-evidence",
+        "local-playback-evidence",
         "outstanding-sample-questions",
         "gain-only-comparison",
         "original-engineering-references",
@@ -200,7 +201,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "f24f5bf4c05d04068175a8947668d17d1af76562d38a35dcc37ab74e732a6449",
+      "sha256": "4e42236828e54586aee821cf36f5ce3615e7222f3709bd3f4182e73ca000c4d3",
       "anchors": [
         "delivery-and-manifests",
         "1-scope",
@@ -297,7 +298,7 @@
     {
       "owner_id": "visual",
       "file": "references/art-direction.md",
-      "sha256": "564eb7515a9dffc18cf1878a7218348328b6114c62c31ac2fe6ea3edf8438734",
+      "sha256": "ff3725452686ff5c413a24fb5a675955ad2fa53dcadda3091ec97a4fad986fed",
       "anchors": [
         "professional-art-direction-and-clean-rendering",
         "bright-style-and-premium-materials",
@@ -363,7 +364,7 @@
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "43442064667398ab4d7aa61a3cb5892ddbbc4d2d46b49501c7c0245cf5e048b0",
+      "sha256": "eb06534b9185585a0f03d060fc941a385d846f9d02362985619c93fb787816ad",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",
@@ -409,7 +410,7 @@
     {
       "owner_id": "quality",
       "file": "references/quality-acceptance.md",
-      "sha256": "ead96d98c19c32a6253d89da39b409a5c17a604cb2f228c0a471f97f20699a68",
+      "sha256": "8bfd01f4b31fc7ab0513f1769e330044b18104117834cea32ac5bc070534ebf5",
       "anchors": [
         "quality-acceptance-references-behavior-evidence-and-return-conditions",
         "director-review-system-macro-three-questions-and-two-complete-gates",
@@ -441,7 +442,7 @@
     {
       "owner_id": "realism",
       "file": "references/realistic-production.md",
-      "sha256": "87d39d703172e8e7b2bb9b5fccd90d4071a31d62c4d87ab33ed2c69156090f41",
+      "sha256": "090aedc6ddb3e58132c8576bd92110ce29f7d0de7ca608bfb7023d56248d65ec",
       "anchors": [
         "realistic-production-contract",
         "main-imagery-and-tool-boundaries",
@@ -455,7 +456,7 @@
     {
       "owner_id": "realism",
       "file": "references/realistic-direction.md",
-      "sha256": "9fcc3004b84d08941e4a15e43e81fdb9d2c09854fdc0a5782501b90d0416e2b4",
+      "sha256": "5669b318e3fb40d5b8a1d437a3e93a5d3e06bfe70a4c9808afe2e2c5ae48340a",
       "anchors": [
         "realistic-direction-honest-clear-told-heard-paced-and-finished",
         "use-this-page-by-stage",
@@ -557,7 +558,7 @@
     {
       "owner_id": "engineering",
       "file": "references/visual-gate.md",
-      "sha256": "e9f52611a788ca086721c06b88ed9f25ce3983b68247cf8e203ffbe28d6781e9",
+      "sha256": "54333756f26b8d0de24629a729dfa464e35d505cbeb70963d8a7e6a530194d3b",
       "anchors": [
         "mandatory-visual-review-for-mechanical-3d",
         "before-spending-gpu-time",
@@ -651,7 +652,7 @@
     {
       "owner_id": "tools",
       "file": "references/subagent-orchestration.md",
-      "sha256": "51c5519ff5e4e5d102d46e0d69ac3d4a48a46e1b1fbde84fc5ad72fae4f46df6",
+      "sha256": "962288699fbad938265c70deb79ac28ea5a92e150101228471d69ec568e9bca3",
       "anchors": [
         "video-subagents",
         "roles-and-ownership",

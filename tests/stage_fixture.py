@@ -78,7 +78,7 @@ def upgrade(data,root,schema='canonical'):
  for name in ('captions','editable_project','audio_stems','source_manifest','post_copy'):
   (root/(name+'.txt')).write_text('Synthetic software fixture only')
   d['deliverables'][name]=name+'.txt';qa['reviewed_sha256'][name]=gates.file_digest(root/(name+'.txt'))
- def viewing(scope):return {'file':video,'sha256':sha,'duration':1.0,'ranges':[[0,1.0]],'method':'continuous_playback','playback_speed':1,'watched':True,'heard':True,'reviewer':'synthetic fixture','capability':'synthetic declarations, no actual perception','reviewed_at':'2026-01-01T00:00:00Z','note':'test only, not actual viewing','scope':scope}
+ def viewing(scope):return {'file':video,'sha256':sha,'duration':1.0,'ranges':[[0,1.0]],'method':'continuous_playback','playback_speed':1,'watched':True,'heard':True,'reviewer':'synthetic fixture','capability':'audiovisual playback','reviewed_at':'2026-01-01T00:00:00Z','note':'test only, not actual viewing','scope':scope}
  qa['shotbook']['viewing']=viewing('full_roughcut')
  qa['visual_frames'].update({'failures':[],'viewing':viewing('full_episode'),'independent_of_generation_context':True,'animation':{'status':'pass','reference':'synthetic reference declaration','reference_viewing_note':'test only','scope_note':'test primary chain','viewing':viewing('representative'),'step_ids':steps,'steps':[{'step_id':s,'status':'pass','observed_change':'synthetic declaration','handoff_observed':'synthetic declaration','start':0,'end':1,'representation':'object_state_or_interaction'} for s in steps]}})
  qa['visual_frames']['process_steps']=[{'step_id':s,'status':'pass','evidence':'synthetic current full-episode declaration'} for s in steps]
@@ -102,10 +102,13 @@ def upgrade(data,root,schema='canonical'):
   qa[name]={'status':'pass','reviewer':'synthetic '+name+' context, not an actual reviewer','reviewed_at':'2026-01-01T00:00:00Z','note':'synthetic declared internal review only','evidence':'synthetic script/media fixture','reviewed_step_ids':steps[:],'review_scope':'final_export' if final else 'plan'}
   if name.startswith('expression'):qa[name]['expression_card_ids']=[card['id'] for card in alignment['expression_cards']]
   if final:qa[name].update(scope='full_episode',media_sha256=sha,independent_of_generation_context=True,actual_information_only=True)
- presented={'status':'pass','basis':'presented_work_only','reviewer_kind':'agent','visual_review_capable':True,'audio_review_capable':True,'viewing':viewing('full_episode'),'responsibilities':{role:{'status':'pass','reviewer':'synthetic '+role+' context','capability':'synthetic, no actual perception','evidence':'test only'} for role in ('explanation','expression')},'understanding_goals':{goal:{'status':'pass','evidence':'synthetic condition evidence'} for goal in gates.UNDERSTANDING_GOALS},'steps':[{'step_id':step['id'],'status':'pass','start':0,'end':1,'shot_ids':step['shot_ids'],'prerequisites_observed':'synthetic premise','relation_observed':'synthetic relation','derivation_observed':'synthetic derivation','boundary_observed':'synthetic boundary','visual_evidence':'synthetic observation','narration_evidence':'synthetic spoken inference','audio_visual_coherence':'synthetic coherent relation','unpresented_assumptions':[],'referent_evidence':{'object':'synthetic visual mapping'}} for coverage in alignment['coverage'] for step in gates.relation_steps(coverage)]}
+ presented={'status':'pass','basis':'presented_work_only','reviewer_kind':'agent','visual_review_capable':True,'audio_review_capable':True,'viewing':viewing('full_episode'),'responsibilities':{role:{'status':'pass','reviewer':'synthetic '+role+' context','capability':'audiovisual playback','evidence':'test only'} for role in ('explanation','expression')},'understanding_goals':{goal:{'status':'pass','evidence':'synthetic condition evidence'} for goal in gates.UNDERSTANDING_GOALS},'steps':[{'step_id':step['id'],'status':'pass','start':0,'end':1,'shot_ids':step['shot_ids'],'prerequisites_observed':'synthetic premise','relation_observed':'synthetic relation','derivation_observed':'synthetic derivation','boundary_observed':'synthetic boundary','visual_evidence':'synthetic observation','narration_evidence':'synthetic spoken inference','audio_visual_coherence':'synthetic coherent relation','unpresented_assumptions':[],'referent_evidence':{'object':'synthetic visual mapping'}} for coverage in alignment['coverage'] for step in gates.relation_steps(coverage)]}
  for name in ('explanation_review','expression_review'):
   qa[name].update(copy.deepcopy(presented))
   qa[name].pop('responsibilities',None)
+  qa[name]['viewing']['reviewer']=qa[name]['reviewer']
+ for row in presented['responsibilities'].values():
+  row.update(viewing=dict(viewing('full_episode'),reviewer=row['reviewer']),independent_of_generation_context=True)
  if schema=='coverage':
   qa['comprehension']['logic_review']={'status':'pass','basis':'paper_logic','reviewer':'synthetic','capability':'test only','evidence':'synthetic paper logic'}
   qa['comprehension']['internal_review']=presented
@@ -126,7 +129,7 @@ def upgrade(data,root,schema='canonical'):
   view=parent['viewing'];channels=('frame','caption','voiceover','cover') if gate=='G5' else ('frame','caption','voiceover')
   qa['presentation_text'][gate]={'status':'pass','media_sha256':view['sha256'],'inventory_sha256':gates.digest(d['presentation_text']),'actual_media_inspected':True,'channel_reviews':{surface:{'status':'pass','item_ids':[surface] if surface in ('voiceover','caption') else [],'observation':'synthetic declaration only','evidence':'test only'} for surface in channels},'protected_notices_review':'synthetic no obligations declared; not actual rights acceptance','sources':{'voiceover':{'file':'script.txt','sha256':d['narration']['script_sha256']},'caption':{'file':d['deliverables']['captions'],'sha256':qa['reviewed_sha256']['captions']}},'cover_files':[{'file':d['deliverables'][key],'sha256':qa['reviewed_sha256'][key]} for key in ('cover_3_4','cover_4_3')],'evidence':'synthetic only; not actual media inspection'}
   shots=d['shots']
-  qa['audio']['continuity'][gate]={'status':'pass','media_sha256':view['sha256'],'audio_sha256':d['narration']['audio_sha256'],'plan_sha256':gates.digest(d['narration']['delivery_plan']),'method':'normal_speed_continuous_listening','actually_heard':True,'reviewer':'synthetic software fixture','capability':'synthetic declarations; no actual perception','evidence':'test only','ranges':copy.deepcopy(view['ranges']),'criteria':{key:{'status':'pass','observation':'synthetic declared stable '+key,'evidence':'test only'} for key in ('tone','rhythm','speech_rate','loudness','joins')},'transitions':[{'from_shot':a['id'],'to_shot':b['id'],'at':b['shotbook']['start'],'listen_range':[0,1],'status':'pass','observation':'synthetic declared continuity','evidence':'test only'} for a,b in zip(shots,shots[1:])]}
+  qa['audio']['continuity'][gate]={'status':'pass','media_sha256':view['sha256'],'audio_sha256':d['narration']['audio_sha256'],'plan_sha256':gates.digest(d['narration']['delivery_plan']),'method':'normal_speed_continuous_listening','actually_heard':True,'reviewer':'synthetic software fixture','capability':'audiovisual playback','evidence':'test only','ranges':copy.deepcopy(view['ranges']),'criteria':{key:{'status':'pass','observation':'synthetic declared stable '+key,'evidence':'test only'} for key in ('tone','rhythm','speech_rate','loudness','joins')},'transitions':[{'from_shot':a['id'],'to_shot':b['id'],'at':b['shotbook']['start'],'listen_range':[0,1],'status':'pass','observation':'synthetic declared continuity','evidence':'test only'} for a,b in zip(shots,shots[1:])]}
  # Declarations for compatibility tests only; no perceptual acceptance is made.
  policy=json.loads((Path(gates.__file__).resolve().parents[1]/'config/production-policy.json').read_text())['subject_motion']
  for gate,parent in (('G2',qa['shotbook']),('G3',qa['visual_frames']['animation']),('G5',qa['visual_frames'])):
@@ -181,3 +184,51 @@ def overlay_fixture(d, root):
   data={'schema_version':1,'status':'pass','stage':gate,'media_sha256':view['sha256'],'inventory_sha256':gates.digest(d['presentation_text']),'time_range':[0,view['duration']],'method':'actual_output_and_sources','actual_output_inspected':True,'reviewer':'synthetic software fixture, no actual reviewer','observation':'Synthetic structural fixture; no actual perception or source completeness claim','zones':sorted(ZONES),'unknown_overlays':[],'sources':[{'id':'synthetic-source','kind':'caption',**r['sources']['caption']}],'observed':observations,'cover_sha256':[x['sha256'] for x in r['cover_files']]}
   filename='overlay-'+gate+'-'+gates.digest(data)+'.json';(root/filename).write_text(json.dumps(data))
   r['overlay_evidence']={'file':filename,'sha256':gates.file_digest(root/filename)}
+
+
+def technical_packet(root, plan, checker, *, three_shots=False, prior=False):
+ """Build a complete standalone packet for CLI and stage tests. No real approval."""
+ import hashlib, subprocess
+ def ff(args):
+  subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-y',*args],check=True)
+ ff(['-f','lavfi','-i','color=c=blue:s=1080x1440:r=2','-f','lavfi','-i','anullsrc=r=48000:cl=mono','-t','1','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',str(root/'v.mp4')])
+ for name,size in [('p.png','48x64'),('l.png','64x48')]:
+  ff(['-f','lavfi','-i',f'color=c=blue:s={size}','-frames:v','1','-threads','1',str(root/name)])
+ if three_shots:
+  # Both masters use the same voice asset and timebase. Only frame 8 changes.
+  frame_filter = "drawbox=0:0:10:10:red:fill:enable='eq(n,8)'" if prior else "null"
+  ff(['-f','lavfi','-i','color=c=blue:s=1080x1440:r=10','-f','lavfi','-i','anullsrc=r=48000:cl=mono',
+      '-t','1','-vf',frame_filter,'-g','1','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',str(root/'master.mp4')])
+ x=copy.deepcopy(plan)
+ x['assets']=[{'id':'A1','kind':'simulation','source':'original synthetic software test fixture','creator':'test harness','file':'v.mp4','rights':{'status':'cleared','evidence':'generated in this isolated test; not an episode','scope':'local software tests only'},'disclosure':'synthetic test fixture, not real footage'}]
+ x['assets'].append({'id':'VOICE','kind':'audio','source':'synthetic audio-stream fixture, not recorded speech','creator':'test harness','file':'v.mp4','rights':{'status':'cleared','evidence':'generated in this isolated test','scope':'local software tests only'}})
+ x['narration']={'language':'zh-CN','status':'ready','voice_type':'synthetic','asset_id':'VOICE','disclosure':'Synthetic test declaration only; not actual spoken narration','series_sample_reference':'software fixture only; no sample was shared'}
+ x['shots']=[{'id':'SH1','claim_ids':['C1'],'asset_ids':['A1'],'visual_note':'software fixture only'}]
+ x['deliverables']={'video':'v.mp4','cover_3_4':'p.png','cover_4_3':'l.png'}
+ x['qa']={k:{'status':'pass','note':'test fixture value; no human visual/science approval claimed'} for k in checker.REVIEW_KEYS}
+ if three_shots:x['deliverables']['video']='master.mp4'
+ x['qa']['narration']['review_scope']='final_export'
+ x['qa']['comprehension']={'status':'editor_reviewed','note':'software fixture declaration only; no real audience understanding verified','audience_feedback_reference':''}
+ x['qa']['mobile_preview'].update({'review_scope':'target_platform','surface':'desktop_platform_preview','platform':'synthetic test fixture','account':'no real account or platform accessed'})
+ x['qa']['mobile_preview']['reviewed_metadata_sha256']=checker.platform_metadata_sha256(x,x['qa']['mobile_preview'])
+ x['qa']['reviewed_sha256']={k:hashlib.sha256((root/f).read_bytes()).hexdigest() for k,f in x['deliverables'].items()}
+ for asset in x['assets']:asset['sha256']=hashlib.sha256((root/asset['file']).read_bytes()).hexdigest()
+ x['narration']['audio_sha256']=hashlib.sha256((root/'v.mp4').read_bytes()).hexdigest()
+ x['shots'][0]['shotbook']={'start':0,'end':1,'subject':'test shape','action':'hold','framing':'wide','claim_support':'fixture only','motion_purpose':'static comparison; no decorative motion','beats':[{'at':0,'trigger_words':'fixture','attention_subject':'test shape','action':'hold'}],'candidates':[{'source':'synthetic fixture','viewing_note':'fixture declaration only','decision_reason':'isolated test input','selected':True,'asset_id':'A1','source_interval':'full'}],'alternatives_note':'one generated fixture for deterministic tests','keyframe_review':{'status':'pass','file':'p.png','sha256':hashlib.sha256((root/'p.png').read_bytes()).hexdigest(),'note':'fixture only, no human review'}}
+ x['shots'][0]['shotbook']['visual_logic']={'review_scope':'final_export','orientation':{'applicable':False,'reason':'synthetic solid shape; no handedness or functional structure'},'graphics':[],'no_graphics_reason':'synthetic solid color contains no arrows or leaders'}
+ x['qa']['shotbook']={'status':'pass','reviewed_sha256':checker.shotbook_sha256(x),'note':'software fixture declaration only, no actual audiovisual review'}
+ for key in ('opening','ending'):x['topic_alignment'][key]['shot_ids']=['SH1']
+ for record in x['topic_alignment']['coverage']:record['shot_ids']=['SH1']
+ x['qa']['topic_alignment']={'status':'pass','reviewer_role':'independent',**{key:{'status':'pass','note':'synthetic fixture declaration; no media review claimed','evidence':'synthetic fixture only'} for key in ('opening_title','opening_voiceover','coverage','ending')}}
+ x['qa']['topic_alignment']['opening_voiceover'].update(review_scope='final_export',heard_question='synthetic question declaration only',heard_answer_route='synthetic answer declaration only')
+ x['qa']['topic_alignment']['reviewed_sha256']=checker.topic_review_sha256(x)
+ if three_shots:
+  x['shots']=[dict(copy.deepcopy(x['shots'][0]),id=f'SH{i+1}') for i in range(3)]
+  for i,shot in enumerate(x['shots']):
+   shot['shotbook']['beats'][0]['at']=i/3
+  x['topic_alignment']['ending']['shot_ids']=['SH3']
+  x['topic_alignment']['coverage'][-1]['shot_ids']=['SH2','SH3']
+ x=upgrade(x,root)
+ x['qa']['shotbook']['reviewed_sha256']=checker.shotbook_sha256(x)
+ x['qa']['topic_alignment']['reviewed_sha256']=checker.topic_review_sha256(x)
+ return x

@@ -64,13 +64,6 @@ FAKE_AUTHORITY_RE = re.compile(
     r"\b(?:harvard|stanford|mit|nasa|oxford)\s+(?:experts?|professors?|scientists?|researchers?)\b)",
     re.IGNORECASE,
 )
-COLD_METHODS = (
-    "normal_speed_continuous_av",
-    "continuous_playback",
-    "frame_and_audio_inspection",
-    "separated_av_inspection",
-    "segmented_av_inspection",
-)
 CLICKBAIT_HOOK_RE = re.compile(
     r"(?:竟能?[^，。！？\n]{1,12}[，,][^，。！？\n]{0,14}怎么(?:做到的|回事)|"
     r"明明[^，。！？\n]{1,10}却[^，。！？\n]{1,10}[，,][^，。！？\n]{0,14}怎么(?:做到的|回事)|"
@@ -775,7 +768,8 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
                 need(False, "after blind playback, compare the actual candidate boards; different text is not proof")
     need(cold.get("status") in ("pass", "passed"), "cold two-second test failed/unreviewed")
     need(cold.get("context") == "cold_view", "cold two-second test must be a first view without script/package context")
-    need(cold.get("method") in COLD_METHODS, "actual audiovisual cold inspection required")
+    from review_playback import continuous_av
+    need(continuous_av(cold), "actual audiovisual cold inspection required")
     need(cold.get("actually_watched") is True and cold.get("actually_heard") is True,
          "cold test must actually watch and hear the bound file")
     # The 2 s fields record first-view observations, not sentence completion.

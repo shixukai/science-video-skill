@@ -800,20 +800,10 @@ def check_voice_segments(narration, root, *, cloud=False, cloud_language="Chines
              "assembled duration must equal complete ordered source durations; cuts/gaps unsupported")
 
     review = obj(narration.get("source_listen_review"))
-    listen_methods = (
-        "continuous_playback", "normal_speed_continuous_listening",
-        "frame_and_audio_inspection", "separated_av_inspection", "segmented_av_inspection",
-        "local_audio_inspection", "separated_audio_inspection",
-        "local_audio_review", "digital_audio_inspection",
-    )
-    method = review.get("method")
-    speed = review.get("playback_speed")
-    if method == "continuous_playback":
-        speed_ok = speed == 1 and not isinstance(speed, bool)
-    else:
-        speed_ok = speed is None or (number(speed) and speed > 0)
+    from review_playback import continuous
+    speed_ok = continuous(review, audio=True)
     need(review.get("status") == "pass" and review.get("scope") == "assembled_voice_track"
-         and review.get("heard") is True and method in listen_methods and speed_ok,
+         and review.get("heard") is True and speed_ok,
          "ready segmented narration requires actual boundary audio inspection")
     need(review.get("file") == output_ref.get("file") and review.get("sha256") == output_ref.get("sha256"),
          "boundary listening must bind current assembled audio")

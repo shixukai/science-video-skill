@@ -90,7 +90,8 @@ def validate_realism(checks, shot_ids, phase):
                         and meaningful(exception.get('reason')),
                         label + ' nonrealistic full-frame shot needs explicit per-shot user exception')
             checks.evidence(exception.get('user_evidence'), label + ' per-shot user authorization')
-    if phase == 'full':
+    from scene_context_guard import sample_required
+    if phase == 'full' and sample_required(data):
         from render_gate import stamp
         animation = checks.record('visual_frames.animation')
         view = checks.viewing(animation.get('viewing'), 'realism continuous sample', 'representative')

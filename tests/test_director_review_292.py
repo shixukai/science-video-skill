@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""2.9.2 Director Review System (导演看片制) regression tests covering all 4 reforms."""
+"""2.10.0 Director Review System (导演看片制) regression tests covering all 4 reforms."""
 import json
 from pathlib import Path
 import sys
@@ -26,14 +26,14 @@ class DirectorReview292Tests(unittest.TestCase):
         cls.reviewer_toml = (ROOT / "agents/video_reviewer.toml").read_text(encoding="utf-8")
         cls.animator_toml = (ROOT / "agents/video_animator.toml").read_text(encoding="utf-8")
 
-    def test_skill_293_retains_director_review_292_and_policy_172(self):
-        self.assertEqual(self.profile["version"], "2.9.3")
-        self.assertEqual(self.policy["version"], "1.7.2")
+    def test_current_director_review_versions(self):
+        self.assertEqual(self.profile["version"], "2.10.0")
+        self.assertEqual(self.policy["version"], "1.8.0")
         ops = self.policy["review_operations"]
-        self.assertEqual(ops["slimmed_gate_policy"], "2.9.2_director_review")
+        self.assertEqual(ops["slimmed_gate_policy"], "2.10.0_director_review")
         self.assertEqual(ops["review_cadence"], "two_gate_director_review")
         dr = self.policy["director_review"]
-        self.assertEqual(dr["policy_version"], "2.9.2")
+        self.assertEqual(dr["policy_version"], "2.10.0")
         self.assertEqual(dr["cadence"], "two_gate_director_review")
 
     def test_reform_1_macro_three_questions_first_and_no_microscope_hunting(self):

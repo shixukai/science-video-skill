@@ -2,7 +2,7 @@
 """Regression checks; generated media are synthetic software fixtures, never an episode."""
 import copy, hashlib, importlib.util, json, subprocess, tempfile, unittest
 from pathlib import Path
-from stage_fixture import upgrade, refresh, attach_topic_selection_fixture
+from stage_fixture import upgrade, refresh, attach_topic_selection_fixture, technical_packet
 PROJECT=Path(__file__).resolve().parents[1]
 p=PROJECT/'scripts/check_episode.py'
 spec=importlib.util.spec_from_file_location('checks',p); mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
@@ -65,38 +65,34 @@ class EpisodePacketRegressionTests(unittest.TestCase):
    x=copy.deepcopy(plan);x['claims'][0]['source_ids']=['missing'];test('reject broken scientific source',x,root,'plan','source_ids')
    x=copy.deepcopy(plan);x['assets'][1]['disclosure']='';test('require simulation disclosure',x,root,'plan','disclosure required')
    test('pending plan cannot pass delivery',plan,root,'delivery','rights not cleared')
-   def ff(args):
-    subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-y',*args],check=True)
-   ff(['-f','lavfi','-i','color=c=blue:s=1080x1440:r=2','-f','lavfi','-i','anullsrc=r=48000:cl=mono','-t','1','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',str(root/'v.mp4')])
-   for name,size in [('p.png','48x64'),('l.png','64x48')]:
-    ff(['-f','lavfi','-i',f'color=c=blue:s={size}','-frames:v','1','-threads','1',str(root/name)])
-   x=copy.deepcopy(plan)
-   x['assets']=[{'id':'A1','kind':'simulation','source':'original synthetic software test fixture','creator':'test harness','file':'v.mp4','rights':{'status':'cleared','evidence':'generated in this isolated test; not an episode','scope':'local software tests only'},'disclosure':'synthetic test fixture, not real footage'}]
-   x['assets'].append({'id':'VOICE','kind':'audio','source':'synthetic audio-stream fixture, not recorded speech','creator':'test harness','file':'v.mp4','rights':{'status':'cleared','evidence':'generated in this isolated test','scope':'local software tests only'}})
-   x['narration']={'language':'zh-CN','status':'ready','voice_type':'synthetic','asset_id':'VOICE','disclosure':'Synthetic test declaration only; not actual spoken narration','series_sample_reference':'software fixture only; no sample was shared'}
-   x['shots']=[{'id':'SH1','claim_ids':['C1'],'asset_ids':['A1'],'visual_note':'software fixture only'}]
-   x['deliverables']={'video':'v.mp4','cover_3_4':'p.png','cover_4_3':'l.png'}
-   x['qa']={k:{'status':'pass','note':'test fixture value; no human visual/science approval claimed'} for k in mod.REVIEW_KEYS}
-   x['qa']['narration']['review_scope']='final_export'
-   x['qa']['comprehension']={'status':'editor_reviewed','note':'software fixture declaration only; no real audience understanding verified','audience_feedback_reference':''}
-   x['qa']['mobile_preview'].update({'review_scope':'target_platform','surface':'desktop_platform_preview','platform':'synthetic test fixture','account':'no real account or platform accessed'})
-   x['qa']['mobile_preview']['reviewed_metadata_sha256']=mod.platform_metadata_sha256(x,x['qa']['mobile_preview'])
-   x['qa']['reviewed_sha256']={k:hashlib.sha256((root/f).read_bytes()).hexdigest() for k,f in x['deliverables'].items()}
-   for asset in x['assets']:asset['sha256']=hashlib.sha256((root/asset['file']).read_bytes()).hexdigest()
-   x['narration']['audio_sha256']=hashlib.sha256((root/'v.mp4').read_bytes()).hexdigest()
-   x['shots'][0]['shotbook']={'start':0,'end':1,'subject':'test shape','action':'hold','framing':'wide','claim_support':'fixture only','motion_purpose':'static comparison; no decorative motion','beats':[{'at':0,'trigger_words':'fixture','attention_subject':'test shape','action':'hold'}],'candidates':[{'source':'synthetic fixture','viewing_note':'fixture declaration only','decision_reason':'isolated test input','selected':True,'asset_id':'A1','source_interval':'full'}],'alternatives_note':'one generated fixture for deterministic tests','keyframe_review':{'status':'pass','file':'p.png','sha256':hashlib.sha256((root/'p.png').read_bytes()).hexdigest(),'note':'fixture only, no human review'}}
-   x['shots'][0]['shotbook']['visual_logic']={'review_scope':'final_export','orientation':{'applicable':False,'reason':'synthetic solid shape; no handedness or functional structure'},'graphics':[],'no_graphics_reason':'synthetic solid color contains no arrows or leaders'}
-   x['qa']['shotbook']={'status':'pass','reviewed_sha256':mod.shotbook_sha256(x),'note':'software fixture declaration only, no actual audiovisual review'}
-   for key in ('opening','ending'):x['topic_alignment'][key]['shot_ids']=['SH1']
-   for record in x['topic_alignment']['coverage']:record['shot_ids']=['SH1']
-   x['qa']['topic_alignment']={'status':'pass','reviewer_role':'independent',**{key:{'status':'pass','note':'synthetic fixture declaration; no media review claimed','evidence':'synthetic fixture only'} for key in ('opening_title','opening_voiceover','coverage','ending')}}
-   x['qa']['topic_alignment']['opening_voiceover'].update(review_scope='final_export',heard_question='synthetic question declaration only',heard_answer_route='synthetic answer declaration only')
-   x['qa']['topic_alignment']['reviewed_sha256']=mod.topic_review_sha256(x)
-   x=upgrade(x,root)
-   x['qa']['shotbook']['reviewed_sha256']=mod.shotbook_sha256(x)
-   x['qa']['topic_alignment']['reviewed_sha256']=mod.topic_review_sha256(x)
+   x=technical_packet(root,plan,mod)
    test('valid technical fixture dimensions and full decode',x,root,'delivery')
    test('G5 shares actual full-episode checks',x,root,'G5')
+   y=copy.deepcopy(x)
+   y['qa']['visual_frames']['animation']={}
+   refresh(y)
+   del y['qa']['gates']['G3'], y['qa']['visual_frames']['animation']
+   self.assertEqual(mod.check(y,root,'delivery')[0], [], 'no representative risk through delivery')
+   for path, hold in (('audio.continuity.G3', dict(status='failed', blockers=['open'])),
+                      ('presentation_text.G3', dict(status='failed', blockers=['open'])),
+                      ('gates.G2', dict(missing_evidence=True)), ('gates.G5', dict(missing_evidence=True)),
+                      ('shotbook.viewing',dict(capability='仅画面，无音频能力')),
+                      ('expression_review',dict(watched=False)),
+                      ('visual_frames',dict(animation=dict(subject_motion=dict(object_result_review=dict(status='failed'))))),
+                      ('shotbook.viewing', dict(capability='未听')), ('visual_frames.viewing', dict(capability='未听'))):
+    with self.subTest(path=path):
+     candidate=copy.deepcopy(y)
+     row=candidate['qa']
+     for key in path.split('.'): row=row[key]
+     row.update(hold)
+     self.assertIn('qa.'+path,str(mod.check(candidate,root,'delivery')[0]))
+   y['qa']['visual_frames']['viewing'].update(capability='实看实听',note='未听到旁白爆音，接缝自然')
+   self.assertEqual(mod.check(y,root,'delivery')[0], [])
+   y['qa']['explanation_review']['viewing'].update(method='segmented_av_inspection',playback_speed=2)
+   test('delivery rejects diagnostic lane',y,root,'delivery','continuous 1x playback')
+   y=copy.deepcopy(x)
+   y['qa']['audio']['continuity']['G5']['method']='digital_audio_inspection'
+   test('release rejects offline audio',y,root,'publish_ready','actual complete audio inspection')
    test('G6 shares complete delivery/platform checks',x,root,'G6')
    test('G7 requires matching publication record after delivery',x,root,'G7')
    y=copy.deepcopy(x);y['qa']['topic_alignment']['status']='fail';test('G5 cannot bypass explicit topic failure',y,root,'G5','actual editorial/independent topic review required')
@@ -151,7 +147,7 @@ class EpisodePacketRegressionTests(unittest.TestCase):
    y=copy.deepcopy(x);y['shots'][0]['shotbook']['keyframe_review']['sha256']='0'*64;test('keyframe replacement invalidates review',y,root,'delivery','stale keyframe')
    y=copy.deepcopy(x);y['narration']['audio_sha256']='0'*64;test('audio change needs realignment',y,root,'delivery','audio changed or unbound')
    y=copy.deepcopy(x);y['shots'][0]['shotbook']['beats'][0]['action']='changed';test('beat changes invalidate audiovisual approval',y,root,'delivery','stale audio/shotbook')
-   y=copy.deepcopy(x);y['qa']['shotbook']['status']='pending';test('unseen audiovisual sample cannot pass',y,root,'delivery','actual representative audiovisual review')
+   y=copy.deepcopy(x);y['qa']['shotbook']['status']='pending';test('unseen audiovisual sample cannot pass',y,root,'delivery','actual full voiced roughcut review')
    y=copy.deepcopy(x);y['shots'][0]['shotbook']['beats']=[];test('silent shot needs purpose',y,root,'delivery','silence_reason')
    y['shots'][0]['shotbook']['silence_reason']='hold for visual observation';y['qa']['shotbook']['reviewed_sha256']=mod.shotbook_sha256(y);y['qa']['topic_alignment']['reviewed_sha256']=mod.topic_review_sha256(y);test('accept documented silent observation',y,root,'delivery')
    y=copy.deepcopy(x);y['shots'][0]['shotbook']['end']=2;y['qa']['shotbook']['reviewed_sha256']=mod.shotbook_sha256(y);test('reject shot beyond actual export',y,root,'delivery','exceeds actual video duration')
