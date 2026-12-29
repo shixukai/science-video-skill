@@ -195,18 +195,26 @@ def validate_opening_review(checks):
                 need(False, label + " evidence must be readable original review text")
         for flag in ("actually_watched", "actually_heard"):
             need(type(source.get(flag)) is bool, label + " " + flag + " must describe this source's actual capability/coverage")
+        av_methods = (
+            "normal_speed_continuous_av", "continuous_playback",
+            "frame_and_audio_inspection", "separated_av_inspection", "segmented_av_inspection",
+        )
+        audio_methods = av_methods + (
+            "normal_speed_continuous_listening", "local_audio_inspection",
+            "separated_audio_inspection", "local_audio_review", "digital_audio_inspection",
+        )
         if "cover_question" in selected:
             need(source.get("actually_watched") is True and source.get("method") in (
-                 "actual_cover_inspection", "normal_speed_continuous_av"), label + " actual cover inspection required")
+                 "actual_cover_inspection", *av_methods), label + " actual cover inspection required")
         if selected & {"spoken_question", "answer_route", "visual_handoff"}:
-            need(source.get("actually_heard") is True and source.get("method") in (
-                 "normal_speed_continuous_listening", "normal_speed_continuous_av"), label + " actual normal-speed continuous listening required")
+            need(source.get("actually_heard") is True and source.get("method") in audio_methods,
+                 label + " actual audio inspection required")
             source_range = span(source.get("range_s"), label + " actual coverage", viewed)
             for item, target in (("spoken_question", question), ("answer_route", answer), ("visual_handoff", transition)):
                 if item in selected and source_range and target:
                     need(source_range[0] <= target[0] and source_range[1] >= target[1], label + " actual range does not cover " + item)
         if "visual_handoff" in selected:
-            need(source.get("actually_watched") is True and source.get("method") == "normal_speed_continuous_av",
-                 label + " actual normal-speed continuous visual handoff review required")
+            need(source.get("actually_watched") is True and source.get("method") in av_methods,
+                 label + " actual visual handoff inspection required")
     required_items = REVIEW_ITEMS if cover_keys(data) else REVIEW_ITEMS - {"cover_question"}
     need(covered == required_items, "sources must explicitly cover all opening items applicable to this scope; general praise is insufficient")

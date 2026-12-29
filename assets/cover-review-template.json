@@ -27,7 +27,8 @@
       "actual_export_opened": false,
       "baseline_compared": false,
       "layout_kind": "independent_cover_scene",
-      "style": "detailed_2d_nature",
+      "style": "",
+      "style_note": "Required route-matched cover style: 'controlled_3d' (or 'controlled_3d_realistic') for controlled_3d episodes; 'detailed_2d_nature' for 2D episodes. Never mislabel 3D covers as detailed_2d_nature.",
       "title_position": "upper_left",
       "typography": {
         "spec_version": "cover-typography-locked-v1",
@@ -108,7 +109,8 @@
       "actual_export_opened": false,
       "baseline_compared": false,
       "layout_kind": "independent_cover_scene",
-      "style": "detailed_2d_nature",
+      "style": "",
+      "style_note": "Required route-matched cover style: 'controlled_3d' (or 'controlled_3d_realistic') for controlled_3d episodes; 'detailed_2d_nature' for 2D episodes. Never mislabel 3D covers as detailed_2d_nature.",
       "title_position": "upper_left",
       "typography": {
         "spec_version": "cover-typography-locked-v1",

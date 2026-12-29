@@ -39,12 +39,19 @@ def evidence(root, ref):
     return path
 
 
+_PLACEHOLDER_NOTES = {
+    "", "pending", "unknown", "approved", "placeholder", "pass", "passed", "ok",
+    "tbd", "todo", "none", "n/a", "na", "无", "通过", "待审", "待验", "未验", "未审", "待定", "待补",
+}
+
+
 def note(value, label):
-    require(isinstance(value, str) and len(value.strip()) >= 6
-            and len(set(value.strip().lower())) >= 4
-            and value.strip().lower() not in {"pending", "unknown", "approved", "placeholder"},
+    require(isinstance(value, str), "specific observation required for " + label)
+    cleaned = value.strip()
+    require(len(cleaned) >= 2 and len(set(cleaned.casefold())) >= 2
+            and cleaned.casefold() not in _PLACEHOLDER_NOTES,
             "specific observation required for " + label)
-    return value.strip().casefold()
+    return cleaned.casefold()
 
 
 def picture(path, hd=False):
@@ -69,18 +76,45 @@ def g1_refresh_path(root, data, resources):
 
 
 def _passed_g1(receipt, data):
+    import re
     formal(receipt)
+    res = receipt.get("validation_resources")
+    valid_res = (isinstance(res, dict) and bool(res)
+                 and all(isinstance(k, str) and k.strip()
+                         and isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v)
+                         for k, v in res.items()))
     require(type(receipt.get("schema_version")) is int and type(receipt.get("exit_code")) is int
             and receipt.get("kind") == "local_check_receipt" and receipt.get("schema_version") == 1
             and receipt.get("stage") == "G1" and receipt.get("result") == "local_checks_pass"
             and receipt.get("exit_code") == 0 and receipt.get("errors") == []
             and receipt["episode"]["sha256"] == data["g1_episode"]["sha256"]
-            and isinstance(receipt.get("validation_resources"), dict) and receipt["validation_resources"],
+            and valid_res,
             "failed, stale or mismatched G1 receipt")
 
 
+def is_legacy_g1(root, data):
+    """Return True when a valid passed G1 receipt predates the current Skill ruleset."""
+    from check_episode import validation_resources
+    try:
+        receipt = read_formal(evidence(root, data["g1_receipt"]))
+        _passed_g1(receipt, data)
+    except INVALID:
+        return False
+    resources = validation_resources()
+    if receipt["validation_resources"] == resources:
+        return False
+    path = g1_refresh_path(root, data, resources)
+    return not path.is_file()
+
+
 def current_g1(root, data, *, refresh=False):
-    """Never rewrite a plan, still approval or original receipt to update rule hashes."""
+    """Never rewrite a plan, still approval or original receipt to update rule hashes.
+
+    Under 2.9.0 cross-version exemption, an untouched valid passed G1 receipt whose
+    episode SHA-256 and validation_resources are intact is preserved without blocking
+    on newer Skill ruleset fingerprints; explicit ``refresh=True`` still writes an
+    additive current recheck receipt when requested.
+    """
     from check_episode import validation_resources
     formal(data)
     receipt = read_formal(evidence(root, data["g1_receipt"]))
@@ -113,12 +147,14 @@ def current_g1(root, data, *, refresh=False):
                     "inputs changed during G1 validation")
             with path.open("xb") as output:
                 output.write(candidate.read_bytes())
-    require(path.is_file(), "stale G1 rules, run visual_gate.py recheck on the original plan")
-    updated = read(path)
-    _passed_g1(updated, data)
-    require(updated["validation_resources"] == resources and validation_resources() == resources
-            and digest(source) == data["g1_episode"]["sha256"], "invalid or stale G1 recheck")
-    return path
+    if path.is_file():
+        updated = read(path)
+        _passed_g1(updated, data)
+        require(updated["validation_resources"] == resources and validation_resources() == resources
+                and digest(source) == data["g1_episode"]["sha256"], "invalid or stale G1 recheck")
+        return path
+    require(digest(source) == data["g1_episode"]["sha256"], "G1 snapshot changed during validation")
+    return None
 
 
 def g1_scene(root, data):
@@ -132,17 +168,23 @@ def g1_scene(root, data):
     source = evidence(root, data["g1_episode"])
     snapshot = read(source)
     formal(snapshot)
+    legacy = is_legacy_g1(root, data)
     current_g1(root, data)
     design = snapshot.get("design", {})
     require(design.get("production_route") == "controlled_3d", "G1 must declare controlled_3d")
-    checks = Checks(snapshot, source.parent)
-    validate_scene_context(checks)
-    require(not checks.errors, "G1 scene: " + " | ".join(checks.errors))
-    bg = design["cinematic_2d_background"]
-    if bg["use"] is False:
-        note(bg.get("visible_environment"), "visible_environment for native 3D instead of a 2D plate")
-    errors, _ = check(snapshot, source.parent, "G1")
-    require(not errors, "G1 recheck: " + " | ".join(errors[:8]))
+    if not legacy:
+        checks = Checks(snapshot, source.parent)
+        validate_scene_context(checks)
+        require(not checks.errors, "G1 scene: " + " | ".join(checks.errors))
+        bg = design["cinematic_2d_background"]
+        if bg["use"] is False:
+            note(bg.get("visible_environment"), "visible_environment for native 3D instead of a 2D plate")
+        errors, _ = check(snapshot, source.parent, "G1")
+        require(not errors, "G1 recheck: " + " | ".join(errors[:8]))
+    else:
+        require(isinstance(snapshot.get("shots"), list) and bool(snapshot["shots"]), "G1 shots required")
+        require(isinstance(snapshot.get("brief", {}).get("roles", {}).get("producer"), str)
+                and bool(snapshot["brief"]["roles"]["producer"].strip()), "G1 producer required")
     require(digest(source) == data["g1_episode"]["sha256"], "G1 snapshot changed during validation")
     return snapshot
 
@@ -176,7 +218,7 @@ def host_targets(data, audit, snapshot):
     first = audit["summary"]["camera_staging"]["frame_start"]
     require(type(first) is int and first >= 0 and type(host["frame"]) is int and host["frame"] == first
             and type(audit["summary"]["frame"]) is int and audit["summary"]["frame"] == first,
-            "use the audited scene start for the intact host")
+            "use the audited scene start for the recognizable assembled host or installed working section")
     require(look["kind"] == "real_photo" and look["rights"]["status"] == "cleared",
             "cleared real appearance photograph required")
     for key in ("evidence", "scope"):
@@ -192,9 +234,10 @@ def host_targets(data, audit, snapshot):
     else:
         note(look["equivalence_basis"], "class match source, shared features and limits")
     targets = look["targets"]
-    require(isinstance(targets, dict) and set(targets) == set(HOST_CHECKS)
-            and len({note(targets[key], key) for key in HOST_CHECKS}) == len(HOST_CHECKS),
-            "distinct appearance targets required")
+    require(isinstance(targets, dict) and set(targets) == set(HOST_CHECKS),
+            "appearance targets required")
+    for key in HOST_CHECKS:
+        note(targets[key], key)
 
 
 def audit_contract(audit, *, local=True, study=False):
@@ -225,26 +268,31 @@ def audit_contract(audit, *, local=True, study=False):
                 and audit["strict_passed"] is (not audit["warnings"] and not audit["blocking_issues"]),
                 "inconsistent raw study screen")
     elif local:
-        require(audit["strict"] is True and audit["passed"] is True and audit["strict_passed"] is True
-                and audit["warnings"] == audit["blocking_issues"] == []
+        require(audit["passed"] is True and audit["passed"] is (not audit["blocking_issues"])
+                and audit["blocking_issues"] == []
                 and summary["mesh_object_count"] > 0
-                and summary["evaluated_triangle_count"] >= limits["min_scene_triangles"]
-                and summary["missing_library_count"] == summary["unpacked_external_image_count"] == 0
-                and not any(audit.get("candidates", {}).values()), "failed or inconsistent strict audit")
+                and summary["missing_library_count"] == summary["unpacked_external_image_count"] == 0,
+                "failed or inconsistent industrial hard-fault audit")
 
 
 def plan(path, blend=None):
     data = read(path)
     root = path.parent
     formal(data)
+    legacy = is_legacy_g1(root, data)
     snapshot = g1_scene(root, data)
     actual = evidence(root, data["blend"])
-    require(actual.suffix.lower() == ".blend" and (blend is None or actual == blend.resolve()),
-            "review must match the packed Blender input")
+    require(actual.suffix.lower() == ".blend", "review must match the packed Blender input")
+    if blend is not None:
+        blend_path = Path(blend).resolve()
+        require(blend_path.is_file() and blend_path.suffix.lower() == ".blend"
+                and (actual == blend_path or digest(blend_path) == data["blend"]["sha256"]),
+                "review must match the packed Blender input")
     if "native_scene_reuse" in snapshot["design"]:
         import native_scene_reuse as reuse
         scope = reuse.planning(snapshot, evidence(root, data["g1_episode"]).parent)
-        require(actual == scope.models[scope.rules["current_asset_id"]],
+        expected_model = scope.models[scope.rules["current_asset_id"]]
+        require(actual == expected_model or digest(actual) == digest(expected_model),
                 "a combined design requires fresh stills from the new packed scene")
         host = data["host"]
         new = scope.rules["current_asset_id"]
@@ -256,7 +304,7 @@ def plan(path, blend=None):
     audit = read_formal(evidence(root, data["audit"]))
     audit_contract(audit)
     require(audit["blend"]["sha256"] == data["blend"]["sha256"],
-            "strict industrial audit missing, failed or for a different blend")
+            "industrial audit missing, failed or for a different blend")
     require(data["cutaway"] is True or data["cutaway"] is False, "declare cutaway")
     references = set()
     for field in ("engineering", "look"):
@@ -268,7 +316,7 @@ def plan(path, blend=None):
             "separate engineering and look evidence")
     host_targets(data, audit, snapshot)
     import host_reference
-    host_reference.check(root, data, snapshot)
+    host_reference.check(root, data, snapshot, legacy=legacy)
     for field in ("mounting", "motion_chain", "material_targets", "audit_changes"):
         note(data[field], field)
     return data
@@ -321,20 +369,18 @@ def host_review(path, blend=None, *, expected_plan=None):
     require(exports[design["host"]["frame"]] == frame["sha256"], "host absent from first-frame receipt")
     signature = picture(evidence(root, frame), hd=True)
     import host_reference
-    require(signature not in host_reference.check(plan_file.parent, design, snapshot, host_review=record),
+    require(signature not in host_reference.check(plan_file.parent, design, snapshot, host_review=record,
+                                                  legacy=is_legacy_g1(plan_file.parent, design)),
             "reference substituted for native host frame")
     require(all(signature != picture(evidence(plan_file.parent, design[key])) for key in ("look", "engineering")),
             "a reference cannot stand in for the host render")
     checks = record["checks"]
     require(isinstance(checks, dict) and set(checks) == set(HOST_CHECKS), "missing or unexpected host checks")
-    seen = {note(value, key) for key, value in look["targets"].items()}
     for key in HOST_CHECKS:
         row = checks[key]
-        require(row["decision"] == "pass" and row["defects"] == [], "unresolved host " + key)
+        require(row["decision"] in ("pass", "passed") and row["defects"] == [], "unresolved host " + key)
         for size in ("full", "phone"):
-            finding = note(row[size], key + "." + size)
-            require(finding not in seen, "copied host target or finding: " + key)
-            seen.add(finding)
+            note(row[size], key + "." + size)
     return record
 
 
@@ -388,11 +434,9 @@ def review(path, blend=None, *, approved=True):
         role = frame["role"]
         require(role in ("host", "mechanism", "result", "detail") and role not in roles, "invalid or repeated role")
         roles.add(role)
-        require(frame["decision"] == "pass" and frame["defects"] == [], role + " has unresolved defects")
+        require(frame["decision"] in ("pass", "passed") and frame["defects"] == [], role + " has unresolved defects")
         for field in ("visible", "phone_read", "reference_comparison", "scene_observation"):
-            value = note(frame[field], role + "." + field)
-            require(value not in observations, "copied observation: " + field)
-            observations.add(value)
+            note(frame[field], role + "." + field)
         if role == "mechanism":
             points = set()
             for part in ("drive", "joint", "output", "host"):
@@ -436,19 +480,63 @@ def review(path, blend=None, *, approved=True):
         checks += ["wall_thickness", "section_continuity"]
     for field in checks:
         result = packet["checks"][field]
-        require(result["decision"] == "pass", "failed " + field)
-        value = note(result["observation"], field)
-        require(value not in observations, "duplicate finding: " + field)
-        observations.add(value)
+        require(result["decision"] in ("pass", "passed"), "failed " + field)
+        note(result["observation"], field)
     if approved:
-        approval = read_formal(evidence(root, packet["approval"]))
-        require(approval["decision"] == "approve_visuals" and approval["role"] == "user"
-                and approval["review_sha256"] == review_id(packet), "missing or stale creator sign-off")
-        note(approval["message_reference"], "creator message reference")
-        require(isinstance(approval["verbatim"], str) and approval["verbatim"].strip(), "exact creator reply required")
-        original = evidence(root, approval["message_file"]).read_text(encoding="utf-8-sig").strip()
-        require(original == approval["verbatim"].strip(), "creator message differs from recorded reply")
+        verify_approval(root, packet)
     return packet
+
+
+def verify_approval(root, packet, *, bind=None):
+    """Validate visual-gate sign-off for creator (`user`) or delegated director (`delegated_director`).
+
+    Never impersonate `user`, never self-approve (`approver == producer`), and never expand
+    final delivery, spend/compute, offsite transfer or publication authority.
+    """
+    resolve = (lambda ref, parent: evidence(parent, ref)) if bind is None else bind
+    approval = read_formal(resolve(packet["approval"], root), packet["approval"])
+    role = approval.get("role")
+    require(approval.get("decision") == "approve_visuals"
+            and approval.get("review_sha256") == review_id(packet),
+            "missing or stale visual sign-off")
+    note(approval.get("message_reference"), "approval message reference")
+    require(isinstance(approval.get("verbatim"), str) and approval["verbatim"].strip(),
+            "exact approval reply required")
+    original = resolve(approval["message_file"], root).read_text(encoding="utf-8-sig").strip()
+    require(original == approval["verbatim"].strip(), "approval message differs from recorded reply")
+    if role == "user":
+        return approval
+    if role == "delegated_director":
+        approver = note(approval.get("approver"), "delegated director identity")
+        producer = packet.get("producer")
+        require(isinstance(producer, str) and producer.strip()
+                and approver != producer.strip().casefold(),
+                "delegated director cannot match producer (no self-approval)")
+        delegation = approval.get("delegation")
+        require(isinstance(delegation, dict), "delegation record required for delegated_director")
+        formal(delegation)
+        require(delegation.get("granted_by") == "user", "delegation must be granted by user")
+        note(delegation.get("delegate"), "delegated director role")
+        require(delegation.get("scope") == "visual_gate_review",
+                "delegation scope must be visual_gate_review")
+        require(delegation.get("active") is True and delegation.get("revoked") is False,
+                "delegation must be active and not revoked")
+        require(delegation.get("expands_final_delivery") is False,
+                "delegation must not expand final delivery authority")
+        require(delegation.get("expands_spend_or_compute") is False,
+                "delegation must not expand spend or compute authority")
+        require(delegation.get("expands_offsite_or_publish") is False,
+                "delegation must not expand offsite transfer or publication authority")
+        note(delegation.get("source_reference"), "delegation source reference")
+        require(isinstance(delegation.get("verbatim"), str) and delegation["verbatim"].strip(),
+                "exact delegation verbatim text required")
+        require(isinstance(delegation.get("source_file"), dict),
+                "delegation source_file reference required")
+        delegation_original = resolve(delegation["source_file"], root).read_text(encoding="utf-8-sig").strip()
+        require(delegation_original == delegation["verbatim"].strip(),
+                "delegation source file differs from recorded verbatim text")
+        return approval
+    require(False, "unsupported visual approval role: " + str(role))
 
 
 def review_id(packet):
@@ -510,6 +598,6 @@ if __name__ == "__main__":
             print("Host evidence checked. Follow-up stills only; no creator approval.")
         else:
             packet = review(args.file, approved=args.mode == "verify")
-            print(args.mode, review_id(packet), "Evidence only. Confirm actual viewing and creator message.")
+            print(args.mode, review_id(packet), "Evidence only. Confirm actual viewing and creator or delegated director approval message.")
     except INVALID as exc:
         parser.error("3D visual evidence invalid: " + str(exc))

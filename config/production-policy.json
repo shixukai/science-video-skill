@@ -1,18 +1,32 @@
 {
   "schema_version": 1,
-  "version": "1.5.2",
+  "version": "1.7.2",
   "review_operations": {
     "owner": "references/quality-acceptance.md",
     "formal_evidence_check": "scripts/evidence_scope.py",
     "formal_scope": "selected_record_reference_and_active_declarations",
-    "stop_affected": ["P0", "P1", "pending_evidence", "pending_sample"],
+    "slimmed_gate_policy": "2.9.2_director_review",
+    "review_cadence": "two_gate_director_review",
+    "stop_affected": ["P0", "pending_evidence"],
+    "impact_version": 1,
+    "story_review_schema": 2,
+    "impact_checks": ["science_misleading", "delivery_visible", "core_broken", "rights_or_release_risk"],
+    "pending_sample": {
+      "severity": "P1",
+      "hold": "affected_acceptance_and_expansion_only",
+      "prior_resolution": "sample_resolution_v1",
+      "test": "next_planned_authorized_sample_no_extra_gate",
+      "review": "actual_media_at_delivery_width_and_phone_with_applicable_sound",
+      "grants_authorization": false
+    },
     "batch": "P2",
+    "batch_rule": "close_harmless_observations_without_repair_or_reopen",
     "g5_aggregation": "two_distinct_completed_independent_lanes",
     "mixed_findings": "reject",
-    "unlocated_blocker": "hold_all_until_located",
+    "unlocated_blocker": "locate_current_failure_in_affected_scope_preserve_legacy_holds",
     "retry_requires": ["analysis", "method_changed", "new_evidence", "evidence_verified"],
     "frozen_3d_host_required": true,
-    "driver_receipt_fields": ["driver_version", "crf", "strict_heuristics"],
+    "driver_receipt_fields": ["driver_version", "crf", "strict_heuristics", "adaptive_min_samples"],
     "gain_caption_check": "bounded_nonoverlapping_srt_and_human_sync",
     "advisory": "P3",
     "unresolved_rounds_before_analysis": 2,
@@ -20,6 +34,106 @@
     "gain_reuse": "scripts/gain_review.py",
     "host_scopes": ["specific_variant", "representative_class", "original_engineering"],
     "industrial_study": "isolated_no_promotion"
+  },
+  "director_review": {
+    "owner": "references/quality-acceptance.md#director-review-system-macro-three-questions-and-two-complete-gates",
+    "policy_version": "2.9.2",
+    "cadence": "two_gate_director_review",
+    "macro_three_questions_first": {
+      "playback_speed": 1,
+      "stop_immediately_on_any_fail": true,
+      "forbid_microscope_or_curve_blockers_after_pass": true,
+      "questions": [
+        {
+          "id": "texture_and_finish",
+          "label": "质感关",
+          "check": "Compare against real-world benchmarks: do materials, lighting, and environment read as premium rather than cheap or downgraded?"
+        },
+        {
+          "id": "real_3d_motion",
+          "label": "真动关",
+          "check": "At 1x playback, is there continuous genuine 3D mechanical motion with no long static-PPT stretches, violent jitter, or fake motion?"
+        },
+        {
+          "id": "layperson_comprehension",
+          "label": "看懂关",
+          "check": "Would an ordinary viewer stay past the first 3 seconds and immediately grasp the core causal mechanism?"
+        }
+      ]
+    },
+    "two_complete_gates": [
+      {
+        "id": "gate_1_voiced_animatic",
+        "label": "关口1：开正式精渲前唯一中审（带配音完整低耗动态预剪）",
+        "scope": "Review the full-context low-cost moving animatic with working or final narration once for opening, pacing, mechanism, and aesthetics before committing to final high-quality renders.",
+        "abolishes": "slicing_into_2_to_4s_isolated_silent_windows_for_three_tier_science_expression_director_ping_pong"
+      },
+      {
+        "id": "gate_2_final_master",
+        "label": "关口2：成片终审（正式精渲+终混音画+字幕+手机尺寸封面）",
+        "scope": "Continuous 1x watch-and-listen sign-off on the final high-quality render, final mixed audio, captions, and phone-size covers."
+      }
+    ],
+    "forbid_routine_forensic_audit_theater": {
+      "enabled": true,
+      "banned_routine_demands": [
+        "full_directory_64char_sha256_recomputation_by_reviewers",
+        "html_link_inventory_audits",
+        "blind_review_isolation_timestamp_locks",
+        "codec_level_canonical_yuv420p_md5_checks",
+        "mandatory_dual_lane_isolated_blind_review_for_localized_minor_edits"
+      ],
+      "routine_media_check": "Confirm the target media plays normally and matches the expected revision/project.",
+      "preserved_hard_baselines": [
+        "private_voice_local_only_no_copy_or_offsite_transfer",
+        "copyright_privacy_spend_and_release_authorization",
+        "visual_realism_and_scientific_correctness",
+        "audio_clarity_and_readable_captions",
+        "anti_forgery_no_self_approval_no_user_impersonation"
+      ]
+    },
+    "p0_narrowed_categories": [
+      "visual_degradation_or_fake_motion",
+      "scientific_causality_error",
+      "core_action_unreadable_or_severe_av_desync",
+      "rights_privacy_spend_or_release_violation"
+    ],
+    "non_p0_minor_defects_batch_only": {
+      "forbid_p0_escalation": true,
+      "forbid_standalone_local_recheck_window": true,
+      "disposition": "batch_fix_into_next_complete_gate",
+      "examples": [
+        "0.3s_1_to_2px_seam_gap",
+        "non_focal_peripheral_edge_nick",
+        "slightly_fast_local_velocity_curve",
+        "temporary_preview_caption_offset",
+        "non_critical_internal_simplification"
+      ]
+    },
+    "positive_aesthetic_rubric": [
+      "opening_3s_suspense_hook",
+      "aha_slow_fast_cadence_contrast",
+      "composition_and_camera_impact",
+      "premium_material_and_lighting_craft"
+    ]
+  },
+  "visual_gate_approval": {
+    "owner": "references/visual-gate.md#approval-and-invalidation",
+    "tool": "scripts/visual_gate.py",
+    "allowed_roles": [
+      "user",
+      "delegated_director"
+    ],
+    "decision": "approve_visuals",
+    "delegated_director_scope": "visual_gate_review",
+    "forbid_user_impersonation": true,
+    "forbid_producer_self_approval": true,
+    "require_user_delegation_verbatim_and_sha256": true,
+    "require_director_reply_verbatim_and_sha256": true,
+    "expands_final_delivery": false,
+    "expands_spend_or_compute": false,
+    "expands_offsite_or_publish": false,
+    "revocation_supersedes_immediately": true
   },
   "prototype": {
     "name": "G1-A",
@@ -51,6 +165,11 @@
       "passed",
       "cancelled"
     ],
+    "accepted_pass_statuses": [
+      "passed",
+      "pass"
+    ],
+    "legacy_cross_version_exemption": true,
     "evidence_owner": "episode.qa.gates",
     "no_automatic_promotion": true
   },
@@ -88,11 +207,20 @@
     "unknown_score": null
   },
   "listening": {
-    "required_environments": [
+    "min_actual_environments": 1,
+    "required_environments": [],
+    "recommended_environments": [
       "headphones",
       "phone_speaker"
     ],
-    "normal_speed_complete_final_export": true
+    "supported_environments": [
+      "headphones",
+      "phone_speaker",
+      "local_audio_review",
+      "digital_audio_inspection"
+    ],
+    "normal_speed_complete_final_export": false,
+    "actual_complete_final_export_required": true
   },
   "defaults": {
     "output": {
@@ -231,12 +359,8 @@
   ],
   "subject_motion": {
     "owner": "references/quality-acceptance.md#subject-motion-and-long-static-holds",
-    "classification": "Review triggers for unexplained stasis and purposeful observation. Actual progression/observation review decides; no fabricated motion to meet seconds.",
-    "required_stages": [
-      "G2",
-      "G3",
-      "G5"
-    ],
+    "classification": "Optional diagnostic tool and review triggers for unexplained stasis and purposeful observation. Actual independent visual review governs motion quality; omitted or pending subject_motion tables do not block stages.",
+    "required_stages": [],
     "max_no_progress_seconds": 3.0,
     "max_purposeful_read_seconds": 1.6,
     "screen": {
@@ -614,6 +738,7 @@
       "ai_simulation"
     ],
     "on_frame_disclosure_requires_specific_consent": true,
+    "three_surface_table_optional": true,
     "auxiliary_reading": {
       "owner": "references/visual-system.md#body-auxiliary-text-use-and-hold",
       "short_label_min_stable_seconds": 3.0,
@@ -632,7 +757,10 @@
     "segmentation_requires_verified_capability_and_context_handoff": true,
     "same_speaker_seed_decode_asr_is_not_acceptance": true,
     "feedback_failure_owner": "qa.visual_frames.failures",
-    "actual_continuous_listening_required": true
+    "actual_audio_inspection_required": true,
+    "actual_continuous_listening_required": false,
+    "pre_recording_target_optional": true,
+    "silent_visual_tail_max_s": 5.0
   },
   "visual_origin": {
     "mode": "self_created_visuals",

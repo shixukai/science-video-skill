@@ -7,19 +7,13 @@ import argparse
 import copy
 import json
 import re
+import subprocess
 import unicodedata
 from pathlib import Path
 import sys
 from stage_checks import context_sha256, GATES
-
-SEVERE_LEVELS = {"p0", "p1", "blocker", "critical", "severe"}
-MINOR_LEVELS = {"p2", "p3", "minor", "polish", "suggestion", "advisory"}
-SEVERE_CATEGORIES = {
-    "science_error", "source_error", "factual_error", "safety", "rights",
-    "permission", "wrong_version", "missing_content", "missing_evidence",
-    "missing_premise", "undefined_referent", "comprehension_failure",
-    "audiovisual_break", "voice_downgrade", "production_disclaimer",
-}
+from review_impact import (Evidence, MINOR_LEVELS, classify, evidence_state, evidence_withheld,
+                           has_observation, structured_impact)
 
 
 def group_errors(errors):
@@ -127,13 +121,7 @@ def _extract_findings_from_payload(payload):
             else:
                 combined.append(f)
     if not all_complete:
-        combined = [f for f in combined if isinstance(f, dict) and (
-            str(f.get("severity")).strip().casefold() in SEVERE_LEVELS
-            or str(f.get("category")).strip().casefold() in SEVERE_CATEGORIES
-            or any(f.get(k) is True for k in ("hard_requirement", "wrong_version",
-                                              "missing_evidence", "invalidates_downstream",
-                                              "accumulates_to_blocker"))
-            or f.get("state") in ("pending_evidence", "pending_sample"))]
+        combined = [f for f in combined if isinstance(f, dict) and classify(f) != "minor"]
     if not all_complete and not combined and not payload.get("allow_early_severe_alert", False):
         raise ValueError(
             "Independent initial reviews must complete in isolation before aggregating minor summaries"
@@ -143,6 +131,7 @@ def _extract_findings_from_payload(payload):
 
 def triage_findings(payload, *, escalate_threshold=None):
     """Triage review findings by actual impact and deduplicate minor items into one batch table."""
+    structured = isinstance(payload, dict) and structured_impact(payload)
     if escalate_threshold is None:
         escalate_threshold = (
             payload.get("escalate_threshold", 3)
@@ -154,6 +143,8 @@ def triage_findings(payload, *, escalate_threshold=None):
     findings, segments, all_complete = _extract_findings_from_payload(payload)
 
     immediate_actions = []
+    sample_actions = []
+    sample_segment_ids = set()
     minor_groups = {}
     advisory_preferences = []
     blocked_segment_ids = set()
@@ -186,28 +177,20 @@ def triage_findings(payload, *, escalate_threshold=None):
             item.get("disposition")
             or ("suggest_only" if item.get("preference_only") else "")
         ).strip().casefold()
-        state = item.get("state", "finding")
-        if state != "finding" and state not in pending:
-            raise ValueError(f"Finding {idx}: invalid state")
+        result = classify(item, structured=structured)
+        if result == "cumulative_blocker":
+            result = "blocker"
+        state = result if result in pending else "finding"
         if raw_sev == "p3":
             if disposition not in ("", "suggest_only"):
                 raise ValueError("P3 is advisory only")
             disposition = "suggest_only"
-        is_hard = (
-            state in pending or item.get("invalidates_downstream") is True
-            or item.get("hard_requirement") is True
-            or item.get("missing_evidence") is True
-            or item.get("wrong_version") is True
-            or category in SEVERE_CATEGORIES
-        )
-        if is_hard and (raw_sev in MINOR_LEVELS or disposition == "suggest_only"):
+        if result != "minor" and (raw_sev in MINOR_LEVELS or disposition in ("suggest_only", "batch_fix")
+                                  or item.get("preference_only") is True):
             raise ValueError(
                 f"Finding {idx}: hard requirement, missing evidence, wrong version, or severe category "
                 f"'{category}' cannot be downgraded to minor/suggest_only"
             )
-        is_severe = is_hard or raw_sev in SEVERE_LEVELS or item.get("invalidates_downstream") is True
-        if not is_severe and raw_sev not in MINOR_LEVELS and raw_sev != "":
-            raise ValueError(f"Finding {idx}: unrecognized severity {item.get('severity')!r}")
 
         owner = str(item.get("owner") or "production").strip()
         location = str(item.get("location") or item.get("timecode") or item.get("segment_id") or f"item_{idx}").strip()
@@ -220,36 +203,58 @@ def triage_findings(payload, *, escalate_threshold=None):
         ).strip()
         if not phenomenon:
             raise ValueError(f"Finding {idx}: phenomenon/issue/evidence text required")
-        impact = str(item.get("impact") or ("blocks validity or comprehension" if is_severe else "local polish")).strip()
+        impact = str(item.get("impact") or {
+            "blocker": phenomenon, "pending_sample": "check at the scheduled sample",
+            "pending_evidence": "required evidence missing", "minor": "local polish",
+        }[result]).strip()
 
         cause = str(item.get("root_cause") or phenomenon).strip()
         if not cause or (seg_order and (len(raw_segs) != len(hit_segs) or set(hit_segs) - set(seg_order))):
             raise ValueError("Empty root cause or unknown affected segment")
         causes.setdefault(_identity(cause), {"root_cause": cause, "details": []})["details"].append(item)
         if state in pending:
-            pending[state].append(item)
-        if is_severe or item.get("accumulates_to_blocker") is True:
+            pending[state].append({**item, "state": state})
+        if result != "minor":
             evidence = str(item.get("evidence") or phenomenon).strip()
-            sev_label = "P0" if raw_sev == "p0" or category in {"safety", "rights", "wrong_version", "science_error", "permission"} else "P1"
-            paused_deps = item.get("paused_dependencies")
-            if not isinstance(paused_deps, list):
-                paused_deps = list(hit_segs)
-            hit_segs = list(dict.fromkeys(hit_segs + [s for s in paused_deps if s in seg_deps])) or list(seg_order)
-            immediate_actions.append({
+            sample = result == "pending_sample"
+            paused_deps = item.get("paused_dependencies", hit_segs)
+            if not isinstance(paused_deps, list) or not all(_nonempty_str(d) for d in paused_deps):
+                raise ValueError("paused_dependencies must list segment IDs")
+            paused_deps = [s.strip() for s in paused_deps]
+            if seg_order and set(paused_deps) - set(seg_order):
+                raise ValueError("Unknown paused segment dependency")
+            hit_segs = list(dict.fromkeys(hit_segs + [s for s in paused_deps if s in seg_deps]))
+            if not hit_segs and not sample:
+                if location in seg_deps:
+                    hit_segs = [location]
+                elif seg_order and result == "blocker" and (structured or structured_impact(item)):
+                    raise ValueError("Locate the P0 in the affected segments before assigning repairs")
+                else:
+                    # Legacy failures and missing prerequisites cannot be silently cleared.
+                    hit_segs = list(seg_order)
+            actions = sample_actions if sample else immediate_actions
+            actions.append({
                 "state": state,
                 "root_cause": cause,
-                "id": str(item.get("id") or f"BLK-{idx}"),
-                "severity": sev_label,
+                "id": str(item.get("id") or (f"SAMPLE-{idx}" if sample else f"BLK-{idx}")),
+                "severity": {"blocker": "P0", "pending_sample": "P1", "pending_evidence": None}[result],
+                "next_action": {"blocker": "resolve_blocker", "pending_sample": "inspect_at_planned_sample",
+                                "pending_evidence": "obtain_prerequisite"}[result],
                 "category": category,
                 "owner": owner,
                 "location": location,
                 "segments": hit_segs,
                 "evidence": evidence,
                 "impact": impact,
-                "paused_dependencies": list(dict.fromkeys(paused_deps + hit_segs)),
-                "interrupt_dependent_work": True,
+                "paused_dependencies": [] if sample else list(dict.fromkeys(paused_deps + hit_segs)),
+                "interrupt_dependent_work": not sample,
                 "reviewer_self_edits_allowed": False,
             })
+            if sample:
+                if seg_order and not hit_segs:
+                    raise ValueError("Locate the sample risk in the supplied segments before scoping acceptance")
+                sample_segment_ids.update(hit_segs)
+                continue
             blocked_segment_ids.update(hit_segs)
             if item.get("invalidates_all_following") is True and hit_segs:
                 for sid in hit_segs:
@@ -279,8 +284,8 @@ def triage_findings(payload, *, escalate_threshold=None):
                 "phenomenon": phenomenon,
                 "impact": impact,
                 "interrupt_playback": False,
+                "repair_required": False,
                 "accumulates_to_blocker": False,
-                "_non_escalating": False,
             }
             minor_groups[key] = group
         group["occurrences"] += 1
@@ -291,69 +296,40 @@ def triage_findings(payload, *, escalate_threshold=None):
                 group["segments"].append(s)
         if location and location not in group["locations"]:
             group["locations"].append(location)
-        if item.get("accumulates_to_blocker") is True:
-            group["accumulates_to_blocker"] = True
-        elif item.get("accumulates_to_blocker") is False:
-            group["_non_escalating"] = True
 
     batched_minor_by_owner = {}
     batch_table = []
     for group in minor_groups.values():
-        non_escalating = group.pop("_non_escalating")
         unlocated = group.pop("_unlocated", False)
         span_count = max(len(group["segments"]), len(set(group["locations"])) if unlocated else 0)
-        if group["accumulates_to_blocker"] or (
-            group["disposition"] == "batch_fix"
-            and span_count >= escalate_threshold
-            and not non_escalating
-        ):
-            if unlocated:
-                group["segments"] = list(seg_order)
-            immediate_actions.append({
-                "id": f"ESC-{group['owner']}-{len(immediate_actions) + 1}",
-                "severity": "P1",
-                "category": "cumulative_escalation",
-                "owner": group["owner"],
-                "location": ", ".join(group["locations"]) or "multiple",
-                "segments": list(group["segments"]),
-                "evidence": group["phenomenon"],
-                "impact": f"Cumulative defect across {span_count} occurrences/ranges: {group['impact']}",
-                "paused_dependencies": list(group["segments"]),
-                "interrupt_dependent_work": True,
-                "reviewer_self_edits_allowed": False,
-                "escalated_from_minor": True,
-                "root_cause": group["root_cause"],
-            })
-            blocked_segment_ids.update(group["segments"])
-        elif group["disposition"] == "suggest_only":
+        group["repeated"] = span_count >= escalate_threshold
+        if group["disposition"] == "suggest_only":
             advisory_preferences.append(group)
         else:
             batched_minor_by_owner.setdefault(group["owner"], []).append(group)
             batch_table.append(group)
 
-    unreviewed_dependent = set()
-    if seg_order:
-        if invalidate_following_from is not None:
-            for sid in seg_order[invalidate_following_from + 1:]:
-                if sid not in blocked_segment_ids:
-                    unreviewed_dependent.add(sid)
-        progressed = True
-        while progressed:
-            progressed = False
-            for sid in seg_order:
-                if sid in blocked_segment_ids or sid in unreviewed_dependent:
-                    continue
-                if any(d in blocked_segment_ids or d in unreviewed_dependent for d in seg_deps[sid]):
-                    unreviewed_dependent.add(sid)
-                    progressed = True
+    def affected(seeds):
+        result = set(seeds)
+        while True:
+            added = {s for s, deps in seg_deps.items() if s not in result and result.intersection(deps)}
+            if not added:
+                return result
+            result.update(added)
 
+    following = set(seg_order[invalidate_following_from + 1:]) if invalidate_following_from is not None else set()
+    stopped = affected(blocked_segment_ids | following)
     blocked_ordered = [s for s in seg_order if s in blocked_segment_ids]
-    unreviewed_ordered = [s for s in seg_order if s in unreviewed_dependent]
-    safe_continue = [
-        s for s in seg_order
-        if s not in blocked_segment_ids and s not in unreviewed_dependent
-    ]
-    halted_union = set(blocked_ordered) | set(unreviewed_ordered)
+    unreviewed_ordered = [s for s in seg_order if s in stopped and s not in blocked_segment_ids]
+    # Only acceptance and expansion wait for the sample. A hard stop always takes priority.
+    waiting = affected(sample_segment_ids) - stopped
+    for action in sample_actions:
+        withheld = [s for s in action["segments"] if s in stopped]
+        action["withheld_segments"] = withheld
+        if withheld:
+            action["next_action"] = "resolve_prerequisites_before_affected_test"
+    halted_union = stopped | waiting
+    safe_continue = [s for s in seg_order if s not in halted_union]
     resume_breakpoint = next((s for s in seg_order if s in halted_union), None)
 
     return {
@@ -362,12 +338,17 @@ def triage_findings(payload, *, escalate_threshold=None):
         "root_causes": list(causes.values()),
         **pending,
         "has_severe_blockers": bool(immediate_actions),
+        "has_acceptance_holds": bool(immediate_actions or sample_actions or not all_complete),
+        "sample_actions": sample_actions,
+        "grants_authorization": False,
+        "formal_evidence": False,
         "immediate_actions": immediate_actions,
         "batched_minor_by_owner": batched_minor_by_owner,
         "batch_table": batch_table,
         "advisory_preferences": advisory_preferences,
         "continuation": {
             "blocked_segments": blocked_ordered,
+            "awaiting_sample_segments": [s for s in seg_order if s in waiting],
             "unreviewed_dependent_segments": unreviewed_ordered,
             "safe_continue_segments": safe_continue,
             "resume_breakpoint": resume_breakpoint,
@@ -401,6 +382,19 @@ def _index_segments(state, label):
     return order, by_id
 
 
+def _has_review_evidence(seg, state):
+    """An explicitly missing segment observation takes precedence over global defaults."""
+    if not _nonempty_str(seg.get("reviewer", state.get("reviewer"))) or evidence_withheld(seg):
+        return False
+    for key in ("evidence", "observation"):
+        source = seg if key in seg else state
+        if key == "observation" and key not in source:
+            continue
+        if not has_observation(source.get(key), record=source, citation=key == "evidence"):
+            return False
+    return True
+
+
 def _segment_has_valid_evidence(seg, state):
     if not re.fullmatch("[a-f0-9]{64}", str(seg.get("sha256"))) or (
             "decision" in seg and seg["decision"] != "pass"):
@@ -410,9 +404,34 @@ def _segment_has_valid_evidence(seg, state):
         verified_flag = seg.get("decision") == "pass" or state.get("verified") is True
     if verified_flag is not True:
         return False
-    reviewer = seg.get("reviewer") or state.get("reviewer")
-    evidence = seg.get("evidence") or state.get("evidence")
-    return _nonempty_str(reviewer) and _nonempty_str(evidence)
+    return _has_review_evidence(seg, state)
+
+
+def _open_finding(issue):
+    """A retry record may identify only a cause. Keep that scope pending without inventing a grade."""
+    if not isinstance(issue, dict):
+        raise ValueError("Each open issue must be an object")
+    finding = dict(issue)
+    if not any(finding.get(k) for k in ("phenomenon", "issue", "note", "evidence")):
+        finding["issue"] = finding.get("root_cause") or finding.get("id")
+    if (not finding.get("severity") and not finding.get("disposition")
+            and finding.get("preference_only") is not True and "impact_checks" not in finding
+            and finding.get("state", "finding") == "finding"):
+        finding["state"] = "pending_evidence"
+    return finding
+
+
+def _snapshot_triage(state):
+    """Use the snapshot's own graph, including explicit holds and forward invalidation."""
+    notes = state.get("new_notes", [])
+    issues = state.get("open_issues", [])
+    if not isinstance(notes, list) or not isinstance(issues, list):
+        raise ValueError("new_notes and open_issues must be lists")
+    findings = [*notes, *(_open_finding(issue) for issue in issues)]
+    payload = {"findings": findings, "segments": state.get("segments", []) if findings else []}
+    if "impact_version" in state:
+        payload["impact_version"] = state["impact_version"]
+    return triage_findings(payload)
 
 
 def plan_recheck(before, after):
@@ -420,30 +439,31 @@ def plan_recheck(before, after):
     if not isinstance(before, dict) or not isinstance(after, dict):
         raise ValueError("before and after states must be objects")
 
-    before_issues = before.get("open_issues") or []
-    after_issues = after.get("open_issues") or []
-    if not isinstance(before_issues, list) or not isinstance(after_issues, list):
-        raise ValueError("open_issues must be a list when supplied")
+    prior_notes = _snapshot_triage(before)
+    triage_of_notes = _snapshot_triage(after)
+    before_issues = before.get("open_issues", [])
+    after_issues = after.get("open_issues", [])
 
     prior_causes = {}
     seen_evidence = {}
     for item in before_issues:
-        if isinstance(item, dict):
-            key = _identity(item.get("root_cause")) or _identity(item.get("id"))
-            if key:
-                prior_causes[key] = item
-                seen_evidence.setdefault(key, set()).add(_evidence_key(item.get("new_evidence")))
+        if classify(_open_finding(item)) not in ("blocker", "cumulative_blocker", "pending_evidence"):
+            continue
+        key = _identity(item.get("root_cause")) or _identity(item.get("id"))
+        if key:
+            prior_causes[key] = item
+            seen_evidence.setdefault(key, set()).add(_evidence_key(item.get("new_evidence")))
     stalled_issues = []
     for item in after_issues:
-        if not isinstance(item, dict):
+        if classify(_open_finding(item)) not in ("blocker", "cumulative_blocker", "pending_evidence"):
             continue
         key = _identity(item.get("root_cause")) or _identity(item.get("id"))
         if key and key in prior_causes:
-            placeholders = {"", "n/a", "none", "pending", "unknown", "tbd", "placeholder"}
             new = _evidence_key(item.get("new_evidence"))
             fresh = (item.get("method_changed") is True and item.get("evidence_verified") is True
-                     and _identity(item.get("analysis")) not in placeholders
-                     and any(c.isalnum() for c in new) and new not in placeholders and new not in seen_evidence[key])
+                     and has_observation(item.get("analysis"))
+                     and has_observation(item.get("new_evidence"), record=item, citation=True)
+                     and new not in seen_evidence[key])
             stalled_issues.append({
                 "requires_root_cause_analysis": True,
                 "id": item.get("id") or prior_causes[key].get("id") or key,
@@ -458,22 +478,21 @@ def plan_recheck(before, after):
                 ),
             })
 
-    new_notes = after.get("new_notes", [])
-    if not isinstance(new_notes, list):
-        raise ValueError("new_notes must be a list when supplied")
-    triage_of_notes = triage_findings(new_notes) if new_notes else None
-    has_required_note_changes = bool(
-        triage_of_notes and (triage_of_notes["has_severe_blockers"] or triage_of_notes["batch_table"])
-    )
-
     before_order, before_segs = _index_segments(before, "before")
     after_order, after_segs = _index_segments(after, "after")
+    holds, sample_ids = set(), set()
+    for report in (prior_notes, triage_of_notes):
+        scope = report["continuation"]
+        holds.update(scope["blocked_segments"])
+        holds.update(scope["unreviewed_dependent_segments"])
+        sample_ids.update(scope["awaiting_sample_segments"])
+    sample_ids -= holds
 
     component_changes = {}
     for sid in after_order:
         a, b = after_segs[sid], before_segs.get(sid, {})
         fields = a.keys() | b.keys()
-        changes = sorted(key for key in fields - {"reviewer", "verified", "evidence", "decision", "sha256"}
+        changes = sorted(key for key in fields - {"skill_version", "reviewer", "verified", "evidence", "observation", "decision", "sha256"}
                          if a.get(key) != b.get(key))
         if changes:
             component_changes[sid] = changes
@@ -498,16 +517,11 @@ def plan_recheck(before, after):
         if before_order
         else (
             before.get("verified") is True
-            and _nonempty_str(before.get("reviewer"))
-            and _nonempty_str(before.get("evidence"))
+            and _has_review_evidence(before, before)
             and _nonempty_str(before.get("media_sha256"))
         )
     )
 
-    unresolved = [*before_issues, *after_issues, *(new_notes if has_required_note_changes else [])]
-    unlocated = any(not isinstance(item, dict) or not (
-        set(item.get("segments") or []) | {item.get("segment_id")}) & set(after_order)
-        for item in unresolved)
     context_changed = (any(before.get(k) != after.get(k) for k in
                            ("mechanism_sha256", "dependencies", "episode_id"))
                        or any(dep not in after_segs for seg in after_segs.values() for dep in seg["depends_on"]))
@@ -515,9 +529,8 @@ def plan_recheck(before, after):
         same_scope
         and not context_changed
         and not after.get("global_change")
-        and not before_issues
-        and not after_issues
-        and not has_required_note_changes
+        and not prior_notes["has_acceptance_holds"]
+        and not triage_of_notes["has_acceptance_holds"]
         and all_before_verified
         and ((same_segments and (same_top_media or not (before.get("media_sha256") or after.get("media_sha256")))) or (not before_order and not after_order and same_top_media))
     ):
@@ -533,17 +546,16 @@ def plan_recheck(before, after):
             "reused_segments": list(after_order),
             "stalled_issues": stalled_issues,
             "halt_blind_retry": any(s["halt_blind_retry"] for s in stalled_issues),
-            "advisory_preferences": triage_of_notes["advisory_preferences"] if triage_of_notes else [],
+            "advisory_preferences": triage_of_notes["advisory_preferences"],
             "claims_full_final_acceptance": False,
-            "reason": "Unchanged verified version and scope; advisory preferences do not start a new review round.",
+            "reason": "Unchanged verified version and scope. Minor notes and preferences do not reopen review.",
         }
 
     reordered = ([s for s in before_order if s in after_segs] !=
                  [s for s in after_order if s in before_segs])
     if (not after_order or after.get("global_change") or not same_scope or context_changed
-            or reordered or unlocated or (same_segments and not same_top_media and
-                                         (before.get("media_sha256") or after.get("media_sha256")))
-            or any("mechanism_sha256" in keys for keys in component_changes.values())):
+            or reordered or (same_segments and not same_top_media and
+                                          (before.get("media_sha256") or after.get("media_sha256")))):
         return {
             "kind": "scoped_recheck_plan",
             "mode": "full_review_required",
@@ -563,28 +575,17 @@ def plan_recheck(before, after):
             "reason": "Global change or missing segment decomposition requires full sequential review.",
         }
 
-    prior_failed_segs = set()
-    for item in unresolved:
-        if isinstance(item, dict):
-            if _nonempty_str(item.get("segment_id")):
-                prior_failed_segs.add(item["segment_id"].strip())
-            if isinstance(item.get("segments"), list):
-                prior_failed_segs.update(s.strip() for s in item["segments"] if _nonempty_str(s))
-
     changed = set()
     missing_evidence = set()
-    unchanged_verified_count = 0
     for sid in after_order:
         a_seg = after_segs[sid]
         b_seg = before_segs.get(sid)
         if b_seg is None or not re.fullmatch("[a-f0-9]{64}", str(a_seg.get("sha256"))) or a_seg.get("sha256") != b_seg.get("sha256"):
             changed.add(sid)
-        elif sid in prior_failed_segs or sid in component_changes:
+        elif sid in component_changes:
             changed.add(sid)
         elif not _segment_has_valid_evidence(b_seg, before):
             missing_evidence.add(sid)
-        else:
-            unchanged_verified_count += 1
 
     deleted_before = set(before_order) - set(after_order)
     adjacent = set()
@@ -606,7 +607,8 @@ def plan_recheck(before, after):
                 ):
                     adjacent.add(before_order[b_idx + 1])
 
-    invalidated = set(changed) | set(missing_evidence) | deleted_before
+    # An outstanding finding is not an edit. Carry its scope across both dependency graphs.
+    invalidated = changed | missing_evidence | deleted_before | sample_ids | holds
     dependent = set()
     progressed = True
     while progressed:
@@ -618,12 +620,12 @@ def plan_recheck(before, after):
                 dependent.add(sid)
                 progressed = True
 
-    required_set = changed | adjacent | dependent | missing_evidence
+    required_set = invalidated | adjacent | dependent
     required_ordered = [sid for sid in after_order if sid in required_set]
     reused_ordered = [sid for sid in after_order if sid not in required_set]
-    total_scale = max(len(before_order), len(after_order))
+    sample_only = bool(sample_ids) and not (changed or deleted_before or missing_evidence or holds)
 
-    if unchanged_verified_count * 2 <= total_scale or not reused_ordered:
+    if not reused_ordered and not sample_only:
         return {
             "kind": "scoped_recheck_plan",
             "mode": "full_review_required",
@@ -637,14 +639,16 @@ def plan_recheck(before, after):
             "stalled_issues": stalled_issues,
             "halt_blind_retry": any(s["halt_blind_retry"] for s in stalled_issues),
             "claims_full_final_acceptance": False,
-            "reason": "Major rewrite or missing verifiable base evidence exceeds localized recheck bounds.",
+            "reason": "Every range needs verification. Retain the scope of each check.",
         }
 
     return {
         "kind": "scoped_recheck_plan",
         "mode": "scoped_recheck",
+        "blocked_note_segments": [sid for sid in after_order if sid in holds],
+        "pending_sample_segments": [sid for sid in after_order if sid in sample_ids],
         "changed_inputs": component_changes,
-        "reopen_review": True,
+        "reopen_review": not sample_only,
         "changed_segments": [sid for sid in after_order if sid in changed],
         "adjacent_join_segments": [sid for sid in after_order if sid in adjacent],
         "dependent_segments": [sid for sid in after_order if sid in dependent],
@@ -654,12 +658,13 @@ def plan_recheck(before, after):
         "stalled_issues": stalled_issues,
         "halt_blind_retry": any(s["halt_blind_retry"] for s in stalled_issues),
         "claims_full_final_acceptance": False,
-        "reason": "Recheck only changed ranges, adjacent joins, and affected dependents; final G5 export still requires full normal-speed watch/listen.",
+        "reason": ("Use the planned sample for the outstanding question. No separate review."
+                   if sample_only else "Check changed ranges, joins, evidence gaps and affected dependents."),
     }
 
 
 COMPONENTS = {
-    "script": ["full_sequential_read", "independent_pause_review", "voice", "captions", "timing", "explanation"],
+    "script": ["independent_pause_review", "joins", "voice", "captions", "timing", "explanation"],
     "voice": ["source_listening", "joins", "caption_sync", "mix", "expression"],
     "captions": ["text", "safe_area", "contrast", "sync", "expression"],
     "camera": ["framing", "occlusion", "landmarks", "motion", "expression"],
@@ -671,11 +676,106 @@ COMPONENTS = {
 }
 
 
+def _sample_has_audio(path):
+    """Check the actual local segment used for a playback resolution."""
+    try:
+        run = subprocess.run(["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+                              "-count_frames", "-show_entries", "stream=codec_type,nb_read_frames",
+                              "-of", "json", str(path)], capture_output=True, stdin=subprocess.DEVNULL,
+                             check=True, timeout=180)
+    except subprocess.SubprocessError as exc:
+        raise ValueError("Cannot decode the resolution sample") from exc
+    streams = json.loads(run.stdout)["streams"]
+    video = [s for s in streams if s["codec_type"] == "video"]
+    audio = [s for s in streams if s["codec_type"] == "audio"]
+    if (run.stderr or len(video) != 1 or int(video[0].get("nb_read_frames", 0)) < 2
+            or any(int(s.get("nb_read_frames", 0)) < 1 for s in audio)):
+        raise ValueError("Missing motion or invalid sample streams")
+    return bool(audio)
+
+
+def _resolved_samples(root, references, prior_hash, before, after, media):
+    """Only independent, file-bound playback receipts can retire a prior sample question."""
+    from visual_gate import evidence, formal, note, read
+
+    if not isinstance(references, list):
+        raise ValueError("sample_resolutions must be a list")
+    _, old = _index_segments(before, "before")
+    _, new = _index_segments(after, "after")
+    seen, resolved = set(), set()
+    audio = {}
+    for ref in references:
+        receipt = read(evidence(root, ref))
+        formal(ref, receipt)
+        if any(evidence_withheld(r) or r.get("active", True) is not True or r.get("decision", "pass") != "pass"
+               or r.get("blockers", []) != [] for r in (receipt, ref)):
+            raise ValueError("Inactive or conflicting sample resolution")
+        index = receipt.get("note_index")
+        reviewer = _identity(receipt.get("reviewer"))
+        method = receipt.get("method")
+        allowed_methods = (
+            "continuous_playback", "frame_and_audio_inspection",
+            "separated_av_inspection", "segmented_av_inspection",
+        )
+        speed = receipt.get("playback_speed")
+        if method is None or method == "continuous_playback":
+            speed_ok = type(speed) in (float, int) and speed == 1
+        elif method in allowed_methods:
+            speed_ok = speed is None or (type(speed) in (float, int) and speed > 0)
+        else:
+            speed_ok = False
+        if (type(index) is not int or not 0 <= index < len(before["new_notes"]) or index in seen
+                or receipt.get("kind") != "sample_resolution_v1"
+                or receipt.get("prior_snapshot_sha256") != prior_hash
+                or receipt.get("episode_id") != before["episode_id"] or before["episode_id"] != after["episode_id"]
+                or [receipt.get("lane"), receipt.get("scope")] != before["scope"] or before["scope"] != after["scope"]
+                or receipt.get("independent") is not True or receipt.get("revoked") is not False
+                or receipt.get("decision") != "pass" or receipt.get("blockers") != []
+                or evidence_state(reviewer) is Evidence.UNAVAILABLE
+                or reviewer in {_identity(before["producer"]), _identity(after["producer"])}
+                or not speed_ok):
+            raise ValueError("Invalid or stale independent sample resolution")
+        seen.add(index)
+        original = before["new_notes"][index]
+        report = _snapshot_triage(dict(before, new_notes=[original], open_issues=[]))
+        required = report["continuation"]["awaiting_sample_segments"]
+        rows = receipt.get("observations")
+        if (not required or not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows)
+                or [r.get("segment_id") for r in rows] != required):
+            raise ValueError("Resolution must cover exactly the prior sample risk and its dependents")
+        complete = True
+        for row in rows:
+            sid = row["segment_id"]
+            seg = old[sid]
+            if (sid not in new or any(seg[key] != new[sid][key] for key in
+                                      ["depends_on", *(k + "_sha256" for k in COMPONENTS)])
+                    or row.get("media_sha256") != seg["media_sha256"] or row.get("watched") is not True
+                    or type(row.get("heard")) is not bool or (seg["voice_sha256"] and not row["heard"])):
+                raise ValueError("Missing playback evidence or changed sample inputs for " + sid)
+            for key in ("full_width", "phone", "sound"):
+                result = evidence_state(row.get(key), record=row)
+                if result is Evidence.UNAVAILABLE:
+                    raise ValueError("Missing playback evidence for " + sid + " " + key)
+                if result is Evidence.UNCLEAR:
+                    complete = False
+                else:
+                    note(row[key], "sample " + key)
+            if seg["media_sha256"] not in audio:
+                audio[seg["media_sha256"]] = _sample_has_audio(media[sid])
+            if row["heard"] != audio[seg["media_sha256"]]:
+                raise ValueError("Sample hearing declaration differs from the actual audio stream")
+        # Leave an unclear observation on its original hold without disturbing other receipts.
+        if complete:
+            resolved.add(index)
+    return resolved
+
+
 def evidence_plan(prior, current):
     """Verify actual file snapshots for a single lane. A plan cannot sign G5."""
-    from visual_gate import read, evidence, note, formal
+    from visual_gate import read, evidence, note, formal, digest
 
     prior_reviews = {}
+    current_media = {}
 
     def load(path, reviewed):
         root = path.resolve().parent
@@ -685,9 +785,12 @@ def evidence_plan(prior, current):
         if (not doc["segments"] or not _nonempty_str(doc["producer"]) or doc["kind"] != "review_scope_v1" or lane not in ("explanation", "expression")
                 or not _nonempty_str(doc["episode_id"]) or not _nonempty_str(doc["scope"])):
             raise ValueError("Identify the episode, lane and scope")
-        state = dict(episode_id=doc["episode_id"], scope=[lane, doc["scope"]],
+        state = dict(episode_id=doc["episode_id"], producer=doc["producer"], scope=[lane, doc["scope"]],
+                     sample_resolutions=doc.get("sample_resolutions", []),
                      global_change=doc.get("global_change", False),
                      open_issues=doc.get("open_issues", []), new_notes=doc.get("new_notes", []), segments=[])
+        if "impact_version" in doc:
+            state["impact_version"] = doc["impact_version"]
         _index_segments(doc, lane)
         for row in doc["segments"]:
             sources = row["inputs"]
@@ -698,8 +801,11 @@ def evidence_plan(prior, current):
                 if ref is None and key in ("voice", "captions", "model", "lighting", "camera"):
                     values[key + "_sha256"] = None
                     continue
-                if not evidence(root, ref).stat().st_size:
+                component = evidence(root, ref)
+                if not component.stat().st_size:
                     raise ValueError("Empty component evidence")
+                if key == "media" and not reviewed:
+                    current_media[row["id"]] = component
                 values[key + "_sha256"] = ref["sha256"]
             segment = dict(id=row["id"], depends_on=row["depends_on"], sha256=values["media_sha256"], **values)
             if not reviewed and "review" in row:
@@ -710,7 +816,10 @@ def evidence_plan(prior, current):
                 prior_reviews[row["id"]] = row["review"]
                 record = read(evidence(root, row["review"]))
                 formal(record)
-                note(record["observation"], "prior independent finding")
+                observed = (not evidence_withheld(row["review"])
+                            and has_observation(record.get("observation"), record=record))
+                if observed:
+                    note(record["observation"], "prior independent finding")
                 if (record["kind"] != "segment_review_v1" or record["decision"] != "pass"
                         or record["independent"] is not True or record["revoked"] is not False
                         or record["blockers"] != [] or record["lane"] != lane
@@ -720,12 +829,19 @@ def evidence_plan(prior, current):
                         or record["reviewer"].strip().casefold() in ("", "unknown", "pending",
                                                                    doc["producer"].strip().casefold())):
                     raise ValueError("Stale or incomplete prior segment review")
-                segment.update(verified=True, reviewer=record["reviewer"], evidence=row["review"]["sha256"])
+                segment.update(verified=observed, reviewer=record["reviewer"], evidence=row["review"]["sha256"])
             state["segments"].append(segment)
         return state
 
+    prior_hash = digest(prior)
     before = load(prior, True)
     after = load(current, False)
+    resolved = _resolved_samples(current.resolve().parent, after["sample_resolutions"], prior_hash,
+                                 before, after, current_media)
+    if digest(prior) != prior_hash:
+        raise ValueError("Prior snapshot changed during verification")
+    if resolved:
+        before["new_notes"] = [n for i, n in enumerate(before["new_notes"]) if i not in resolved]
     plan = plan_recheck(before, after)
     old = {s["id"]: s for s in before["segments"]}
     impacts = {}
@@ -735,7 +851,8 @@ def evidence_plan(prior, current):
         if changed:
             impacts[row["id"]] = dict(changed=changed,
                                       checks=sorted({check for k in changed for check in COMPONENTS[k]}))
-    plan.update(component_impacts=impacts, lane=after["scope"][0], formal_evidence=False)
+    plan.update(component_impacts=impacts, lane=after["scope"][0], formal_evidence=False,
+                resolved_sample_indices=sorted(resolved))
     return plan
 
 
@@ -750,7 +867,8 @@ def main(argv=None):
     delta.add_argument("after")
     triage_cmd = sub.add_parser("triage")
     triage_cmd.add_argument("findings")
-    triage_cmd.add_argument("--escalate-threshold", type=int, default=None)
+    triage_cmd.add_argument("--escalate-threshold", type=int, default=None,
+                            help="Flag recurring polish for batching. Frequency alone cannot establish harm.")
     recheck_cmd = sub.add_parser("recheck-plan")
     recheck_cmd.add_argument("before")
     recheck_cmd.add_argument("after")

@@ -1,5 +1,6 @@
 {
   "findings": {
+    "impact_version": 1,
     "stage": "G5",
     "producer": "",
     "segments": [
@@ -24,7 +25,13 @@
             "location": "",
             "issue": "",
             "evidence": "",
-            "impact": ""
+            "impact": "",
+            "impact_checks": {
+              "science_misleading": null,
+              "delivery_visible": null,
+              "core_broken": null,
+              "rights_or_release_risk": null
+            }
           }
         ]
       },
@@ -38,6 +45,7 @@
     ]
   },
   "snapshot": {
+    "impact_version": 1,
     "kind": "review_scope_v1",
     "episode_id": "",
     "producer": "",
@@ -61,8 +69,35 @@
         "review": {"file": "", "sha256": ""}
       }
     ],
+    "sample_resolutions": [],
     "open_issues": [],
     "new_notes": []
+  },
+  "sample_resolution": {
+    "kind": "sample_resolution_v1",
+    "prior_snapshot_sha256": "",
+    "note_index": null,
+    "episode_id": "",
+    "lane": "expression",
+    "scope": "",
+    "reviewer": "",
+    "independent": false,
+    "revoked": null,
+    "decision": "pending",
+    "blockers": [],
+    "method": "",
+    "playback_speed": null,
+    "observations": [
+      {
+        "segment_id": "",
+        "media_sha256": "",
+        "watched": false,
+        "heard": null,
+        "full_width": "",
+        "phone": "",
+        "sound": ""
+      }
+    ]
   },
   "retry_issue": {
     "root_cause": "",

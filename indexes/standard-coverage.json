@@ -23,7 +23,7 @@
     {
       "owner_id": "topic",
       "file": "references/viral-appeal-and-packaging.md",
-      "sha256": "5fcb7bbbeb268da00558985f027d29bdcbe739193b1f163471a183c6eae341bf",
+      "sha256": "e7f1c2501c480cb6c4bc21297fd095aeb35e22e7d5802d861540452cd820f3ed",
       "anchors": [
         "viral-appeal-honest-hooks-packaging-and-retention",
         "carry-topic-appeal-into-production",
@@ -56,10 +56,11 @@
     {
       "owner_id": "science-rights",
       "file": "references/science-and-rights.md",
-      "sha256": "2de2ae62ae607dc6d8128091f9676db1b941aa9221ae4112f3972d16c266159f",
+      "sha256": "1cbf991a27219fbff1c2538de8967448086f8792dc49ec68a472cd472f87664d",
       "anchors": [
         "facts-asset-rights-and-production-statements",
         "original-visual-provenance-contract",
+        "project-built-and-mixed-models",
         "licensed-3d-model-inputs",
         "per-shot-provenance-evidence",
         "original-provenance-does-not-lower-delivery-quality",
@@ -93,7 +94,7 @@
     {
       "owner_id": "google-flow",
       "file": "references/google-flow-production.md",
-      "sha256": "085e48bfce5e8dfcc79d946e3d2695247c998b6e038ddff797f9acd211646709",
+      "sha256": "1eecf2094d05fbba8339d9e7ea982a412d7ad7d8fd0497caa7834a8c34561881",
       "anchors": [
         "google-flow-cloud-production",
         "select-the-route-and-budget-bilingual-chains-at-g1",
@@ -109,7 +110,7 @@
     {
       "owner_id": "production",
       "file": "references/production-checkpoints.md",
-      "sha256": "bb2d3513be198706c7edd0ddcf23c3b14843d153bdbc4f59faaaafe59eefde58",
+      "sha256": "ffdd927dbf5e82b2603afcb6b00419e7cb616461f6841a027704c16c8c485c3b",
       "anchors": [
         "production-checkpoints-from-research-to-execution",
         "1-decide-the-one-thing-viewers-should-understand",
@@ -156,7 +157,7 @@
     {
       "owner_id": "production",
       "file": "references/viewer-retention-design.md",
-      "sha256": "e8b776596250655a965e95e820090a7b28e16d1f3411435f792f1e393d04a48e",
+      "sha256": "a55766df9b413530e1eeb28cfc8aafd2c30fd6585b2289b2e099fd0fab6e249c",
       "anchors": [
         "sustained-viewing-organize-explanation-as-rewarding-discovery",
         "direct-the-whole-film-before-polishing-its-parts",
@@ -174,6 +175,7 @@
         "why-watch-the-next-section-after-this-one",
         "express-relationships-through-shots-use-montage-as-needed",
         "stage-key-discoveries-in-sound-and-picture",
+        "give-the-discovery-time-to-register",
         "let-the-roughcut-determine-order-and-duration",
         "make-the-opening-image-understandable-by-the-ending",
         "handoff-to-production-agents-and-internal-review",
@@ -183,12 +185,13 @@
     {
       "owner_id": "production",
       "file": "references/review-operations.md",
-      "sha256": "de9245cab5e5e8b95e19e1bb6326171a4dc3ffc1c13b966ded3bf08e495a9775",
+      "sha256": "e110a50dd770ef7a4cd3b6cd2763a003c87941574db2bb1431f84d0cf2b7b376",
       "anchors": [
         "review-operations",
         "private-g1-a-experiment",
         "formal-evidence-boundaries",
         "change-evidence",
+        "outstanding-sample-questions",
         "gain-only-comparison",
         "original-engineering-references",
         "isolated-surface-study"
@@ -197,7 +200,7 @@
     {
       "owner_id": "production",
       "file": "references/delivery-and-manifests.md",
-      "sha256": "ff5e43b5a3f6e82869f8b4829b2019d788e7987b5b5108a3c8cbe3e450194f71",
+      "sha256": "f24f5bf4c05d04068175a8947668d17d1af76562d38a35dcc37ab74e732a6449",
       "anchors": [
         "delivery-and-manifests",
         "1-scope",
@@ -212,7 +215,7 @@
     {
       "owner_id": "visual",
       "file": "references/visual-system.md",
-      "sha256": "2d44ddadf8eb9b74a584223776ef438f66c6495b20da3472dfdc753ce956647e",
+      "sha256": "86509f9070ab8bf4166c261c3854ad183a24e4ac468716fa75a06c19933b42ed",
       "anchors": [
         "visual-design-system",
         "bright-style-and-premium-materials",
@@ -258,10 +261,11 @@
     {
       "owner_id": "visual",
       "file": "references/animation-scene-design.md",
-      "sha256": "b132329c8bd6be26ed35daedaeb98f73d1cce732e524365ca772783f899c6ace",
+      "sha256": "15b6b322d46d5d2aaa784fb25f97f12261059e5ac45339e1d7030c142732598d",
       "anchors": [
         "animation-scene-design-from-physical-state-to-complete-shots",
         "diagnose-what-is-missing-first",
+        "variable-cadence-motion-choreography",
         "beat-by-beat-visual-density-never-let-the-body-go-hollow-after-second-5",
         "non-text-visual-pointing-grammar-and-widescreen-aspect-ratio-framing",
         "distinguish-missing-from-insufficiently-visible",
@@ -279,7 +283,7 @@
     {
       "owner_id": "visual",
       "file": "references/annotation-style.md",
-      "sha256": "e9e1c0665d15c887777012bd6b3034bf19309d00684d1471611daff5bd5f194e",
+      "sha256": "6387b9c8d2bf610aa39e0c53172ee768ef05b9864a9cf42429c3d32adf9f318d",
       "anchors": [
         "video-guidance-graphics-precision-technical-annotations",
         "scope-and-approval",
@@ -293,7 +297,7 @@
     {
       "owner_id": "visual",
       "file": "references/art-direction.md",
-      "sha256": "3831a50bba622dcf59b72c2c74dd454decd3470795f2a1553ad65af6fd590f81",
+      "sha256": "564eb7515a9dffc18cf1878a7218348328b6114c62c31ac2fe6ea3edf8438734",
       "anchors": [
         "professional-art-direction-and-clean-rendering",
         "bright-style-and-premium-materials",
@@ -316,13 +320,13 @@
     {
       "owner_id": "visual",
       "file": "references/spatial-typography.md",
-      "sha256": "2ee7276a52c1d5f8d53398ae27ab54740addce02ab7529b4fdeafd5ab3aad5c2",
+      "sha256": "e93959ccb3bb84a2ddf8ebca80d56706859072c16fe8d9d65bc09baf9e344bde",
       "anchors": [
-        "letter-markers-only-in-3d-picture",
+        "spatial-markers-and-instrument-readings-in-3d",
         "scope-and-prohibition",
         "authentic-built-in-instrument-readouts-diegetic-displays",
         "apply-current-corrections-before-showing-previews",
-        "build-permitted-letters-in-space",
+        "build-permitted-markers-in-space",
         "reuse-the-existing-inventory-and-actual-review",
         "reject-and-repair",
         "implementation-sources"
@@ -331,7 +335,7 @@
     {
       "owner_id": "visual",
       "file": "references/material-rendering.md",
-      "sha256": "b0e374ca6650b154d275fd6c14999a192465978063ab90c09afbabe9c5169397",
+      "sha256": "47c293b91dcc84e5debada5f8553b6c7265f93c9b08ece63e07e0b6c487a7662",
       "anchors": [
         "general-material-rendering-standard-for-3d-video",
         "1-define-each-material-and-its-finish",
@@ -347,17 +351,19 @@
     {
       "owner_id": "visual",
       "file": "references/precision-product-rendering.md",
-      "sha256": "2d4d36a7e05e1d38797f738f84c58cc1d1fa324fa2acc6d558289974b865ad04",
+      "sha256": "345fbc02d1a325649602528542a64b63cdf4b09fe88ab611756d21a700965c87",
       "anchors": [
         "precision-product-photography-in-controlled-3d",
         "precision-studio",
+        "grounded-studio-floor",
+        "macro-detail-budget",
         "direct-the-finish"
       ]
     },
     {
       "owner_id": "voice",
       "file": "references/voice-reference.md",
-      "sha256": "01c25d591aac852f7899ba72a8556b4c9b06ac2b20aef761068ff07141822239",
+      "sha256": "43442064667398ab4d7aa61a3cb5892ddbbc4d2d46b49501c7c0245cf5e048b0",
       "anchors": [
         "narration-voice-invocation-and-actual-listening",
         "invocation-location-and-hard-stop-on-missing-clone-assets",
@@ -367,6 +373,7 @@
         "edit-narration-and-dialogue-for-the-ear",
         "explain-the-effect-not-the-production",
         "reuse-the-accepted-voice-before-making-new-auditions",
+        "silentfoley-beat",
         "continuous-narration-and-synthesis-units",
         "one-narration-master-and-one-shared-processing-chain",
         "5-speech-polish-+-two-pass-loudness-indextts-25-mandarin-clone",
@@ -382,10 +389,11 @@
     {
       "owner_id": "shotbook",
       "file": "references/shotbook.md",
-      "sha256": "2ecf68dba13a8df3aec18a5029c4125cce92c86b09cbf4a5a095c7e1d4c0161a",
+      "sha256": "b8f76df417eef7e4441918998332d8ddb8a4fcb52408026121cd0af0157e59b5",
       "anchors": [
         "from-finished-audio-to-verifiable-per-shot-records",
         "audio-first-without-sacrificing-the-picture",
+        "cadence-records",
         "design-states-before-refining-key-states-and-layered-motion",
         "full-film-frame-extraction-helper",
         "bind-design-and-asset-references",
@@ -401,15 +409,17 @@
     {
       "owner_id": "quality",
       "file": "references/quality-acceptance.md",
-      "sha256": "7a9a501d1461dbcbb458d70c8c35936e0de5b8f9b3f497b5e7af98f135054748",
+      "sha256": "ead96d98c19c32a6253d89da39b409a5c17a604cb2f228c0a471f97f20699a68",
       "anchors": [
         "quality-acceptance-references-behavior-evidence-and-return-conditions",
+        "director-review-system-macro-three-questions-and-two-complete-gates",
         "establish-traceable-references-first",
         "user-viewing-versions-and-internal-proxies",
         "hd-video-output",
         "inspectable-items",
         "subject-motion-and-long-static-holds",
         "moving-animatics-and-user-review",
+        "cadence-review",
         "orientation-mapping-and-graphic-reuse",
         "reviewers-and-viewing-safety",
         "risk-based-rechecks-and-evidence-reuse",
@@ -419,7 +429,7 @@
         "handling-failures",
         "register-user-feedback-item-by-item-and-keep-dimensions-separate",
         "full-quality-diagnostic-scores-and-internal-explanation-review",
-        "anti-metric-gaming-principle-and-human-comprehension-p1-blockers",
+        "human-comprehension-and-mandatory-return-conditions",
         "using-stage-evidence-checks-and-their-limits",
         "levels-of-fine-finish-and-itemized-evidence",
         "stage-evidence-for-art-methods",
@@ -495,7 +505,7 @@
     {
       "owner_id": "engineering",
       "file": "references/engineering-blender.md",
-      "sha256": "27326b77959a39274b3693ea8344e73a024739fff587888a7658711be5b0e83f",
+      "sha256": "1a3e9be3ebf095a3f3033f468cc093186ff0fc723fd7ca7a38dcc467facee709",
       "anchors": [
         "3d-animation-production-high-poly-industrial-blender--visual-first-craft",
         "scope-of-asset-only-tasks",
@@ -511,18 +521,24 @@
         "lighting-and-materials-in-cycles",
         "blender-backgrounds-and-spatial-completion",
         "scene-logic-and-assembly-continuity",
+        "panoramas-and-physical-sets",
+        "find-and-verify-an-environment",
+        "size-the-visible-panorama",
+        "register-the-world-in-blender-45",
+        "match-depth-to-the-camera",
         "character-rigging-motion-capture-and-lip-sync",
         "bounded-trials-and-reliable-reuse",
         "qualify-critical-assets-before-whole-film-integration",
         "archive-used-3d-assets-in-one-library",
         "standing-authorization-for-library-archiving",
+        "model-sources-and-industrial-hosts",
         "open-licensed-models-may-be-adopted-directly"
       ]
     },
     {
       "owner_id": "engineering",
       "file": "references/blender-execution.md",
-      "sha256": "d47477e62c5a3e9661d949b48207172ec6bd06f65747603cf30a5a52cb80cda8",
+      "sha256": "08d87bd894f8f39cc852b3144edbfdbe270976d81d5a5ab53ce50ab7f5e15a0f",
       "anchors": [
         "reusable-blender-sequence-execution",
         "prepare-one-job-per-shot-or-coherent-scene",
@@ -541,7 +557,7 @@
     {
       "owner_id": "engineering",
       "file": "references/visual-gate.md",
-      "sha256": "6c24299b988cbbe7ea2daff943297d4d56aa2d2c4ba3065e8331134fb044a5e3",
+      "sha256": "e9f52611a788ca086721c06b88ed9f25ce3983b68247cf8e203ffbe28d6781e9",
       "anchors": [
         "mandatory-visual-review-for-mechanical-3d",
         "before-spending-gpu-time",
@@ -554,7 +570,7 @@
     {
       "owner_id": "engineering",
       "file": "references/mechanical-kinematics.md",
-      "sha256": "273f61ddc96c09dbd966ae18216ddb2c888297fb6e57c5efcf830a21a1847d29",
+      "sha256": "6c822104ba21cd778634f16b2419b39f9351417405541c123531816acce6b22a",
       "anchors": [
         "working-mechanisms",
         "what-is-actually-known",
@@ -566,10 +582,11 @@
     {
       "owner_id": "engineering",
       "file": "references/mechanical-cinematography.md",
-      "sha256": "d685baf47b8ea89a0bda42c3d1d32f591569505b423a3e14dbe0a83fd50dbbf0",
+      "sha256": "f1c85d4e04f1bc088244ea00f97956d10da159dface4bbd8a2b93283d10375e7",
       "anchors": [
         "directing-a-mechanical-journey",
         "give-the-viewer-a-path",
+        "continuous-focal-journey",
         "camera-marks",
         "example-direction",
         "optional-loop"
@@ -578,7 +595,7 @@
     {
       "owner_id": "engineering",
       "file": "references/exploded-view.md",
-      "sha256": "d6c231fa431198767981c55cda83d1a824e091a7f5553f551b16ce3d90f54987",
+      "sha256": "4135e9b82f365f6b35565bb8e89c8d12d87a6a89836d605f486d5bd91122e43c",
       "anchors": [
         "selecting-and-staging-a-mechanical-reveal",
         "choose-the-least-disruptive-view",
@@ -589,7 +606,7 @@
     {
       "owner_id": "tools",
       "file": "references/tool-routing.md",
-      "sha256": "a886fd1af20746b7b3a326fac3e3743eb5e1c7cbf5558312d58a26b201bffc27",
+      "sha256": "3b9aceb9e23f4b36810bfd13564e766b172a3aaa268296e611b64de9303526c9",
       "anchors": [
         "invoke-tools-by-production-scenario",
         "lock-the-primary-tool-by-final-film-style",
@@ -634,7 +651,7 @@
     {
       "owner_id": "tools",
       "file": "references/subagent-orchestration.md",
-      "sha256": "5b8c1867d217db5d4ef6487cd6e4963a854d730a5c48c6f177e63f9f18fa6b0e",
+      "sha256": "51c5519ff5e4e5d102d46e0d69ac3d4a48a46e1b1fbde84fc5ad72fae4f46df6",
       "anchors": [
         "video-subagents",
         "roles-and-ownership",

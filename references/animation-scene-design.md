@@ -15,6 +15,20 @@ For substantial animation or turning static assets into animation, design subjec
 
 Distinguish necessary negative space from missing content: state the region's observation, motion, comparison or text role, then check real usefulness. Large quiet backgrounds are allowed; do not fill them when subject, relationship and payoff hold. Complete Blender videos also follow [background/spatial completion](engineering-blender.md#blender-backgrounds-and-spatial-completion): local negative space/minimal inspection does not authorize omitted environments or identical backgrounds/platforms throughout.
 
+## Variable-Cadence Motion Choreography
+
+For new animated explanations, assign each major action one tier by what the viewer needs to learn. Split a continuous take at changes of purpose. Budget the proof first and give all time saved on travel to the proof.
+
+| Tier | What the viewer follows | Required screen timing |
+| --- | --- | --- |
+| `HERO_SLOW` | The decisive penetration, engagement, release, bend or alignment | Play the action at **0.15×–0.35× for 2.0–3.5 s**. Once seated, hold the result and framing steady for a separate **0.6–1.5 s Dwell Hold**. |
+| `SECONDARY_BRAKE` | A supporting feed, rotation or reset | Arrive fast, brake immediately without drift and observe the linkage from a stable camera for **1.0–1.5 s**. Keep its response visible. |
+| `TRANSITION_FAST` | Travel, withdrawal, rebound or closure that carries no new proof | Compress to **1.5×–3.0× for 0.5–1.2 s** with **180°** shutter motion blur. Finish before the working edges matter. |
+
+Build a **4×–5×** fast-to-slow contrast across the film. Compare neighboring travel and proof on a documented 1× time base, excluding holds. For example, 1.5× into 0.30× gives 5×. Select compatible rates within the ranges for that handoff. Check actual source-time advance per output second as well as [normal-speed viewing](quality-acceptance.md#cadence-review). Shot lengths alone cannot establish speed.
+
+Retime coupled parts together, preserve event order and disclose time changes where speed affects the claim. Keep measured comparisons on the same clock. Use a legible observation pause for a transient result without implying a physical stop. Reserve the [Silent/Foley Beat](voice-reference.md#silentfoley-beat) inside moving proof, separate from its dwell.
+
 ## Beat-by-Beat Visual Density: Never Let the Body Go Hollow After Second 5
 
 For each explanation beat (often 4–7 seconds) check what is newly visible and why it matters. During a dense controlled mechanical passage, plan [shorter discoveries inside a beat](mechanical-cinematography.md#give-the-viewer-a-path). Leave room to understand the event.
@@ -62,7 +76,7 @@ Write the visible relationship/state sequence before choosing refined key states
 
 ### Distinguish holds from sustained contact before hand-editing curves
 
-For held poses/positions, preserve explicit start/end states and check interpolation for hidden drift during the hold. Sustained moving contact requires continuous constraints, contact points and object responses along the intended path, not automatic ease-in/out around every contact key causing sliding, separation or unsupported slowing. Conversely, **do not wipe an entire timeline's cameras and discrete state-change actuators to flat uniform `LINEAR` speed**: reserve `LINEAR` for steady-state constant-rate rotation/flow, while giving cameras eased phrasing (onset → `BEZIER`/`smoothstep` move → settle) and giving discrete physical turns (snaps, buckling, latching, valve shutoff) real timing contrast — **anticipation/buildup → asymmetric action/snap → proportionate damped settle → result hold** (never cartoon jelly bounce on rigid hardware). Adjust interpolation, tangents or segments per controller/interval by physical role; review the complete action/joins because attractive curves never substitute for real contact or causality.
+For held poses/positions, preserve explicit start/end states and check interpolation for hidden drift during the hold. Sustained moving contact requires continuous constraints, contact points and object responses along the intended path, not automatic ease-in/out around every contact key causing sliding, separation or unsupported slowing. Conversely, **do not wipe an entire timeline's cameras and discrete state-change actuators to flat uniform `LINEAR` speed**: reserve `LINEAR` for steady-state constant-rate rotation/flow, while giving cameras eased phrasing (onset → `BEZIER`/`smoothstep` move → settle) and giving discrete physical turns (snaps, buckling, latching, valve shutoff) real timing contrast — **anticipation/buildup → asymmetric action/snap → proportionate damped settle → result hold** (never cartoon jelly bounce on rigid hardware). Adjust interpolation, tangents or segments per controller/interval by physical role; review the complete action/joins because attractive curves never substitute for real contact or causality. Whenever a script overwrites existing `BEZIER` keyframe values (`kp.co.y`) on camera `location`/`rotation`, `lens`, `dof.focus_distance` or `dof.aperture_fstop`, reset handles to `AUTO_CLAMPED` (or use `LINEAR` for dense baked segments and `CONSTANT` on `f_cut - 1`) and call `fcurve.update()` — never shift stale Bezier handles by a delta (`kp.handle_*.y += delta`), and clear `audit-blend` for zero sub-interval Bezier overshoot, zero high-frequency (e.g. 10 Hz) jitter and zeroed hard-cut `motion_blur_shutter` when motion blur is enabled before full Cycles renders (see [F-Curve semantics and preflight audit](engineering-blender.md#physical-state-integrity-f-curve-semantics-and-pre-colab-numerical-audit)).
 
 ## Four responsibilities of shot content
 
@@ -87,7 +101,7 @@ Check these within the [visual-system A/D/I standards](visual-system.md#static-p
 | Main action/state memory | Initial → intermediate → result and retained/new/removed portions; parameters change actual objects | Old structure stable, change motivated, result retained; no whole-image scale/subtitle updates posing as process | D01/D04/D05 |
 | Timing/supporting motion | Allocate recognition, change, comparison and holds by mechanism; restrain secondary motion at difficult points | No arbitrary elasticity, bounce or drift; stated change can be observed fully | D02/D03/D06 |
 | Camera, handoffs and sound | New observation per scene; bridge through features/direction/state and align events/meaning | Identity retained; main action, necessary labels and captions do not compete | D07/D08/I01–I03 |
-| Compositing/output | Shared geometry/anchors, completed hidden faces/backplates, surface-attached materials | No sliding skin, ghosts, jitter or intersections; final encoding preserves key gaps/edges | A06/A07/D05/I04/I05 |
+| Compositing/output | Shared geometry/anchors, completed hidden faces/backplates, surface-attached materials | Prevent sliding textures, ghosts, jitter and intersections that show or invalidate the action. Preserve key gaps and edges in the encode. | A06/A07/D05/I04/I05 |
 
 ## Make existing change readable as evidence
 
@@ -98,14 +112,14 @@ For implemented but unclear shots, use the table's composition, main-action, sta
 | Large subject, tiny terminal change | Identify the smallest conclusion-supporting feature, e.g. a new fork, boundary displacement or contact. Let it determine shot scale while preserving needed old structure. Reduce irrelevant texture/background edges | Feature locatable in the full target-size frame; subject screen percentage or temporary review enlargement is insufficient |
 | Growth mixed with camera motion | Provide a stable window at key relationships; retain old forks/contact surfaces. Transform object/reference together when moving and establish result before leaving close-up | Distinguish actual object change from camera zoom/pan; fixed-camera diagnosis does not replace final normal-speed review |
 | Comparison differs but not at first glance | Specify discriminating feature, e.g. branch location/width/density. Hold irrelevant initial state, scale, angle, light and time constant; align comparable local regions if needed | See target differences from chosen conditions, not random texture/value/scale; do not exaggerate morphology beyond evidence |
-| Promised condition change announced only in words | Add readable nodes for genuinely needed condition changes and connect them to later object response. Invisible conditions use evidenced action/state, narration and synchronized subtitles; 3D permits only necessary single letters, other media necessary short labels. Results occur in subject structure | Track condition change → responding parts → retained result. Decorative color/fog/particles are not measurement/mechanism |
+| Promised condition change announced only in words | Add readable nodes for genuinely needed condition changes and connect them to later object response. Invisible conditions use evidenced action/state, narration and synchronized subtitles; 3D permits only necessary [compact markers](spatial-typography.md), other media necessary short labels. Results occur in subject structure | Track condition change → responding parts → retained result. Decorative color/fog/particles are not measurement/mechanism |
 | Repeated similar whole views add nothing | State the local feature, compared regions or accumulation recognized on return; carry prior identity/state back. Combine/shorten if no new evidence | Each return locates a new conclusion; titles/material flashes do not establish shared growth |
 
 When comparing onset, use a common observation time and show each onset; do not also force equal post-onset duration. Comparing results after equal elapsed duration requires the opposite. State the comparison first, then choose temporal references; two natural individuals differing in all variables are not a controlled experiment.
 
 For continuously shared conditions, show the same context, corresponding regions and similar results without requiring another condition-change node.
 
-Location markers may appear briefly and leave to locate results; highlighting is not new matter. Marker order for corresponding same-stage areas denotes explanation order, not sequential occurrence. 3D auxiliary text permits only necessary single letters; names/conditions/values belong in narration and genuine synced captions. Other media retain existing necessary-label rules. The goal is correspondence between explanation/evidence, not more picture prose.
+Location markers may appear briefly and leave to locate results; highlighting is not new matter. Marker order for corresponding same-stage areas denotes explanation order, not sequential occurrence. 3D auxiliary text permits only necessary [compact markers](spatial-typography.md); names/conditions/values belong in narration and genuine synced captions. Other media retain existing necessary-label rules. The goal is correspondence between explanation/evidence, not more picture prose.
 
 ### Process actions must leave observable results
 

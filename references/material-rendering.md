@@ -49,7 +49,7 @@ If individual brush marks, grains, or scratches are conspicuous in a wide shot, 
 
 ## 5. Keep textures and reflections consistent in motion
 
-**Textures, non-text surface features and permitted spatial single-letter markers stay attached to the object. Reflections respond to changes in viewing angle and lighting.**
+**Textures, non-text surface features and permitted [spatial markers](spatial-typography.md) stay attached to the object. Reflections respond to changes in viewing angle and lighting.**
 
 During a camera orbit, wood grain, a scratch or a permitted spatial marker should remain fixed to its location on the surface. A reflected light panel or highlight should move smoothly across the object as the viewing geometry changes. This distinction is especially important on curved parts, where a stationary highlight can make convincing geometry look flat as soon as the camera moves.
 

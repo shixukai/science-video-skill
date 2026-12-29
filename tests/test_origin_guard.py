@@ -1,6 +1,7 @@
 """Provenance structural regressions. Synthetic fixtures do not prove authorship."""
 import copy
 import importlib.util
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -29,6 +30,54 @@ class OriginTests(unittest.TestCase):
         c = Checks(self.data, self.root); validate_origin(c, ['SH1'], final); return c.errors
     def test_structural_only_pass(self):
         self.assertEqual(self.errors(), [])
+    def test_project_model_and_hdr_use_separate_evidence(self):
+        asset = self.data['assets'][0]
+        (self.root/'scene.blend').write_bytes(b'BLENDER-v450 synthetic fixture')
+        (self.root/'light.hdr').write_bytes(b'synthetic lighting dependency')
+        asset.update(kind='model_3d', **self.ref('scene.blend'))
+        origin = asset['origin']
+        hdr = self.ref('light.hdr')
+        report = dict(schema_version=1, kind='geometry_import', status='pass',
+                      source=self.ref('scene.blend'), dependencies=[hdr],
+                      importer='synthetic native readback', importer_version='1',
+                      mesh_count=1, vertex_count=3, face_count=1)
+        (self.root/'readback.json').write_text(json.dumps(report))
+        origin.update(output=report['source'], dependencies=[hdr], geometry_import=self.ref('readback.json'))
+        self.assertEqual(self.errors(), [])
+        hdr['rights'] = {'status': 'pending'}
+        self.assertTrue(any('dependency rights' in e for e in self.errors()))
+        hdr['rights']['status'] = 'cleared'
+        self.assertEqual(self.errors(), [])
+        (self.root/'light.hdr').write_bytes(b'changed lighting')
+        self.assertTrue(self.errors())
+
+    def test_authored_geometry_and_optional_licensed_model(self):
+        asset = self.data['assets'][0]
+        (self.root/'part.obj').write_text('v 0 0 0\nv 0 1 0\nv 1 0 0\nf 1 2 3\n')
+        asset.update(kind='model_3d', **self.ref('part.obj'))
+        asset['origin']['output'] = self.ref('part.obj')
+        self.assertEqual(self.errors(), [])  # Direct OBJ check, no import or supplier.
+        (self.root/'insert.obj').write_text('v 0 0 0\nv 0 1 0\nv 1 0 1\nf 1 2 3\n')
+        evidence = self.ref('synthetic-origin.txt')
+        upstream = dict(id='INSERT', kind='model_3d', **self.ref('insert.obj'),
+                        source='https://example.invalid/insert', creator='Synthetic author',
+                        scientific_review={'status': 'pass'},
+                        rights=dict(status='cleared', license_name='CC0', scope='synthetic test use'),
+                        origin=dict(category='licensed_3d_model', method='OBJ input', entry_version='1',
+                                    inputs=[], dependencies=[], license_evidence=evidence, review=evidence))
+        self.data['assets'].append(upstream)
+        asset['origin']['inputs'] = [dict(asset_id='INSERT', origin_category='licensed_3d_model',
+                                          **self.ref('insert.obj'))]
+        self.assertEqual(self.errors(), [])
+        for field, value in [('creator', 'unknown'), ('rights', {'status': 'pending'}),
+                             ('scientific_review', {'status': 'fail'})]:
+            with self.subTest(field=field):
+                old, upstream[field] = upstream[field], value
+                self.assertTrue(self.errors())
+                upstream[field] = old
+        del upstream['origin']['license_evidence']
+        self.assertTrue(self.errors())
+
     def test_missing_origin_blocks_actual_child(self):
         self.data['assets'][0].pop('origin')
         code, receipt = self.run_sample()

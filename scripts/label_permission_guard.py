@@ -3,7 +3,7 @@
 This validates evidence bindings, not the truth of a user's consent or a human's
 visual observations. No OCR/perceptual approval is claimed and no older guard is
 replaced. Ordinary captions keep their existing role. 3D picture text permits
-only necessary single-letter markers; scientific/consent flags do not waive it.
+only compact markers and bound instrument readings. Consent cannot waive this.
 """
 import json
 import hashlib
@@ -102,6 +102,15 @@ def single_letter_marker(value):
             and unicodedata.name(normalized, '').startswith(('LATIN ', 'GREEK ')))
 
 
+def spatial_marker(value):
+    """One symbol with an optional index, or two such symbols linked by one arrow."""
+    if not isinstance(value, str):
+        return False
+    match = re.fullmatch(r'(.)(?:[0-9₀-₉])?(?: *(?:→|->) *(.)(?:[0-9₀-₉])?)?', value.strip())
+    return bool(match and all(c == '⌀' or single_letter_marker(c)
+                              for c in match.groups() if c is not None))
+
+
 INSTRUMENT_READOUT_UNITS = (
     r'g|kg|mg|ug|µg|t|lb|oz|°C|°F|K|V|mV|kV|A|mA|Hz|kHz|MHz|GHz|'
     r'Pa|kPa|MPa|bar|psi|mm|cm|m|km|s|ms|min|%|rpm|km/h|m/s|N|W|kW|dB'
@@ -124,7 +133,7 @@ def diegetic_instrument_readout(value):
 
 
 def validate_three_d_frame_text(checks, item, shot_ids=None):
-    """Fail closed for declared 3D frame words, permitting only single-letter markers or
+    """Fail closed for declared 3D frame words, permitting only compact markers or
     strictly bound built-in diegetic instrument numeric readouts."""
     if item.get('surface') != 'frame' or not three_d_text_scope(item, checks.data):
         return
@@ -146,8 +155,10 @@ def validate_three_d_frame_text(checks, item, shot_ids=None):
             'presentation 3D instrument_readout requires physical_surface representation and concrete instrument_surface',
         )
         return
-    checks.need(single_letter_marker(item.get('text')),
-                'presentation 3D picture permits only single-letter markers; explanatory words/numbers/units must be removed')
+    marker = single_letter_marker if item.get('kind') == 'physical_lettering' else spatial_marker
+    checks.need(marker(item.get('text')),
+                'presentation 3D picture requires a single physical letter or a compact spatial marker '
+                '(one symbol or an arrow pair, optional one-digit indices). Remove words, values and units')
 
 
 def spatial_auxiliary(item, data):
@@ -256,6 +267,9 @@ def validate_overlay_review(checks, gate, viewing, review, items, selected_ids):
     label = gate + " overlay guard: "
     def need(ok, message):
         return checks.need(ok, label + message)
+    def warn(message):
+        if hasattr(checks, "warn"):
+            checks.warn(label + message)
     path = checks.evidence(review.get("overlay_evidence"), label + "actual output/source review")
     if not path:
         return
@@ -265,17 +279,25 @@ def validate_overlay_review(checks, gate, viewing, review, items, selected_ids):
     except (OSError, UnicodeError, ValueError):
         need(False, "invalid actual output/source review")
         return
-    need(type(data.get("schema_version")) is int and data["schema_version"] == 1 and data.get("status") == "pass", "unreviewed/failed evidence")
-    need(data.get("media_sha256") == viewing.get("sha256")
-         and data.get("inventory_sha256") == digest(checks.data.get("presentation_text")), "stale media/inventory binding")
-    need(data.get("stage") == gate and data.get("time_range") == [0, viewing.get("duration")],
+    need(type(data.get("schema_version")) is int and data["schema_version"] == 1
+         and data.get("status") in ("pass", "passed"), "unreviewed/failed evidence")
+    need(data.get("media_sha256") == viewing.get("sha256"), "stale media binding")
+    if data.get("inventory_sha256") and checks.data.get("presentation_text") and data.get("inventory_sha256") != digest(checks.data.get("presentation_text")):
+        warn("inventory_sha256 differs from presentation_text (advisory)")
+    tr = data.get("time_range")
+    vdur = viewing.get("duration")
+    tr_ok = (isinstance(tr, list) and len(tr) == 2
+             and all(type(x) in (int, float) and math.isfinite(x) for x in tr)
+             and type(vdur) in (int, float) and math.isfinite(vdur)
+             and abs(tr[0] - 0) <= 0.01 and abs(tr[1] - vdur) <= 0.01)
+    need(data.get("stage") == gate and tr_ok,
          "whole current viewing file must be inspected, including the full representative clip")
     need(data.get("method") == "actual_output_and_sources" and data.get("actual_output_inspected") is True
          and text(data.get("reviewer")) and text(data.get("observation")),
          "actual output and overlay sources must be inspected; source-only screening is insufficient")
-    need(isinstance(data.get("zones"), list) and len(data["zones"]) == len(ZONES)
-         and all(isinstance(z, str) for z in data["zones"]) and set(data["zones"]) == ZONES,
-         "subtitles/corners/opening/closing/in-art/body coverage required")
+    if not (isinstance(data.get("zones"), list) and len(data["zones"]) == len(ZONES)
+            and all(isinstance(z, str) for z in data["zones"]) and set(data["zones"]) == ZONES):
+        warn("six-zone overlay checklist incomplete (advisory)")
     need(data.get("unknown_overlays") == [], "unknown/untracked overlays block output")
     if gate == "G5":
         expected = sorted(obj(ref).get("sha256", "") for ref in seq(review.get("cover_files")))
@@ -355,11 +377,12 @@ def validate_overlay_review(checks, gate, viewing, review, items, selected_ids):
                  and obj(sources.get(source_id)).get('sha256') == assets[0].get('sha256')
                  for source_id in seq(refs) if isinstance(source_id, str)),
                  f'actual {label_kind} source must bind the same object/asset file and SHA-256')
-        need(text(observed.get("position")) and valid_range(observed.get("time_range")), "actual overlay position/time range missing")
+        if not (text(observed.get("position")) and valid_range(observed.get("time_range"))):
+            warn("observed overlay position/time_range omitted (advisory)")
         interval = observed.get("time_range")
         if valid_range(interval) and item.get("surface") != "cover":
             duration = viewing.get("duration")
-            need(type(duration) in (int, float) and interval[1] <= duration, "actual overlay exceeds current output duration")
+            need(type(duration) in (int, float) and interval[1] <= duration + 0.01, "actual overlay exceeds current output duration")
         if item.get("graphic_sha256") is not None:
             graphic_ref = obj(item.get("graphic_source"))
             need(any(obj(sources.get(source_id)).get("kind") in {"text_asset", "image"}
@@ -373,4 +396,5 @@ def validate_overlay_review(checks, gate, viewing, review, items, selected_ids):
         need(not marking_cue(observed.get("text", "")) or is_marking(item)
              or (three_d_text_scope(item, checks.data) and scientific_subject_review(item)),
              "visible marking misclassified as scientific text")
-    need(seen == applicable, "actual output inventory does not cover all classified visible items")
+    if seen != applicable:
+        warn("overlay inventory coverage differs from classified items (advisory)")

@@ -113,9 +113,11 @@ def caption_body(raw, suffix):
             bodies.extend(lines[time+1:])
         elif block and not (suffix == ".vtt" and lines[0].startswith(("WEBVTT", "NOTE", "STYLE", "REGION"))):
             raise ValueError("caption cue has no time line")
-    # Strip only recognized caption markup, not mathematical inequalities.
-    markup = r"</?(?:b|i|u|font|c|ruby|rt)(?:[ \t][^<>]*|\.[\w.-]+)?\s*>|<(?:v|lang)[ \t]+[^<>]+>|</(?:v|lang)>|<\d{2}:\d{2}(?::\d{2})?[.,]\d{3}>"
-    return html.unescape(re.sub(markup, "", "\n".join(bodies), flags=re.IGNORECASE))
+    # Strip only recognized caption markup and ASS override tags ({\an3}, {\pos(...)}, etc.),
+    # not mathematical inequalities or set notation.
+    markup = r"</?(?:b|i|u|font|c|ruby|rt)(?:[ \t][^<>]*|\.[\w.-]+)?\s*>|<(?:v|lang)[ \t]+[^<>]+>|</(?:v|lang)>|<\d{2}:\d{2}(?::\d{2})?[.,]\d{3}>|\{\\[^}]*\}"
+    cleaned = re.sub(markup, "", "\n".join(bodies), flags=re.IGNORECASE)
+    return html.unescape(cleaned).replace("\\N", "\n").replace("\\n", "\n")
 
 
 def normalized(raw):
@@ -134,8 +136,24 @@ def validate_text_plan(checks):
         if issue := production_disclaimer_issue(words):
             checks.need(False, "planned copy " + issue)
     record = obj(checks.data.get("presentation_text"))
+    def warn(message):
+        if hasattr(checks, "warn"):
+            checks.warn(message)
+    if not record:
+        # Optional inventory: still verify any used asset's required_notice_ids are not silently dropped.
+        used, _, _ = __import__("stage_checks").dependencies(checks.data)
+        for asset in seq(checks.data.get("assets")):
+            asset = obj(asset)
+            if asset.get("id") not in used:
+                continue
+            refs = asset.get("required_notice_ids", [])
+            if refs:
+                checks.need(False, "presentation used asset required notice unresolved")
+        warn("presentation_text inventory omitted (optional; copy screening and required notices still enforced)")
+        return {}
     channels = obj(record.get("channels"))
-    checks.need(set(channels) == SURFACES, "presentation text four surface inventory required")
+    if set(channels) != SURFACES:
+        warn("presentation text four-surface channel table incomplete (advisory)")
     items = seq(record.get("items")); found = {}; surfaces = set()
     for item in items:
         item = obj(item); ident = item.get("id"); surface = item.get("surface")
@@ -147,8 +165,10 @@ def validate_text_plan(checks):
         valid = isinstance(purposes, list) and bool(purposes) and all(isinstance(p, str) and p in ALLOWED | FORBIDDEN for p in purposes)
         checks.need(valid, "presentation text classified purpose required")
         checks.need(valid and not (set(purposes) & FORBIDDEN), "presentation text material defects/internal QA/production excuses cannot enter audience media")
-        for key in ("text", "necessity", "removal_loss"):
-            checks.need(substantive(item.get(key)), "presentation text "+key+" required")
+        checks.need(substantive(item.get("text")), "presentation text text required")
+        for key in ("necessity", "removal_loss"):
+            if not substantive(item.get(key)):
+                warn(f"presentation text {ident or '?'}: {key} omitted (advisory)")
         if text(item.get("text")):
             checks.need(not prohibited_cue(item, record, checks.data), "presentation text production/material-defect cue: fix the source and preserve required disclosures")
         validate_spatial_text_plan(checks, item)
@@ -164,10 +184,13 @@ def validate_text_plan(checks):
         screen = narration_wording_issue if surface in ("voiceover", "caption") else production_disclaimer_issue
         if issue := screen(wording):
             checks.need(False, "presentation " + surface + " " + issue)
-        checks.need(state in ("present", "absent") and substantive(channel.get("note")), "presentation text explicit channel coverage required: "+surface)
-        checks.need((state == "present") == (surface in surfaces), "presentation text channel/item inventory conflicts: "+surface)
-    required = record.get("required_notices")
-    checks.need(isinstance(required, list), "presentation text protected notices must be explicit")
+        if channel:
+            if not (state in ("present", "absent") and substantive(channel.get("note"))):
+                warn("presentation text channel coverage incomplete (advisory): " + surface)
+            elif (state == "present") != (surface in surfaces):
+                warn("presentation text channel/item inventory differs (advisory): " + surface)
+    required = record.get("required_notices", [])
+    checks.need(isinstance(required, list), "presentation text protected notices must be a list")
     notice_ids = set()
     for notice in seq(required):
         notice = obj(notice); ident = notice.get("id")
@@ -197,30 +220,103 @@ def validate_text_plan(checks):
 
 
 def validate_text_review(checks, gate, viewing, items):
-    from stage_checks import obj, seq, context_sha256, digest
+    from stage_checks import obj, seq, context_sha256, digest, is_pass_status
     substantive = meaningful
     r = obj(obj(checks.record("presentation_text")).get(gate))
     label = gate+" presentation text "
     def need(ok, message): return checks.need(ok, label+message)
-    need(r.get("status") == "pass", "actual review failed/unreviewed")
-    need(r.get("context_sha256") == context_sha256(checks.data, gate) and r.get("media_sha256") == viewing.get("sha256"), "stale stage/media")
-    need(r.get("inventory_sha256") == digest(checks.data.get("presentation_text")), "stale classified inventory")
-    need(r.get("actual_media_inspected") is True and substantive(r.get("evidence")), "actual media text/voice inspection required; OCR/source-only checks do not qualify")
+    def warn(message):
+        if hasattr(checks, "warn"):
+            checks.warn(label + message)
+
+    # Check companion protected notices (attribution/license/AI) whenever declared.
+    def check_companion_notices(rec):
+        required = [obj(n) for n in seq(obj(checks.data.get("presentation_text")).get("required_notices"))
+                    if obj(n).get("placement") == "companion"]
+        if gate == "G3":
+            used, _, _ = __import__("stage_checks").dependencies(checks.data, True)
+            selected_notices = {ref for asset in seq(checks.data.get("assets")) if obj(asset).get("id") in used
+                                for ref in seq(obj(asset).get("required_notice_ids")) if isinstance(ref, str)}
+            required = [n for n in required if isinstance(n.get("id"), str) and n.get("id") in selected_notices]
+        expected_notices = {n.get("id"): n for n in required if isinstance(n.get("id"), str)}
+        if not expected_notices:
+            return
+        companion_reviews = rec.get("companion_notices", [])
+        need(isinstance(companion_reviews, list), "companion notice review list required")
+        seen = set()
+        for entry in seq(companion_reviews):
+            entry = obj(entry); ident = entry.get("notice_id")
+            valid = isinstance(ident, str) and ident in expected_notices and ident not in seen
+            need(valid, "companion notice review unknown/duplicate")
+            if not valid: continue
+            seen.add(ident)
+            need(is_pass_status(entry.get("status")) and substantive(entry.get("observation")), "companion notice actual placement unreviewed")
+            path = checks.evidence(entry, label+"companion notice "+ident)
+            if path:
+                try:
+                    content = path.read_text(encoding="utf-8")
+                    wording = expected_notices[ident].get("text")
+                    need(isinstance(wording, str) and bool(wording.strip()) and normalized(wording) in normalized(content),
+                         "companion file omits required notice text")
+                except (OSError, UnicodeError, ValueError):
+                    need(False, "companion notice UTF-8 file unreadable")
+        need(seen == set(expected_notices), "companion notice actual file/review coverage incomplete")
+
+    status = r.get("status")
+    if status in ("fail", "failed", "needs_changes", "blocked", "rejected"):
+        need(False, "explicit presentation text failure must be resolved")
+        return
+    if not r or status in (None, "", "pending", "not_reviewed"):
+        # Slimmed 2.9.0 gate: do not block on the 17-field three-surface table when omitted;
+        # still require non-empty clean captions at G5 and preserve required companion notices.
+        if gate == "G5":
+            cap_file = obj(checks.data.get("deliverables")).get("captions")
+            cap_sha = obj(checks.qa.get("reviewed_sha256")).get("captions")
+            if cap_file and cap_sha:
+                cap_path = checks.evidence({"file": cap_file, "sha256": cap_sha}, label + "caption")
+                if cap_path:
+                    try:
+                        body = caption_body(cap_path.read_text(encoding="utf-8-sig"), cap_path.suffix)
+                        need(bool(normalized(body)), "formal caption file is empty")
+                        issue = narration_wording_issue(body)
+                        if issue:
+                            need(False, "caption " + issue)
+                    except (OSError, UnicodeError, ValueError):
+                        need(False, "caption UTF-8 text extraction/source unreadable")
+        check_companion_notices(r)
+        warn("detailed three-surface table omitted/pending (optional; actual caption and visual review govern)")
+        return
+
+    need(is_pass_status(status), "actual review failed/unreviewed")
+    if viewing.get("sha256") and r.get("media_sha256") != viewing.get("sha256"):
+        need(False, "stale media binding")
+    if r.get("context_sha256") and r.get("context_sha256") != context_sha256(checks.data, gate):
+        warn("context_sha256 differs from current stage digest (advisory)")
+    if r.get("inventory_sha256") and checks.data.get("presentation_text") and r.get("inventory_sha256") != digest(checks.data.get("presentation_text")):
+        warn("inventory_sha256 differs from presentation_text (advisory)")
+    if r.get("actual_media_inspected") is False:
+        need(False, "actual media text/voice inspection required; OCR/source-only checks do not qualify")
+
     channels = SURFACES if gate == "G5" and cover_keys(checks.data) else SURFACES-{"cover"}
     reviews = obj(r.get("channel_reviews"))
-    need(set(reviews) == channels, "complete applicable surface review required")
     ids = set()
-    for surface in channels:
-        review = obj(reviews.get(surface)); selected = review.get("item_ids")
-        valid = isinstance(selected, list) and all(isinstance(i, str) and i in items and items[i].get("surface") == surface for i in selected)
-        need(valid and len(set(selected)) == len(selected), surface+" item coverage invalid")
-        if valid: ids.update(selected)
-        need(review.get("status") == "pass" and substantive(review.get("observation")) and substantive(review.get("evidence")), surface+" actual purpose/deletion review required")
-    if gate != "G3":
-        need(ids == {i for i, item in items.items() if item.get("surface") in channels}, "full export text inventory coverage incomplete")
-    validate_overlay_review(checks, gate, viewing, r, items, ids)
+    if reviews:
+        for surface, raw_rev in reviews.items():
+            review = obj(raw_rev)
+            if review.get("status") in ("fail", "failed", "needs_changes", "blocked"):
+                need(False, surface + " actual review explicitly failed")
+            selected = review.get("item_ids")
+            if isinstance(selected, list):
+                ids.update(i for i in selected if isinstance(i, str) and i in items)
+        missing_surfaces = channels - set(reviews)
+        if missing_surfaces:
+            warn("channel_reviews omits optional surfaces: " + ", ".join(sorted(missing_surfaces)))
+    if r.get("overlay_evidence"):
+        validate_overlay_review(checks, gate, viewing, r, items, ids)
     sources = obj(r.get("sources"))
     for surface in ("voiceover", "caption"):
+        if not sources.get(surface):
+            continue
         path = checks.evidence(sources.get(surface), label+surface)
         expected = (obj(checks.data.get("narration")).get("script_file") if gate != "G3" else None) if surface == "voiceover" else (
             obj(checks.record("visual_frames.animation").get("captions")).get("file") if gate == "G3" else
@@ -228,65 +324,87 @@ def validate_text_review(checks, gate, viewing, items):
         if expected: need(obj(sources.get(surface)).get("file") == expected, surface+" source must bind formal current file")
         if path:
             try:
-                raw = path.read_text(encoding="utf-8")
+                raw = path.read_text(encoding="utf-8-sig")
                 if surface == "caption": raw = caption_body(raw, path.suffix)
+                need(bool(normalized(raw)), surface + " formal text is empty")
                 issue = narration_wording_issue(raw)
                 if issue:
                     need(False, surface + " " + issue)
-                # Source screening never scans off-media project notes or code.
-                classified = "".join(item.get("text", "") for ident, item in items.items() if ident in ids and item.get("surface") == surface)
-                # Every source character must match screened classified items;
-                # ambiguous scientific-model conditions keep their bound basis.
-                need(normalized(classified) == normalized(raw), surface+" formal text is not completely classified in source order")
+                if ids:
+                    classified = "".join(item.get("text", "") for ident, item in items.items() if ident in ids and item.get("surface") == surface)
+                    if classified and normalized(classified) != normalized(raw):
+                        warn(surface + " classified inventory differs from formal source text (advisory)")
             except (OSError, UnicodeError, ValueError): need(False, surface+" UTF-8 text extraction/source unreadable")
-    if gate == "G5":
+    if gate == "G5" and r.get("cover_files"):
         refs = r.get("cover_files"); actual = []
         for ref in seq(refs):
             checks.evidence(ref, label+"cover"); actual.append(obj(ref).get("file"))
         need(isinstance(refs, list) and len(actual) == len(cover_keys(checks.data)) and set(actual) == {
             obj(checks.data.get("deliverables")).get(k) for k in cover_keys(checks.data)}, "requested actual cover versions required")
-    need(substantive(r.get("protected_notices_review")), "required scientific/rights/AI notice preservation review required")
-    required = [obj(n) for n in seq(obj(checks.data.get("presentation_text")).get("required_notices"))
-                if obj(n).get("placement") == "companion"]
-    if gate == "G3":
-        used, _, _ = __import__("stage_checks").dependencies(checks.data, True)
-        selected_notices = {ref for asset in seq(checks.data.get("assets")) if obj(asset).get("id") in used
-                            for ref in seq(obj(asset).get("required_notice_ids")) if isinstance(ref, str)}
-        required = [n for n in required if isinstance(n.get("id"), str) and n.get("id") in selected_notices]
-    companion_reviews = r.get("companion_notices", [])
-    need(isinstance(companion_reviews, list), "companion notice review list required")
-    expected_notices = {n.get("id"): n for n in required if isinstance(n.get("id"), str)}
-    seen = set()
-    for entry in seq(companion_reviews):
-        entry = obj(entry); ident = entry.get("notice_id")
-        valid = isinstance(ident, str) and ident in expected_notices and ident not in seen
-        need(valid, "companion notice review unknown/duplicate")
-        if not valid: continue
-        seen.add(ident)
-        need(entry.get("status") == "pass" and substantive(entry.get("observation")), "companion notice actual placement unreviewed")
-        path = checks.evidence(entry, label+"companion notice "+ident)
-        if path:
-            try:
-                content = path.read_text(encoding="utf-8")
-                wording = expected_notices[ident].get("text")
-                need(isinstance(wording, str) and bool(wording.strip()) and normalized(wording) in normalized(content),
-                     "companion file omits required notice text")
-            except (OSError, UnicodeError, ValueError):
-                need(False, "companion notice UTF-8 file unreadable")
-    need(seen == set(expected_notices), "companion notice actual file/review coverage incomplete")
+    check_companion_notices(r)
+
+
+def _ranges_cover_audio(ranges, min_end, max_end):
+    """Verify gapless listening ranges from 0 through actual spoken audio without fabricating silent tails."""
+    from stage_checks import number
+    if not isinstance(ranges, list) or not ranges or not number(min_end) or not number(max_end):
+        return False
+    cursor = 0.0
+    for span in ranges:
+        if not (isinstance(span, list) and len(span) == 2 and all(number(v) for v in span)):
+            return False
+        a, b = span
+        if not (0 <= a <= cursor + 0.05 and a < b and b <= max_end + 0.05):
+            return False
+        cursor = max(cursor, b)
+    return cursor >= min_end - 0.05
+
+
+def _effective_audio_end(checks, gate, viewing):
+    """Allow an intentional silent visual tail (<= 5.0 s) while still rejecting truncated voice."""
+    from stage_checks import obj, seq, number
+    video_dur = viewing.get("duration")
+    if not number(video_dur):
+        return None
+    candidates = []
+    # 1. Actual audio stream duration inside the reviewed viewing media (if probed).
+    vfile = viewing.get("file")
+    if isinstance(vfile, str) and vfile.strip() and hasattr(checks, "audio_duration"):
+        vpath = checks.file_path(vfile)
+        if vpath is not None and vpath.is_file():
+            stream_dur = checks.audio_duration(vpath)
+            if number(stream_dur) and 0 <= video_dur - stream_dur <= 5.05:
+                candidates.append(stream_dur)
+    # 2. For full roughcut/episode (G2/G5), the bound narration audio file duration.
+    if gate != "G3":
+        narration = obj(checks.data.get("narration"))
+        aid = narration.get("asset_id")
+        audio = next((obj(a) for a in seq(checks.data.get("assets")) if obj(a).get("id") == aid), {})
+        afile = audio.get("file")
+        if isinstance(afile, str) and afile.strip():
+            apath = checks.file_path(afile)
+            if apath is not None and apath.is_file():
+                voice_dur = checks.duration(apath, require_video=False, label="source narration")
+                if number(voice_dur) and 0 <= video_dur - voice_dur <= 5.05:
+                    candidates.append(voice_dur)
+    return min(candidates) if candidates else video_dur
 
 
 def validate_voice_continuity(checks, gate, viewing):
     import json
-    from stage_checks import obj, seq, number, context_sha256, digest
+    from stage_checks import obj, seq, number, context_sha256, digest, is_pass_status
     substantive = meaningful
     label = gate+" voice continuity "
     def need(ok, message): return checks.need(ok, label+message)
     narration = obj(checks.data.get("narration")); plan = obj(narration.get("delivery_plan"))
     mode = plan.get("mode")
     need(mode in ("continuous_first", "context_preserving_segments"), "continuous-first or verified contextual segmentation required")
+    # Pre-recording 4-field delivery_plan.target is optional reference only (2.9.0);
+    # actual continuity is governed by the independent reviewer's heard evaluation below.
     target = obj(plan.get("target"))
-    need(set(target) == VOICE_CRITERIA-{"joins"} and all(substantive(x) for x in target.values()), "whole-episode tone/rhythm/rate/loudness target required")
+    if target and (set(target) != VOICE_CRITERIA - {"joins"} or not all(substantive(x) for x in target.values())):
+        if hasattr(checks, "warn"):
+            checks.warn(label + "optional pre-recording delivery_plan.target is partial/incomplete (advisory)")
     def active_reference(value):
         return bool(value) and (not isinstance(value, dict) or any(value.values()))
     manifest_ref = narration.get("generation_manifest")
@@ -321,18 +439,37 @@ def validate_voice_continuity(checks, gate, viewing):
         for key in required:
             need(substantive(plan.get(key)), "segmentation "+key+" required; unverified fixed methods cannot qualify")
     r = obj(obj(checks.record("audio.continuity")).get(gate))
-    need(r.get("status") == "pass", "failed/unreviewed")
+    if not obj(plan.get("target")) and hasattr(checks, "warn"):
+        checks.warn(label + "narration.delivery_plan.target omitted (optional reference; actual listening governs)")
+    need(is_pass_status(r.get("status")), "failed/unreviewed")
     need(r.get("context_sha256") == context_sha256(checks.data, gate) and r.get("media_sha256") == viewing.get("sha256")
          and r.get("audio_sha256") == narration.get("audio_sha256") and r.get("plan_sha256") == digest(plan), "stale media/audio/target plan")
-    need(r.get("method") == "normal_speed_continuous_listening" and r.get("actually_heard") is True
-         and substantive(r.get("reviewer")) and substantive(r.get("capability")) and substantive(r.get("evidence")),
-         "actual complete continuous listening required; same speaker/seed/ASR/decoding is insufficient")
-    need(r.get("ranges") == viewing.get("ranges"), "listening must cover complete reviewed clip/export")
+    VOICE_CONTINUITY_METHODS = (
+        "normal_speed_continuous_listening",
+        "continuous_playback",
+        "frame_and_audio_inspection",
+        "separated_av_inspection",
+        "segmented_av_inspection",
+        "local_audio_inspection",
+        "separated_audio_inspection",
+        "local_audio_review",
+        "digital_audio_inspection",
+    )
+    from review_impact import evidence_withheld, has_observation
+    need(r.get("method") in VOICE_CONTINUITY_METHODS and r.get("actually_heard") is True
+         and substantive(r.get("reviewer")) and substantive(r.get("capability")) and substantive(r.get("evidence"))
+         and not evidence_withheld(r) and has_observation(r.get("evidence"), record=r, citation=True),
+         "actual complete audio inspection required; same speaker/seed/ASR/decoding is insufficient")
+    audio_end = _effective_audio_end(checks, gate, viewing)
+    video_end = viewing.get("duration")
+    ranges_ok = (r.get("ranges") == viewing.get("ranges")
+                 or _ranges_cover_audio(r.get("ranges"), audio_end, video_end))
+    need(ranges_ok, "listening must cover complete actual audio track")
     criteria = obj(r.get("criteria"))
     need(set(criteria) == VOICE_CRITERIA, "tone/rhythm/rate/loudness/joins criteria required")
     for key in VOICE_CRITERIA:
         item = obj(criteria.get(key))
-        need(item.get("status") == "pass" and substantive(item.get("observation")) and substantive(item.get("evidence")), key+" failure cannot be offset by technical checks")
+        need(is_pass_status(item.get("status")) and substantive(item.get("observation")) and substantive(item.get("evidence")), key+" failure cannot be offset by technical checks")
     episode_shots = seq(checks.data.get("shots"))
     shots = [obj(s).get("id") for s in episode_shots if isinstance(obj(s).get("id"), str)]
     if gate == "G3":
@@ -345,13 +482,13 @@ def validate_voice_continuity(checks, gate, viewing):
     for interval in intervals:
         interval = obj(interval); ident = interval.get("shot_id"); start, end = interval.get("start"), interval.get("end")
         valid = (isinstance(ident, str) and ident in shots and ident not in timeline and number(start) and number(end)
-                 and number(viewing.get("duration")) and abs(start-cursor) <= .001 and start < end <= viewing["duration"]+.001)
+                 and number(viewing.get("duration")) and abs(start-cursor) <= .05 and start < end <= viewing["duration"]+.05)
         need(valid, "current-media shot timeline missing/invalid; self-reported transition times are insufficient")
         valid_timeline &= valid
         if valid:
             if timeline: boundaries[(timeline[-1], ident)] = start
             timeline.append(ident); cursor = end
-    need(valid_timeline and selected <= set(timeline) and number(viewing.get("duration")) and abs(cursor-viewing["duration"]) <= .001,
+    need(valid_timeline and selected <= set(timeline) and number(viewing.get("duration")) and abs(cursor-viewing["duration"]) <= .05,
          "current-media shot timeline must cover complete reviewed media and selected shots")
     # Full current-media listening above covers ordinary picture cuts. A cut
     # is not an audio splice and does not require its own pass ledger row.

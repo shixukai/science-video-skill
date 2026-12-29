@@ -723,6 +723,28 @@ if cur_shot is not None:
     shot_rows.append(cur_shot)
 scene.frame_set(orig_frame)
 
+def _owner_fcurves(owner):
+    ad = getattr(owner, "animation_data", None)
+    act = getattr(ad, "action", None) if ad else None
+    if act is None:
+        return []
+    slot = getattr(ad, "action_slot", None)
+    layers = getattr(act, "layers", None)
+    if slot is not None and layers:
+        out = []
+        for layer in layers:
+            for strip in getattr(layer, "strips", ()):
+                cb = strip.channelbag(slot) if hasattr(strip, "channelbag") else None
+                if cb is not None:
+                    out.extend(getattr(cb, "fcurves", ()) or ())
+        if out:
+            return out
+    return list(getattr(act, "fcurves", ()) or ())
+
+
+if not used_cams and scene.camera is not None:
+    used_cams[scene.camera.name] = scene.camera
+
 cam_owners = {}
 for cobj in used_cams.values():
     cam_owners[id(cobj)] = cobj
@@ -736,9 +758,7 @@ cam_eased_kf_count = 0
 cam_linear_kf_count = 0
 _CAM_PATHS = {"location", "rotation_euler", "rotation_quaternion", "lens", "dof.focus_distance"}
 for owner in cam_owners.values():
-    ad = getattr(owner, "animation_data", None)
-    act = getattr(ad, "action", None) if ad else None
-    for fc in (getattr(act, "fcurves", None) or ()):
+    for fc in _owner_fcurves(owner):
         if getattr(fc, "data_path", "") not in _CAM_PATHS:
             continue
         for kp in getattr(fc, "keyframe_points", ()):
@@ -747,6 +767,225 @@ for owner in cam_owners.values():
                 cam_linear_kf_count += 1
             elif interp and interp != "CONSTANT":
                 cam_eased_kf_count += 1
+
+# Camera & aperture F-curve anti-overshoot, high-frequency jitter and hard-cut shutter guard
+_unit_scale = float(getattr(getattr(scene, "unit_settings", None), "scale_length", 1.0) or 1.0)
+if not math.isfinite(_unit_scale) or _unit_scale <= 0.0:
+    _unit_scale = 1.0
+_GUARD_OBJ_PATHS = ("location", "rotation_euler", "rotation_quaternion")
+_GUARD_DATA_PATHS = ("lens", "dof.focus_distance", "dof.aperture_fstop")
+_OVERSHOOT_SPEC = {
+    "location": (0.0005 / _unit_scale, _unit_scale * 1000.0, "mm", 0.5),
+    "rotation_euler": (math.radians(0.05), 180.0 / math.pi, "deg", 0.05),
+    "rotation_quaternion": (0.00045, 1.0, "quat", 0.00045),
+    "lens": (0.2, 1.0, "mm", 0.2),
+    "dof.focus_distance": (0.002 / _unit_scale, _unit_scale * 1000.0, "mm", 2.0),
+    "dof.aperture_fstop": (1.0, 1.0, "f-stop", 1.0),
+}
+_HF_JITTER_SPEC = {
+    "location": (0.001 / _unit_scale, _unit_scale * 1000.0, "mm", 1.0),
+    "rotation_euler": (math.radians(0.08), 180.0 / math.pi, "deg", 0.08),
+    "rotation_quaternion": (0.0007, 1.0, "quat", 0.0007),
+    "lens": (0.5, 1.0, "mm", 0.5),
+    "dof.focus_distance": (0.005 / _unit_scale, _unit_scale * 1000.0, "mm", 5.0),
+    "dof.aperture_fstop": (2.0, 1.0, "f-stop", 2.0),
+}
+_CUT_JUMP_THR = {
+    "location": 0.005 / _unit_scale,
+    "rotation_euler": math.radians(1.0),
+    "rotation_quaternion": 0.0087,
+    "lens": 1.0,
+    "dof.focus_distance": 0.02 / _unit_scale,
+    "dof.aperture_fstop": 1.0,
+}
+
+_guard_curves = []
+_seen_fc = set()
+for _cobj in used_cams.values():
+    for _owner, _allowed_dp in ((_cobj, _GUARD_OBJ_PATHS), (getattr(_cobj, "data", None), _GUARD_DATA_PATHS)):
+        if _owner is None:
+            continue
+        for _fc in _owner_fcurves(_owner):
+            _dp = getattr(_fc, "data_path", "")
+            if _dp not in _allowed_dp:
+                continue
+            _key = (_fc.as_pointer() if hasattr(_fc, "as_pointer") else (id(_owner), _dp, int(getattr(_fc, "array_index", 0))))
+            if _key in _seen_fc:
+                continue
+            _seen_fc.add(_key)
+            _guard_curves.append((_owner.name, _dp, int(getattr(_fc, "array_index", 0)), _fc))
+
+_hard_cut_frames = set()
+# Camera switches bound via timeline markers
+_marker_cams = sorted(
+    (int(m.frame), getattr(m, "camera", None))
+    for m in getattr(scene, "timeline_markers", ())
+    if getattr(m, "camera", None) is not None
+)
+for _mk_i in range(1, len(_marker_cams)):
+    if _marker_cams[_mk_i][1] != _marker_cams[_mk_i - 1][1]:
+        _mf = _marker_cams[_mk_i][0]
+        if f_start < _mf <= f_end:
+            _hard_cut_frames.add(_mf)
+
+_bezier_overshoots = []
+for _oname, _dp, _aidx, _fc in _guard_curves:
+    _kps = sorted(list(getattr(_fc, "keyframe_points", ()) or ()), key=lambda kp: float(kp.co.x))
+    if len(_kps) < 2:
+        continue
+    _tol, _disp_scale, _unit, _tol_disp = _OVERSHOOT_SPEC[_dp]
+    _cut_thr = _CUT_JUMP_THR[_dp]
+    _ov_hits = []
+    for _ki in range(len(_kps) - 1):
+        _kp0, _kp1 = _kps[_ki], _kps[_ki + 1]
+        _x0, _y0 = float(_kp0.co.x), float(_kp0.co.y)
+        _x1, _y1 = float(_kp1.co.x), float(_kp1.co.y)
+        _interp0 = getattr(_kp0, "interpolation", "")
+        if _interp0 == "CONSTANT":
+            _fcut = int(round(_x1))
+            if f_start < _fcut <= f_end and abs(_y1 - _y0) >= _cut_thr:
+                _hard_cut_frames.add(_fcut)
+            continue
+        if _interp0 != "BEZIER":
+            continue
+        if _x1 - _x0 <= 1.0 + 1e-6:
+            continue
+        _lo_f = max(f_start, int(math.floor(_x0)) + 1)
+        _hi_f = min(f_end, int(math.ceil(_x1)) - 1)
+        if _hi_f < _lo_f:
+            continue
+        _lo_y, _hi_y = (_y0, _y1) if _y0 <= _y1 else (_y1, _y0)
+        _w_ov = 0.0
+        _w_f = None
+        for _ff in range(_lo_f, _hi_f + 1):
+            _ev = float(_fc.evaluate(float(_ff)))
+            _ov = _lo_y - _ev if _ev < _lo_y else (_ev - _hi_y if _ev > _hi_y else 0.0)
+            if _ov > _w_ov:
+                _w_ov = _ov
+                _w_f = _ff
+        if _w_ov > _tol:
+            _ov_hits.append((int(round(_x0)), int(round(_x1)), int(_w_f), _w_ov))
+    if _ov_hits:
+        _top = max(_ov_hits, key=lambda r: r[3])
+        _bezier_overshoots.append({
+            "channel": f"{_oname}/{_dp}[{_aidx}]",
+            "owner": _oname,
+            "data_path": _dp,
+            "array_index": _aidx,
+            "interval_count": len(_ov_hits),
+            "worst_interval": [_top[0], _top[1]],
+            "worst_frame": _top[2],
+            "max_overshoot": round(_top[3] * _disp_scale, 4),
+            "tolerance": _tol_disp,
+            "unit": _unit,
+            "sample_intervals": [
+                {"start": r[0], "end": r[1], "worst_frame": r[2], "overshoot": round(r[3] * _disp_scale, 4)}
+                for r in _ov_hits[:5]
+            ],
+        })
+
+_cut_frames_sorted = sorted(c for c in _hard_cut_frames if f_start < c <= f_end)
+_shot_edges = [f_start] + _cut_frames_sorted + [f_end + 1]
+_cont_shots = [(a, b - 1) for a, b in zip(_shot_edges, _shot_edges[1:]) if (b - a) >= 4]
+_max_half_period = max(2, int(round(fps_val / 15.0)))
+_hf_jitter_bursts = []
+for _oname, _dp, _aidx, _fc in _guard_curves:
+    _kps = list(getattr(_fc, "keyframe_points", ()) or ())
+    if len(_kps) < 2:
+        continue
+    _kf_min = min(float(kp.co.x) for kp in _kps)
+    _kf_max = max(float(kp.co.x) for kp in _kps)
+    _thr, _disp_scale, _unit, _thr_disp = _HF_JITTER_SPEC[_dp]
+    _noise_eps = max(1e-9, _thr * 1e-4)
+    for _s0, _s1 in _cont_shots:
+        if _s1 < _kf_min or _s0 > _kf_max:
+            continue
+        _vals = [float(_fc.evaluate(float(_ff))) for _ff in range(_s0, _s1 + 1)]
+        _ext = [(_s0, _vals[0])]
+        _cdir = 0
+        for _vi in range(1, len(_vals)):
+            _dv = _vals[_vi] - _vals[_vi - 1]
+            if abs(_dv) <= _noise_eps:
+                continue
+            _sgn = 1 if _dv > 0.0 else -1
+            if _cdir == 0:
+                _cdir = _sgn
+            elif _sgn != _cdir:
+                _ext.append((_s0 + _vi - 1, _vals[_vi - 1]))
+                _cdir = _sgn
+        _ext.append((_s1, _vals[-1]))
+        _run = []
+        for _ea, _eb in zip(_ext, _ext[1:]):
+            _dt = _eb[0] - _ea[0]
+            _amp = abs(_eb[1] - _ea[1])
+            if _dt <= _max_half_period and _amp >= _thr:
+                _run.append((_ea[0], _eb[0], _amp))
+            else:
+                if len(_run) >= 6:
+                    _hf_jitter_bursts.append({
+                        "channel": f"{_oname}/{_dp}[{_aidx}]",
+                        "owner": _oname,
+                        "data_path": _dp,
+                        "array_index": _aidx,
+                        "start_frame": _run[0][0],
+                        "end_frame": _run[-1][1],
+                        "round_trips": len(_run) // 2,
+                        "legs": len(_run),
+                        "max_amplitude": round(max(r[2] for r in _run) * _disp_scale, 4),
+                        "threshold": _thr_disp,
+                        "unit": _unit,
+                    })
+                _run = []
+        if len(_run) >= 6:
+            _hf_jitter_bursts.append({
+                "channel": f"{_oname}/{_dp}[{_aidx}]",
+                "owner": _oname,
+                "data_path": _dp,
+                "array_index": _aidx,
+                "start_frame": _run[0][0],
+                "end_frame": _run[-1][1],
+                "round_trips": len(_run) // 2,
+                "legs": len(_run),
+                "max_amplitude": round(max(r[2] for r in _run) * _disp_scale, 4),
+                "threshold": _thr_disp,
+                "unit": _unit,
+            })
+
+_use_mb = bool(getattr(scene.render, "use_motion_blur", False))
+_mb_pos = str(getattr(scene.render, "motion_blur_position", "CENTER") or "CENTER")
+_shutter_fc = None
+for _sfc in _owner_fcurves(scene):
+    if getattr(_sfc, "data_path", "") == "render.motion_blur_shutter":
+        _shutter_fc = _sfc
+        break
+_static_shutter = float(getattr(scene.render, "motion_blur_shutter", 0.0) or 0.0)
+_hard_cut_nonzero_shutter = []
+if _use_mb and _cut_frames_sorted:
+    for _fcut in _cut_frames_sorted:
+        _fprev = _fcut - 1
+        _sprev = float(_shutter_fc.evaluate(float(_fprev))) if _shutter_fc is not None else _static_shutter
+        _scut = float(_shutter_fc.evaluate(float(_fcut))) if _shutter_fc is not None else _static_shutter
+        _bad_prev = (_mb_pos in ("CENTER", "START")) and (_sprev > 1e-4)
+        _bad_cut = (_mb_pos in ("CENTER", "END")) and (_scut > 1e-4)
+        if _bad_prev or _bad_cut:
+            _hard_cut_nonzero_shutter.append({
+                "cut_frame": int(_fcut),
+                "prev_frame": int(_fprev),
+                "shutter_prev": round(_sprev, 5),
+                "shutter_cut": round(_scut, 5),
+                "motion_blur_position": _mb_pos,
+            })
+
+camera_fcurve_guard = {
+    "checked_channel_count": len(_guard_curves),
+    "hard_cut_frames": _cut_frames_sorted,
+    "use_motion_blur": _use_mb,
+    "motion_blur_position": _mb_pos,
+    "shutter_animated": _shutter_fc is not None,
+    "bezier_overshoots": _bezier_overshoots,
+    "hf_jitter_bursts": _hf_jitter_bursts,
+    "hard_cut_nonzero_shutter": _hard_cut_nonzero_shutter,
+}
 
 eval_shots = [s for s in shot_rows if (s["end_s"] - s["start_s"]) >= 1.8]
 static_shot_count = 0
@@ -831,6 +1070,7 @@ stats = {
     "solid_field_noodle_objects": list(solid_field_noodles.values()),
     "toy_mannequin_objects": list(toy_mannequins.values()),
     "camera_staging": camera_staging,
+    "camera_fcurve_guard": camera_fcurve_guard,
     "color_management": {
         "display_device": getattr(ds, "display_device", None),
         "view_transform": getattr(vs, "view_transform", None),
@@ -864,9 +1104,11 @@ def evaluate_industrial_audit(
 ) -> dict[str, Any]:
     """Evaluate collected Blender scene stats against high_poly_industrial_v1 screening rules.
 
-    By default, only 5 physical hard faults block (no visible meshes, unbaked rigidbody world
+    By default, physical hard faults block (no visible meshes, unbaked rigidbody world
     under multi-shard rendering, unpacked external images, missing linked libraries, viewport-only
-    materials). All 16 modeling/scene/camera heuristics are reported as advisory warnings or
+    materials, sub-interval camera/aperture BEZIER handle overshoot, and sustained high-frequency
+    camera/aperture jitter). Modeling/scene/camera heuristics (including non-zero motion-blur
+    shutter at hard cuts when use_motion_blur is enabled) are reported as advisory warnings or
     review cues unless ``strict_heuristics=True`` is explicitly enabled.
 
     Technical screening only; passing never certifies artistic, scientific, or motion quality.
@@ -936,6 +1178,53 @@ def evaluate_industrial_audit(
             "message": f"{len(viewport_only)} visible mesh object(s) lack active node-based materials.",
             "items": viewport_only[:20],
         })
+
+    fcurve_guard = stats.get("camera_fcurve_guard") if isinstance(stats.get("camera_fcurve_guard"), dict) else None
+    if fcurve_guard is not None:
+        overshoots = list(fcurve_guard.get("bezier_overshoots") or [])
+        if overshoots:
+            worst = max(overshoots, key=lambda r: float(r.get("max_overshoot", 0.0)))
+            blocking.append({
+                "code": "fcurve_bezier_overshoot",
+                "severity": "blocking",
+                "message": (
+                    f"{len(overshoots)} camera/lens/DOF F-curve channel(s) exhibit sub-interval BEZIER handle "
+                    f"overshoot beyond physical tolerance (e.g. {worst.get('channel')} at frame "
+                    f"{worst.get('worst_frame')} in {worst.get('worst_interval')}: "
+                    f"{worst.get('max_overshoot')} {worst.get('unit')} > {worst.get('tolerance')} {worst.get('unit')}); "
+                    "reset edited BEZIER handles to AUTO_CLAMPED (or LINEAR on dense baked segments / CONSTANT on f_cut-1) "
+                    "and call fcurve.update() instead of translating stale handles."
+                ),
+                "items": overshoots[:20],
+            })
+        jitter_bursts = list(fcurve_guard.get("hf_jitter_bursts") or [])
+        if jitter_bursts:
+            first_j = jitter_bursts[0]
+            blocking.append({
+                "code": "camera_or_aperture_hf_jitter",
+                "severity": "blocking",
+                "message": (
+                    f"{len(jitter_bursts)} sustained high-frequency alternating jitter/sawtooth burst(s) detected "
+                    f"on camera/aperture F-curves (e.g. {first_j.get('channel')} frames "
+                    f"{first_j.get('start_frame')}..{first_j.get('end_frame')}, {first_j.get('round_trips')} round-trips, "
+                    f"max amplitude {first_j.get('max_amplitude')} {first_j.get('unit')}); "
+                    "eliminate residual BEZIER tangent oscillation or dense 3-frame sawtooth before Cycles rendering."
+                ),
+                "items": jitter_bursts[:20],
+            })
+        cut_shutter = list(fcurve_guard.get("hard_cut_nonzero_shutter") or [])
+        if cut_shutter:
+            sample_cuts = ", ".join(str(r.get("cut_frame")) for r in cut_shutter[:6])
+            add_heuristic(
+                "hard_cut_nonzero_motion_blur_shutter",
+                (
+                    f"use_motion_blur is enabled but render.motion_blur_shutter is non-zero across "
+                    f"{len(cut_shutter)} camera hard-cut boundary/boundaries (cuts: {sample_cuts}); "
+                    "keyframe motion_blur_shutter=0.0 on cut-adjacent frames (f_cut-1 and f_cut under CENTER blur) "
+                    "to prevent cross-cut motion smear."
+                ),
+                cut_shutter[:20],
+            )
 
     # Modeling/scene heuristics (advisory warnings by default; blocking only with strict_heuristics=True)
     if non_uniform:
@@ -1199,6 +1488,15 @@ def evaluate_industrial_audit(
     }
     if cam_stage is not None:
         summary_out["camera_staging"] = cam_stage
+    if fcurve_guard is not None:
+        summary_out["camera_fcurve_guard"] = {
+            "checked_channel_count": fcurve_guard.get("checked_channel_count", 0),
+            "hard_cut_frames": fcurve_guard.get("hard_cut_frames", []),
+            "use_motion_blur": bool(fcurve_guard.get("use_motion_blur", False)),
+            "bezier_overshoot_count": len(fcurve_guard.get("bezier_overshoots") or []),
+            "hf_jitter_burst_count": len(fcurve_guard.get("hf_jitter_bursts") or []),
+            "hard_cut_nonzero_shutter_count": len(fcurve_guard.get("hard_cut_nonzero_shutter") or []),
+        }
     if isinstance(stats.get("body_scene_persistence"), dict):
         summary_out["body_scene_persistence"] = stats["body_scene_persistence"]
 
@@ -1543,6 +1841,7 @@ def _build_remote_blender_driver(
     backend: str,
     blender_url: str,
     adaptive_threshold: float = DEFAULT_ADAPTIVE_THRESHOLD,
+    adaptive_min_samples: int | None = None,
     modeling_profile: str = MODELING_PROFILE_HIGH_POLY,
     min_scene_triangles: int = DEFAULT_MIN_SCENE_TRIANGLES,
     strict_modeling_audit: bool = False,
@@ -1569,6 +1868,8 @@ def _build_remote_blender_driver(
         "min_scene_triangles": int(min_scene_triangles),
         "strict_modeling_audit": bool(strict_modeling_audit),
     }
+    if adaptive_min_samples is not None:
+        cfg["adaptive_min_samples"] = int(adaptive_min_samples)
     if strict_heuristics:
         cfg["strict_heuristics"] = True
     return f"""#!/usr/bin/env python3
@@ -1595,6 +1896,7 @@ p.add_argument("--frame-end", type=int, required=True)
 p.add_argument("--frame-step", type=int, default=1)
 p.add_argument("--samples", type=int, required=True)
 p.add_argument("--adaptive-threshold", type=float, default=0.015)
+p.add_argument("--adaptive-min-samples", type=int, default=None)
 p.add_argument("--width", type=int, required=True)
 p.add_argument("--height", type=int, required=True)
 p.add_argument("--backend", required=True)
@@ -1606,6 +1908,8 @@ scene.render.use_persistent_data = True
 scene.cycles.samples = a.samples
 scene.cycles.use_adaptive_sampling = True
 scene.cycles.adaptive_threshold = a.adaptive_threshold
+if a.adaptive_min_samples is not None and hasattr(scene.cycles, "adaptive_min_samples"):
+    scene.cycles.adaptive_min_samples = a.adaptive_min_samples
 scene.cycles.use_denoising = True
 scene.cycles.denoiser = "OPENIMAGEDENOISE"
 if hasattr(scene.cycles, "denoising_input_passes"):
@@ -1727,8 +2031,10 @@ if audit_proc.returncode == 0 and AUDIT_JSON.is_file():
     if (industrial_audit.get("schema_version") != 1 or industrial_audit["summary"]["frame"] != f0
             or industrial_audit.get("profile") != CFG["modeling_profile"]):
         raise RuntimeError("Wrong industrial audit contract, profile or batch frame")
-    if (CFG["strict_modeling_audit"] or CFG.get("strict_heuristics")) and not industrial_audit["strict_passed"]:
+    if CFG.get("strict_heuristics") and not industrial_audit["strict_passed"]:
         raise RuntimeError("Strict industrial modeling audit failed before render: " + json.dumps(industrial_audit, ensure_ascii=False))
+    if CFG["strict_modeling_audit"] and not industrial_audit["passed"]:
+        raise RuntimeError("Industrial physical hard-fault audit failed before render: " + json.dumps(industrial_audit, ensure_ascii=False))
 else:
     industrial_audit = {{"status": "audit_error", "returncode": audit_proc.returncode, "stderr_tail": (audit_proc.stderr or "")[-400:]}}
     if CFG["strict_modeling_audit"] or CFG.get("strict_heuristics"):
@@ -1748,6 +2054,7 @@ for si in range(n_shards):
         "--frame-step", str(n_shards),
         "--samples", str(CFG["samples"]),
         "--adaptive-threshold", str(CFG["adaptive_threshold"]),
+        *(["--adaptive-min-samples", str(CFG["adaptive_min_samples"])] if CFG.get("adaptive_min_samples") is not None else []),
         "--width", str(CFG["width"]),
         "--height", str(CFG["height"]),
         "--backend", CFG["backend"],
@@ -1811,6 +2118,7 @@ meta = {{
     "fps": CFG["fps"],
     "samples": CFG["samples"],
     "adaptive_threshold": CFG["adaptive_threshold"],
+    **({{"adaptive_min_samples": CFG["adaptive_min_samples"]}} if CFG.get("adaptive_min_samples") is not None else {{}}),
     "denoising_input_passes": CFG["denoising_input_passes"],
     "shards": n_shards,
     "industrial_modeling_audit": industrial_audit,
@@ -2213,6 +2521,7 @@ def _build_remote_blender_stills_driver(
     backend: str,
     blender_url: str,
     adaptive_threshold: float = DEFAULT_ADAPTIVE_THRESHOLD,
+    adaptive_min_samples: int | None = None,
 ) -> str:
     cfg = {
         "remote_blend": remote_blend,
@@ -2228,6 +2537,8 @@ def _build_remote_blender_stills_driver(
         "backend": backend,
         "blender_url": blender_url,
     }
+    if adaptive_min_samples is not None:
+        cfg["adaptive_min_samples"] = int(adaptive_min_samples)
     return f"""#!/usr/bin/env python3
 import json, pathlib, shutil, subprocess, sys, tarfile, time
 
@@ -2247,6 +2558,7 @@ p.add_argument("--out-dir", required=True)
 p.add_argument("--items-json", required=True)
 p.add_argument("--samples", type=int, required=True)
 p.add_argument("--adaptive-threshold", type=float, default=0.015)
+p.add_argument("--adaptive-min-samples", type=int, default=None)
 p.add_argument("--width", type=int, required=True)
 p.add_argument("--height", type=int, required=True)
 p.add_argument("--backend", required=True)
@@ -2259,6 +2571,8 @@ scene.render.use_persistent_data = True
 scene.cycles.samples = a.samples
 scene.cycles.use_adaptive_sampling = True
 scene.cycles.adaptive_threshold = a.adaptive_threshold
+if a.adaptive_min_samples is not None and hasattr(scene.cycles, "adaptive_min_samples"):
+    scene.cycles.adaptive_min_samples = a.adaptive_min_samples
 scene.cycles.use_denoising = True
 scene.cycles.denoiser = "OPENIMAGEDENOISE"
 if hasattr(scene.cycles, "denoising_input_passes"):
@@ -2357,6 +2671,7 @@ for si in range(n_shards):
         "--items-json", str(items_json),
         "--samples", str(CFG["samples"]),
         "--adaptive-threshold", str(CFG["adaptive_threshold"]),
+        *(["--adaptive-min-samples", str(CFG["adaptive_min_samples"])] if CFG.get("adaptive_min_samples") is not None else []),
         "--width", str(CFG["width"]),
         "--height", str(CFG["height"]),
         "--backend", CFG["backend"],
@@ -2391,6 +2706,7 @@ meta = {{
     "height": CFG["height"],
     "samples": CFG["samples"],
     "adaptive_threshold": CFG["adaptive_threshold"],
+    **({{"adaptive_min_samples": CFG["adaptive_min_samples"]}} if CFG.get("adaptive_min_samples") is not None else {{}}),
     "denoising_input_passes": CFG["denoising_input_passes"],
     "shards": n_shards,
     "tar_bytes": tar_path.stat().st_size,
@@ -2410,6 +2726,10 @@ def cmd_blender_stills(args: argparse.Namespace, *, runner=subprocess.run) -> in
         frame_items = parse_still_frames_spec(args.frames)
         if not (0 < args.adaptive_threshold < 1):
             raise ValueError(f"--adaptive-threshold ({args.adaptive_threshold}) must be between 0 and 1")
+        adaptive_min_samples = getattr(args, "adaptive_min_samples", None)
+        if adaptive_min_samples is not None:
+            if type(adaptive_min_samples) is not int or not (0 <= adaptive_min_samples <= args.samples):
+                raise ValueError(f"--adaptive-min-samples ({adaptive_min_samples}) must be an integer between 0 and --samples ({args.samples})")
         if min(args.width, args.height) < 1080 and not args.allow_proxy:
             raise ValueError(
                 f"Formal still dimensions {args.width}x{args.height} have short edge < 1080; "
@@ -2490,6 +2810,7 @@ def cmd_blender_stills(args: argparse.Namespace, *, runner=subprocess.run) -> in
         backend=backend,
         blender_url=args.blender_url,
         adaptive_threshold=args.adaptive_threshold,
+        adaptive_min_samples=adaptive_min_samples,
     )
 
     with tempfile.TemporaryDirectory(prefix="sv-colab-stills-") as tmp_dir:
@@ -2532,6 +2853,7 @@ def cmd_blender_stills(args: argparse.Namespace, *, runner=subprocess.run) -> in
                         "height": args.height,
                         "samples": args.samples,
                         "adaptive_threshold": args.adaptive_threshold,
+                        **({"adaptive_min_samples": adaptive_min_samples} if adaptive_min_samples is not None else {}),
                         "denoising_input_passes": DEFAULT_DENOISING_INPUT_PASSES,
                         "shards": args.shards,
                         "selected_backend": backend,
@@ -2574,6 +2896,10 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
             raise ValueError(f"--frame-start ({args.frame_start}) must be <= --frame-end ({args.frame_end})")
         if not (0 < args.adaptive_threshold < 1):
             raise ValueError(f"--adaptive-threshold ({args.adaptive_threshold}) must be between 0 and 1")
+        adaptive_min_samples = getattr(args, "adaptive_min_samples", None)
+        if adaptive_min_samples is not None:
+            if type(adaptive_min_samples) is not int or not (0 <= adaptive_min_samples <= args.samples):
+                raise ValueError(f"--adaptive-min-samples ({adaptive_min_samples}) must be an integer between 0 and --samples ({args.samples})")
         if args.min_scene_triangles < 0:
             raise ValueError("--min-scene-triangles must be >= 0")
         if min(args.width, args.height) < 1080 and not args.allow_proxy:
@@ -2649,6 +2975,7 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
         backend=backend,
         blender_url=args.blender_url,
         adaptive_threshold=args.adaptive_threshold,
+        adaptive_min_samples=adaptive_min_samples,
         modeling_profile=modeling_profile,
         min_scene_triangles=args.min_scene_triangles,
         strict_modeling_audit=args.strict_modeling_audit,
@@ -2693,6 +3020,7 @@ def cmd_blender_render(args: argparse.Namespace, *, runner=subprocess.run) -> in
                         "fps": args.fps,
                         "samples": args.samples,
                         "adaptive_threshold": args.adaptive_threshold,
+                        **({"adaptive_min_samples": adaptive_min_samples} if adaptive_min_samples is not None else {}),
                         "denoising_input_passes": DEFAULT_DENOISING_INPUT_PASSES,
                         "shards": args.shards,
                         "selected_backend": backend,
@@ -2791,6 +3119,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--backend", choices=("auto", "OPTIX", "CUDA"), default="auto", help="Cycles GPU backend (auto picks CUDA on A100/H100/T4, OPTIX on G4/L4)")
     p_st.add_argument("--samples", type=int, default=64, help="Cycles samples per frame")
     p_st.add_argument("--adaptive-threshold", type=float, default=DEFAULT_ADAPTIVE_THRESHOLD, help=f"Cycles adaptive noise threshold (default {DEFAULT_ADAPTIVE_THRESHOLD})")
+    p_st.add_argument("--adaptive-min-samples", type=int, default=None, help="Explicitly lock Cycles adaptive_min_samples (0..samples; prevents low embedded .blend values such as 8 from silently lowering sampling)")
     p_st.add_argument("--width", type=int, default=1920, help="Render width (default 1920)")
     p_st.add_argument("--height", type=int, default=1080, help="Render height (default 1080)")
     p_st.add_argument("--shards", type=int, default=4, help="Concurrent Blender GPU shards (default 4)")
@@ -2817,6 +3146,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bl.add_argument("--backend", choices=("auto", "OPTIX", "CUDA"), default="auto", help="Cycles GPU backend (auto picks CUDA on A100/H100/T4, OPTIX on G4/L4)")
     p_bl.add_argument("--samples", type=int, default=64, help="Cycles samples per frame")
     p_bl.add_argument("--adaptive-threshold", type=float, default=DEFAULT_ADAPTIVE_THRESHOLD, help=f"Cycles adaptive noise threshold (default {DEFAULT_ADAPTIVE_THRESHOLD} for crisp bevels/metals)")
+    p_bl.add_argument("--adaptive-min-samples", type=int, default=None, help="Explicitly lock Cycles adaptive_min_samples (0..samples; prevents low embedded .blend values such as 8 from silently lowering sampling)")
     p_bl.add_argument("--modeling-profile", choices=MODELING_PROFILES, default="high_poly_industrial", help="Modeling audit profile recorded in remote receipt (default: high_poly_industrial)")
     p_bl.add_argument("--min-scene-triangles", type=int, default=DEFAULT_MIN_SCENE_TRIANGLES, help=f"Visible evaluated triangle screening floor (default {DEFAULT_MIN_SCENE_TRIANGLES})")
     p_bl.add_argument("--strict-modeling-audit", action="store_true", help="Abort before rendering on industrial faults or warnings (always enforced for live jobs)")

@@ -72,6 +72,11 @@ def validate_model_dependencies(checks, asset, label):
         checks.need(isinstance(dependency.get('file'), str)
                     and Path(dependency['file']).suffix.lower() in MODEL_DEPENDENCY_SUFFIXES,
                     label + ' dependency must be model data/material/texture, not finished media')
+        # File/hash pairs use the asset ledger. A declared dependency restriction
+        # still applies when the surrounding geometry was built by the project.
+        if 'rights' in dependency:
+            checks.need(obj(dependency['rights']).get('status') == 'cleared',
+                        label + ' dependency rights not cleared for ' + str(dependency.get('file')))
         native = isinstance(dependency.get('file'), str) and Path(dependency['file']).suffix.lower() in MODEL_SUFFIXES
         declared = {**dependency, 'kind': 'model_3d' if native else 'model_dependency',
                     'origin': {'category': origin.get('category')}}
@@ -163,7 +168,8 @@ def validate_origin_plan(checks, shot_ids, final=False, representative=True, *, 
                     validate_model_dependencies(checks, asset, label)
                 if model_file(asset):
                     checks.need(native_source(checks, asset, planning=not actual),
-                                label + ' needs a current native 3D source, geometry_import and any external dependencies')
+                                label + ' needs current native geometry and dependencies. For formats requiring '
+                                'geometry_import, record the actual file readback or import regardless of authorship')
                 elif scene_file(asset) and (asset.get('kind') == 'model_3d' or origin.get('method') == 'procedural_3d'):
                     checks.need(procedural_source(checks, asset, planning=not actual),
                                 label + ' needs a procedural scene and current geometry_evaluation with evaluated_geometry before rendering')

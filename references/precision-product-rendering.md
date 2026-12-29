@@ -8,6 +8,14 @@ Use `precision_studio` in `design.cinematic_2d_background.treatment` for a suppo
 
 Keep the host silhouette, contact shadow and working surfaces readable. If a dark setup hides a seam, first reposition a reflected strip, change the angle or separate values. Avoid lifting the whole frame to grey or adding luminous outlines. Preserve real low-light conditions when these are evidence.
 
+### Grounded Studio Floor
+
+For everyday desktop or handheld products, try a finely matte cool dark-grey tabletop (for example `#33414B`) with a soft contact shadow that tightens at the footprint and separates naturally on lift. Preserve the signature lacquer color and its Clear Coat reflection where the finish warrants it. Keep the farther setting visible and the scale constant through a push-in.
+
+### Macro detail budget
+
+Concentrate fine modeling and shading on the roughly 20% of the subject seen closest. Resolve actual lamination edges, documented micron-scale grooves and chamfered hex fasteners where present. Align anisotropic brushed metal with travel or load when consistent with the machining. Test shallow macro depth of field through motion, retaining both contact faces and the changing clearance in focus. Avoid inventing tolerances or adding hardware for texture.
+
 ## Direct the finish
 
 Use the existing design board to record the inspected appearance reference, light direction, finish by functional part, palette roles, continuity marks and closest framing. Keep [general material standards](material-rendering.md) as the common baseline.

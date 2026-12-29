@@ -7,13 +7,39 @@ import json
 from pathlib import Path
 import subprocess
 
-from visual_gate import audit_contract, digest, evidence, note, picture, read, require, INVALID
+from visual_gate import audit_contract, digest, evidence as bound_path, note, picture, read, require, INVALID
+
+
+def active(record):
+    """A bound digest never cancels an explicit veto on either side of a trial link."""
+    require(isinstance(record, dict) and record.get("revoked", False) is False
+            and record.get("active", True) is True
+            and str(record.get("status", "")).strip().casefold() not in {"revoked", "inactive", "withdrawn"}
+            and record.get("formal_evidence", False) is False
+            and all(record.get(k, True) is True for k in ("local_test", "private_creator_display",
+                                                           "cleared", "display_safe", "native_log_inspected",
+                                                           "native_scene_inspected", "media_inspected"))
+            and record.get("decision", "pass") == "pass" and record.get("blockers", []) == [],
+            "revoked, inactive or conflicting trial evidence")
+    return record
+
+
+def evidence(root, ref):
+    return bound_path(root, active(ref))
+
+
+def proof(root, ref):
+    path = evidence(root, ref)
+    require(path.stat().st_size, "missing trial proof")
+    if path.suffix.casefold() == ".json":
+        active(read(path))
 
 
 def scoped(root, ref, kind, scope):
-    doc = read(evidence(root, ref))
-    require(doc.get("kind") == kind and doc.get("scope") == scope and doc.get("revoked", False) is False
-            and doc.get("formal_evidence", False) is False, "wrong type, revoked or mismatched trial scope")
+    doc = active(read(evidence(root, ref)))
+    require(doc.get("kind") == kind and doc.get("scope") == scope
+            and ref.get("kind", kind) == kind and ref.get("scope", scope) == scope,
+            "wrong type or mismatched trial scope")
     return doc
 
 
@@ -91,9 +117,9 @@ def permit(path):
             and auth["local_test"] is True and auth["private_creator_display"] is True
             and auth["assets"] and isinstance(auth["assets"], list), "no active scoped local and display rights")
     for row in [auth, *auth["assets"]]:
-        require(row.get("revoked", False) is False and row.get("active", True) is True, "revoked authorization")
+        active(row)
         note(row["rights_scope"], "trial rights")
-        require(evidence(root, row["proof"]).stat().st_size > 0, "missing permission evidence")
+        proof(root, row["proof"])
     require(any(row.get("sha256") == s["blend_sha256"] for row in auth["assets"]),
             "authorization inventory must include the packed native scene")
     for row in auth["assets"]:
@@ -106,9 +132,10 @@ def permit(path):
                 and p["producer"].strip(), "independent shot check required")
         for field in checks:
             note(doc[field], field)
-        require(evidence(root, doc["proof"]).stat().st_size, "missing shot evidence")
-    audit = read(evidence(root, p["audit"]))
+        proof(root, doc["proof"])
+    audit = active(read(evidence(root, p["audit"])))
     audit_contract(audit)
+    active(audit["blend"])
     camera = audit["summary"]["camera_staging"]
     require(audit["blend"]["sha256"] == s["blend_sha256"] and audit["summary"]["frame"] == s["start"]
             and camera["frame_start"] <= s["start"] <= s["end"] <= camera["frame_end"]

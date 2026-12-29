@@ -7,6 +7,7 @@ import tempfile
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import review_delta
+from review_impact import IMPACT_KEYS
 import story_gate as gate
 
 
@@ -75,27 +76,44 @@ class StoryTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, key):
                 gate.require(self.script)
 
-    def test_scoped_revision_resets_even_reused_question(self):
-        self.script.write_text("硬推阻力太大。怎么减阻?先打油。油膜隔开金属。推起来就省劲了。", "utf8")
-        sidecar = gate.review_path(fixture(self.script))
+    def test_door_repair_preserves_spoken_context_and_verified_question(self):
+        text = "车门合上了。为什么还要动一下？门往里收了一点。看门边这圈胶条。胶条拉着门往里走。门压紧了胶条。再看旁边的窗。窗一直没动。"
+        self._write_passed_cold_read(self.script, text, deps_map={2: [1], 3: [1], 5: [4], 6: [5], 7: [], 8: [7]})
+        sidecar = gate.review_path(self.script)
         data = json.loads(sidecar.read_text("utf8"))
         question, = data["mid_body_questions"]
-        question.update(natural_follow_from_previous=True, reason="上一句刚指出阻力太大，听众自然想知道怎样减阻。")
+        question.update(natural_follow_from_previous=True, reason="合上以后还有动作，引出了观众的疑问。")
+        data.update(decision="reject", blockers=["第5句把受压的胶条说成了主动拉门的部件"])
+        data["pauses"][4]["decision"] = "reject"
         sidecar.write_text(json.dumps(data), "utf8")
-        self.assertTrue(gate.require(self.script))
         revised = self.script.with_name("revised.txt")
-        revised.write_text(self.script.read_text("utf8").replace("省劲", "省力"), "utf8")
+        revised.write_text(text.replace("胶条拉着门往里走", "连杆带着门往里收"), "utf8")
         draft = gate.draft(revised, revised.read_bytes(), base=self.script)
-        self.assertIn(2, draft["revision"]["reused_pauses"])
-        self.assertEqual(draft["discourse_coherence"], dict(full_text_bare_read=False,
-                         problem_solution_continuity=False, no_unjustified_mid_body_questions=False, note=""))
-        self.assertIsNone(draft["mid_body_questions"][0]["natural_follow_from_previous"])
+        self.assertEqual(draft["revision"]["required_recheck_pauses"], [4, 5, 6])
+        self.assertEqual(draft["mid_body_questions"], [question])
+        self.assertFalse(draft["cold_read"] or draft["discourse_coherence"]["full_text_bare_read"])
+        draft.update(decision="pass", reviewer="independent reader", causal_chain="连杆带门内收，门压紧胶条。")
+        draft["discourse_coherence"].update(problem_solution_continuity=True,
+                                             no_unjustified_mid_body_questions=True)
+        for pid, note in enumerate(("先交代胶条位置", "连杆带动门内收", "门边胶条受压"), 4):
+            draft["pauses"][pid-1].update(decision="pass", understood=note)
+        gate.review_path(revised).write_text(json.dumps(draft), "utf8")
+        self.assertTrue(gate.require(revised))
+        draft["discourse_coherence"]["problem_solution_continuity"] = False
+        gate.review_path(revised).write_text(json.dumps(draft), "utf8")
+        with self.assertRaisesRegex(ValueError, "problem_solution_continuity"):
+            gate.require(revised)
+        revised.write_text(text.replace("合上", "关上"), "utf8")
+        changed = gate.draft(revised, revised.read_bytes(), base=self.script)
+        self.assertIsNone(changed["mid_body_questions"][0]["natural_follow_from_previous"])
 
     def test_legacy_review_with_unregistered_question_keeps_hash_binding(self):
         self.script.write_text("阻力太大。怎么减阻？", "utf8")
         sidecar = gate.review_path(fixture(self.script))
         data = json.loads(sidecar.read_text("utf8"))
         del data["discourse_coherence"], data["mid_body_questions"]
+        data["schema"] = 1
+        del data["impact_version"]
         sidecar.write_text(json.dumps(data), "utf8")
         self.assertTrue(gate.require(self.script))
         self.script.write_text("阻力太大。怎么减阻？油怎么进去？", "utf8")
@@ -164,19 +182,21 @@ class StoryTest(unittest.TestCase):
         gate.review_path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf8")
         return path
 
-    def test_minor_suggestions_pass_deduplicate_and_escalate_on_accumulation(self):
+    def test_minor_suggestions_batch_by_frequency_and_block_on_demonstrated_harm(self):
         v1 = self.script.parent / "v1.txt"
+        clear = dict(impact_checks=dict.fromkeys(IMPACT_KEYS, False),
+                     evidence="Cold read kept the same subject and sequence throughout.")
         self._write_passed_cold_read(
             v1,
             "杯里装满凉水。\n盖上一张薄纸片。\n把杯子慢慢倒过来。\n纸片稳稳托住了整杯水。\n如果在杯底扎一个小针孔。\n空气顺着小孔钻进杯顶。\n纸片和水就一起掉下来了。",
             suggestions=[
-                {"owner": "captions", "root_cause": "line_break_balance", "pauses": [2, 4],
+                {**clear, "owner": "captions", "root_cause": "line_break_balance", "pauses": [2, 4],
                  "issue": "Keep two-word verb phrases together on mobile", "disposition": "batch_fix"},
                 "Optional rhythm preference: slightly longer breath before pause 5",
             ],
             pause_suggestions={
-                2: [{"owner": "script", "root_cause": "connector_polish", "issue": "Use lighter spoken transition"}],
-                6: [{"owner": "script", "root_cause": "connector_polish", "issue": "Use lighter spoken transition"}],
+                2: [{**clear, "owner": "script", "root_cause": "connector_polish", "issue": "Use lighter spoken transition"}],
+                6: [{**clear, "owner": "script", "root_cause": "connector_polish", "issue": "Use lighter spoken transition"}],
                 5: [{"owner": "script", "root_cause": "optional_wording", "issue": "Could say 细针孔",
                      "preference_only": True}],
             },
@@ -201,15 +221,50 @@ class StoryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot be downgraded"):
             gate.require(v1)
 
-        # Cumulative minor issue spanning >= 4 pauses escalates to P1 and blocks pass until addressed
+        # Frequency flags a batch for review. Actual comprehension loss is a blocker.
         cum = json.loads(gate.review_path(v1).read_text("utf8"))
         cum["suggestions"] = [
-            {"owner": "script", "root_cause": "additive_list_fatigue", "pauses": [1, 2, 4, 6],
+            {**clear, "owner": "script", "root_cause": "additive_list_fatigue", "pauses": [1, 2, 4, 6],
              "issue": "Repeated encyclopedia connectors flatten causal momentum", "disposition": "batch_fix"}
         ]
         gate.review_path(v1).write_text(json.dumps(cum, ensure_ascii=False), "utf8")
-        with self.assertRaisesRegex(ValueError, "escalated to P1"):
+        self.assertTrue(gate.require(v1))
+        self.assertTrue(gate.deduplicate_suggestions(cum["suggestions"])["batched_by_owner"]["script"][0]["repeated"])
+        for change in (dict(state="pending_sample"), dict(category="permission"), dict(category="comprehension_failure")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "cannot be downgraded"):
+                gate.deduplicate_suggestions([dict(cum["suggestions"][0], **change)])
+        cum["suggestions"][0].update(accumulates_to_blocker=True,
+                                     impact="Repeated omissions make pressure appear to increase when it drops.")
+        gate.review_path(v1).write_text(json.dumps(cum, ensure_ascii=False), "utf8")
+        with self.assertRaisesRegex(ValueError, "cumulative harm is P0"):
             gate.require(v1)
+
+    def test_current_and_legacy_suggestion_boundaries(self):
+        path = gate.review_path(fixture(self.script))
+        current = json.loads(path.read_bytes())
+        self.assertEqual((current["schema"], current["impact_version"]), (2, 1))
+        legacy = dict(current, schema=1)
+        del legacy["impact_version"]
+        minor = dict(issue="Shorter connector", severity="P2")
+        path.write_text(json.dumps(dict(legacy, suggestions=[minor])))
+        self.assertTrue(gate.require(self.script))
+        with self.assertRaises(ValueError):
+            gate.deduplicate_suggestions([dict(issue="Unknown impact")])
+        for record in (dict(legacy, suggestions=[dict(issue="No classification")]),
+                       dict(legacy, impact_version=1, suggestions=[minor]),
+                       dict(current, impact_version=True), dict(current, impact_version=None),
+                       {k: v for k, v in current.items() if k != "impact_version"}):
+            with self.subTest(record=record), self.assertRaises(ValueError):
+                path.write_text(json.dumps(record))
+                gate.require(self.script)
+        current["pauses"][0]["suggestions"] = [minor]
+        path.write_text(json.dumps(current))
+        with self.assertRaisesRegex(ValueError, "impact_checks"):
+            gate.main(["batch-suggestions", str(path)])
+        revised = self.script.with_name("change.txt")
+        revised.write_text("New text.", encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "impact_checks"):
+            gate.draft(revised, revised.read_bytes(), base=self.script)
 
     def test_scoped_revision_reuses_unchanged_and_rechecks_adjacent_and_dependents(self):
         v1 = self.script.parent / "ep_v1.txt"

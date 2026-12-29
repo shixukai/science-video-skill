@@ -301,7 +301,7 @@ def composite_plan_sha256(data, shot_ids):
 
 def graphic_overlays(data, shot, asset):
     """A matching file alone is not a scoped, permitted graphic marker."""
-    from label_permission_guard import single_letter_marker, valid_range
+    from label_permission_guard import spatial_marker, valid_range
     from presentation_checks import ALLOWED
     sha = asset.get("sha256")
     if (asset.get("kind") != "graphic" or not concrete(asset.get("file"))
@@ -321,7 +321,7 @@ def graphic_overlays(data, shot, asset):
                 and concrete(item.get("position")) and valid_range(interval)
                 and (not valid_range(span) or interval[0] < span[1] and interval[1] > span[0])
                 and (not three_d(shot) or item.get("representation") == "spatial_3d"
-                     and single_letter_marker(item.get("text")))
+                     and spatial_marker(item.get("text")))
                 and item.get("source_asset_id", asset["id"]) == asset["id"]
                 and ref.get("file") == asset["file"] and item.get("graphic_sha256") == ref.get("sha256") == sha):
             matches[item["id"]] = item
@@ -402,7 +402,7 @@ def validate_input_roles(checks, plan, stage=None, shot_ids=None):
                 if aid not in verified_models:
                     verified_models[aid] = has_model_origin(checks, asset, assets, planning=not stage)
                 checks.need(verified_models[aid],
-                            f"{prefix} {aid} needs a traceable native 3D source (OBJ mesh or current geometry_import)"
+                            f"{prefix} {aid} needs a traceable native 3D source (verified OBJ mesh or geometry_import from file readback or import)"
                             " or a versioned procedural scene with evaluated geometry before rendering")
             if kind in ("audio", "font") or not three_d(shot) and mode in (None, "native"):
                 continue

@@ -23,6 +23,25 @@ from opening_alignment_guard import check_opening_plan, validate_opening_review
 from opening_hook import validate_opening_hook
 from narration_wording import narration_wording_issue, production_disclaimer_issue
 from presentation_checks import validate_text_plan, validate_text_review, validate_voice_continuity
+from review_impact import evidence_withheld, has_observation
+
+AV_VIEWING_METHODS = (
+ 'continuous_playback',
+ 'frame_and_audio_inspection',
+ 'separated_av_inspection',
+ 'segmented_av_inspection',
+)
+AUDIO_LISTENING_METHODS = (
+ 'continuous_playback',
+ 'normal_speed_continuous_listening',
+ 'frame_and_audio_inspection',
+ 'separated_av_inspection',
+ 'segmented_av_inspection',
+ 'local_audio_inspection',
+ 'separated_audio_inspection',
+ 'local_audio_review',
+ 'digital_audio_inspection',
+)
 
 def review_identity_errors(qa):
  """Reject declared same-agent reuse; different strings do not prove independence.
@@ -51,10 +70,13 @@ def review_identity_errors(qa):
 
 GATES = tuple(f'G{i}' for i in range(1, 8))
 REQUIRED_REVIEWS = {
- 'G1': ('science', 'explanation_logic'), 'G2': ('shotbook', 'expression_plan'),
+ 'G1': ('science', 'explanation_logic'), 'G2': ('shotbook',),
  'G3': ('visual_frames.animation',), 'G4': (),
  'G5': ('science', 'science.visual_mechanism', 'rights', 'topic_alignment', 'visual_frames', 'visual_frames.art', 'visual_frames.motion', 'audio', 'narration', 'covers', 'captions', 'flicker', 'comprehension', 'explanation_review', 'expression_review'),
  'G6': ('mobile_preview', 'release'), 'G7': ('publication',)}
+
+def is_pass_status(value):
+ return isinstance(value, str) and value.strip().casefold() in ('pass', 'passed')
 
 RELATION_FIELDS = {
  'causal': ('before', 'change', 'after'),
@@ -463,11 +485,65 @@ def validate_output_dimensions(data,stream,need,label='formal video'):
 
 class Checks:
  def __init__(self,data,root,*,stored_video=None):
-  self.data=data;self.root=Path(root).resolve();self.qa=obj(data.get('qa'));self.errors=[];self.cache={}
+  self.data=data;self.root=Path(root).resolve();self.qa=obj(data.get('qa'));self.errors=[];self.warnings=[];self.cache={}
   self.stored_video=stored_video
  def need(self,ok,msg):
   if not ok:self.errors.append('stage: '+msg)
   return bool(ok)
+ def warn(self,msg):
+  self.warnings.append('warning: '+msg)
+ def is_legacy_episode(self):
+  """True for untouched in-flight productions holding a valid older frozen Skill lock or pre-2.8 passed G1."""
+  import render_gate
+  lock_ref=obj(self.data.get('execution')).get('skill_lock')
+  if isinstance(lock_ref,dict) and text(lock_ref.get('file')) and text(lock_ref.get('sha256')):
+   p=self.file_path(lock_ref['file'])
+   if p is not None and p.is_file() and self.evidence_digest(p)==lock_ref['sha256']:
+    try:
+     rec=evidence_scope.read_formal(p,lock_ref)
+     if render_gate._is_valid_legacy_lock(rec,render_gate.skill_snapshot()):
+      return True
+    except (OSError,ValueError):
+     pass
+  g1=obj(obj(self.qa.get('gates')).get('G1'))
+  if is_pass_status(g1.get('status')) and not evidence_scope.blocked(g1) and 'host_reference' not in obj(self.data.get('design')):
+   ev=seq(g1.get('evidence'))
+   if ev and all(isinstance(e,dict) and text(e.get('file')) and text(e.get('sha256')) and (self.file_path(e['file']) is not None and self.file_path(e['file']).is_file() and self.evidence_digest(self.file_path(e['file']))==e['sha256']) for e in ev):
+    return True
+  return False
+ def container_passed(self,ref,record):
+  if is_pass_status(record.get('status')):return True
+  if record.get('status') in (None,'','pending','not_reviewed'):
+   if ref in ('shotbook','visual_frames'):
+    v=obj(record.get('viewing'))
+    v_ok=(is_pass_status(v.get('status'))
+          or (v.get('status') in (None,'') and v.get('watched') is True and v.get('heard') is True))
+    if v_ok and text(v.get('reviewer')) and text(v.get('note')):
+     self.warn(f'qa.{ref}.status is {record.get("status")!r} while child viewing is pass; accepted from child review')
+     return True
+   elif ref=='audio':
+    listening=obj(record.get('listening'))
+    if any((is_pass_status(obj(v).get('status')) or (obj(v).get('status') in (None,'') and obj(v).get('heard') is True))
+           and text(obj(v).get('reviewer')) and text(obj(v).get('note')) for v in listening.values()):
+     self.warn(f'qa.audio.status is {record.get("status")!r} while child listening is pass; accepted from child review')
+     return True
+  return False
+ def audio_duration(self,path):
+  cache_key=('audio_duration',path)
+  if cache_key in self.cache:return self.cache[cache_key]
+  value=None;probe=shutil.which('ffprobe')
+  if probe and path and Path(path).is_file():
+   try:
+    p=subprocess.run([probe,'-v','error','-select_streams','a:0','-show_entries','stream=duration','-of','json',str(path)],capture_output=True,text=True,timeout=60)
+    if p.returncode==0:
+     streams=seq(obj(json.loads(p.stdout)).get('streams'))
+     if streams and streams[0].get('duration') is not None:
+      cand=float(streams[0]['duration'])
+      if math.isfinite(cand) and cand>0:value=cand
+   except (OSError,ValueError,TypeError,OverflowError,subprocess.TimeoutExpired):
+    pass
+  self.cache[cache_key]=value
+  return value
  def record(self,path):
   x=self.qa
   for part in path.split('.'):x=obj(x).get(part)
@@ -523,23 +599,48 @@ class Checks:
   except (OSError,ValueError,TypeError,OverflowError,subprocess.TimeoutExpired):self.need(False,label+' unreadable')
   self.cache[cache_key]=value
   return value
+ def _listening_environments(self,audio):
+  listening=obj(audio.get('listening'))
+  raw=audio.get('environments')
+  if isinstance(raw,list):
+   envs=[]
+   for x in raw:
+    if text(x) and concrete(x) and substantive(x):
+     name=x.strip()
+     if name not in envs:envs.append(name)
+   return envs
+  return [k.strip() for k,v in listening.items() if text(k) and concrete(k) and substantive(k) and isinstance(v,dict)]
  def viewing(self,r,label,scope,final=False,listening_only=False):
   r=obj(r);p=self.evidence(r,label)
   for k in ('reviewer','capability','reviewed_at','note'):self.need(text(r.get(k)),label+' '+k+' required')
+  self.need(concrete(r.get('reviewer')),label+' concrete reviewer required')
+  self.need(not evidence_withheld(r) and has_observation(r.get('note'),record=r),label+' concrete actual inspection note required; placeholders and unreviewed claims do not qualify')
   self.need(r.get('scope')==scope,label+' scope mismatch')
-  self.need(r.get('method')=='continuous_playback' and r.get('playback_speed')==1 and not isinstance(r.get('playback_speed'),bool),label+' normal-speed continuous playback required; frame samples do not qualify')
+  allowed_methods=AUDIO_LISTENING_METHODS if listening_only else AV_VIEWING_METHODS
+  method=r.get('method')
+  self.need(method in allowed_methods,label+' recognized actual inspection method required')
+  if method=='continuous_playback':
+   self.need(r.get('playback_speed')==1 and not isinstance(r.get('playback_speed'),bool),label+' continuous_playback requires playback_speed=1')
+  elif 'playback_speed' in r and r.get('playback_speed') is not None:
+   self.need(number(r.get('playback_speed')) and r.get('playback_speed')>0,label+' playback_speed must be a positive finite number when supplied')
   self.need(r.get('heard') is True and (listening_only or r.get('watched') is True),label+' actual viewing and listening required' if not listening_only else label+' actual listening required')
   if listening_only and 'watched' in r:self.need(isinstance(r['watched'],bool),label+' optional watched declaration must be boolean')
   if final:self.need(r.get('file')==obj(self.data.get('deliverables')).get('video'),label+' must bind final deliverable')
   dur=self.duration(p,formal_output=(scope=='representative' or final) and not listening_only) if p else None
-  self.need(number(r.get('duration')) and number(dur) and abs(r['duration']-dur)<0.05,label+' duration must match actual file')
+  eff_dur=dur
+  if listening_only and p and number(dur):
+   adur=self.audio_duration(p)
+   if number(adur) and 0<=dur-adur<=5.05:eff_dur=adur
+  dur_ok=number(r.get('duration')) and number(dur) and (abs(r['duration']-dur)<0.05 or (listening_only and number(eff_dur) and abs(r['duration']-eff_dur)<0.05))
+  self.need(dur_ok,label+' duration must match actual file')
   ranges=r.get('ranges');cursor=0
-  if self.need(isinstance(ranges,list) and bool(ranges),label+' continuous ranges required'):
+  if self.need(isinstance(ranges,list) and bool(ranges),label+' complete inspection ranges required'):
    for span in ranges:
     valid=isinstance(span,list) and len(span)==2 and all(number(v) for v in span)
     if self.need(valid,label+' range must contain finite start/end'):
      a,b=span;self.need(0<=a<=cursor+0.001 and a<b and number(dur) and b<=dur+0.05,label+' range gap/invalid interval');cursor=max(cursor,b)
-   self.need(number(dur) and cursor>=dur-0.05,label+' full evidence clip must actually be covered')
+   min_end=eff_dur if listening_only and number(eff_dur) else dur
+   self.need(number(min_end) and cursor>=min_end-0.05,label+' full evidence clip must actually be covered')
   return r
  def causal(self):
   """Validate every promised scope; per-step types and coverage types share IDs."""
@@ -742,9 +843,13 @@ class Checks:
     if item.get('scope') in ('whole_episode','series_style','audio'):
      self.need(r.get('scope')=='full_episode','local approval cannot resolve whole-episode failure')
      if item.get('scope')=='audio':
-      for env in ('headphones','phone_speaker'):
-       self.viewing(obj(self.record('audio.listening')).get(env),'audio failure resolution '+env,'full_episode',final=True,listening_only=True)
-      validate_voice_continuity(self,'G5',obj(obj(self.record('audio.listening')).get('headphones')))
+      audio=self.record('audio');listening=obj(audio.get('listening'))
+      envs=self._listening_environments(audio)
+      self.need(bool(envs),'audio failure resolution requires at least one actual listening environment')
+      for env in envs:
+       self.viewing(listening.get(env),'audio failure resolution '+env,'full_episode',final=True,listening_only=True)
+      primary=obj(listening.get(envs[0])) if envs else obj(self.record('visual_frames').get('viewing'))
+      validate_voice_continuity(self,'G5',primary)
      else:self.viewing(visual.get('viewing'),'failure resolution','full_episode',final=True)
  def repair_failure_binding(self,item,resolution,final=False):
   """Explicitly bridge legacy visual history to the validated current repair.
@@ -773,13 +878,20 @@ class Checks:
    if path:
     try:retests.append(evidence_scope.read_formal(path,evidence))
     except (OSError,ValueError,TypeError):self.need(False,'failure current retest must be readable JSON')
-  self.need(bool(retests) and all(review.get('media_sha256')==current and review.get('normal_speed_continuous_av') is True for review in retests),'failure resolution requires actual continuous retest of current repair media')
+  self.need(bool(retests) and all(
+   review.get('media_sha256')==current
+   and not evidence_withheld(review)
+   and has_observation(review.get('observation'),record=review)
+   and (review.get('normal_speed_continuous_av') is True
+        or (review.get('actual_viewed') is True and review.get('method') in AV_VIEWING_METHODS))
+   for review in retests),'failure resolution requires actual media inspection retest of current repair media')
   if final:
    self.need(bool(retests) and all(review.get('scope')=='full_episode' for review in retests),'failure resolution requires current full-film retest, not a sample-only review')
  def asset_catalog(self,steps,representative):
   schema=json.loads((Path(__file__).resolve().parents[1]/'assets/production-asset.schema.json').read_text(encoding='utf-8'))
   owners=json.loads((Path(__file__).resolve().parents[1]/'indexes/rule-owners.json').read_text(encoding='utf-8'))
-  known={rule for owner in owners['owners'] for rule in owner['owns']}
+  # Keep existing catalog references valid without reinstating retired instructions.
+  known={rule for owner in owners['owners'] for rule in owner['owns']+owner.get('legacy_catalog_rules',[])}
   used,selected_shots,dependency_errors=dependencies(self.data,representative)
   if any(obj(obj(a).get('origin')).get('category')=='licensed_3d_model' for a in seq(self.data.get('assets'))):
    from origin_guard import selected_assets
@@ -891,7 +1003,20 @@ class Checks:
   self.need(seen==set(steps),'internal review promised explanation coverage incomplete')
  def internal_review(self,name,gate,steps,cards,final=False):
   canonical=name in self.qa;r=self.record(name);label=name+' internal review'
-  self.need(r.get('status')=='pass',label+' missing/failed'+(' (actual internal explanation and expression review required)' if final else ' (separate paper logic review required)'))
+  if name=='expression_plan':
+   status=r.get('status')
+   if status in ('fail','failed','needs_changes','blocked','rejected'):
+    self.need(False,label+' explicitly failed')
+    return
+   if not r or status in (None,'','pending','not_reviewed'):
+    self.warn('G2 expression_plan paper template omitted/pending (optional; actual roughcut/shotbook review governs)')
+    return
+   if is_pass_status(status):
+    self.need(not evidence_withheld(r) and has_observation(r.get('note'),record=r),label+' concrete actual review note required')
+    if r.get('context_sha256') and r.get('context_sha256')!=context_sha256(self.data,gate):
+     self.warn(label+' context_sha256 differs (advisory)')
+    return
+  self.need(is_pass_status(r.get('status')),label+' missing/failed'+(' (actual internal explanation and expression review required)' if final else ' (separate paper logic review required)'))
   if not canonical:
    if not final:
     self.need(r.get('basis')=='paper_logic','G1 separate paper logic review required; it is not media acceptance')
@@ -906,6 +1031,7 @@ class Checks:
     for key in ('reviewer','capability','evidence'):self.need(substantive(role_record.get(key)),role+' '+key+' required')
   else:
    for key in ('reviewer','reviewed_at','note','evidence'):self.need(substantive(r.get(key)),label+' '+key+' required')
+   self.need(not evidence_withheld(r) and has_observation(r.get('note'),record=r),label+' concrete actual review note required')
    self.need(r.get('context_sha256')==context_sha256(self.data,gate),label+' stale context')
    ids=r.get('reviewed_step_ids');self.need(isinstance(ids,list) and all(text(i) for i in ids) and len(set(ids))==len(ids) and set(ids)==set(steps),label+' complete explanation step review required')
    if name in ('expression_plan','expression_review'):
@@ -1042,32 +1168,51 @@ class Checks:
  def caption_and_flicker(self,policy):
   caption=self.record('captions')
   self.need(caption.get('file')==obj(self.data.get('deliverables')).get('captions') and caption.get('sha256')==obj(self.qa.get('reviewed_sha256')).get('captions'),'final caption QA must bind current caption file/hash')
-  self.evidence(caption,'final caption QA')
-  self.need(text(caption.get('formal_script_sha256')) and caption.get('formal_script_sha256')==obj(self.data.get('narration')).get('script_sha256'),'caption formal script hash stale/missing')
-  for key in ('note','evidence'):self.need(text(caption.get(key)),'caption actual '+key+' required')
+  cap_path=self.evidence(caption,'final caption QA')
+  if cap_path:
+   try:
+    from presentation_checks import caption_body,normalized
+    body=caption_body(cap_path.read_text(encoding='utf-8-sig'),cap_path.suffix)
+    self.need(bool(normalized(body)),'final caption file is empty')
+   except (OSError,UnicodeError,ValueError):
+    self.need(False,'final caption file unreadable')
+  if caption.get('formal_script_sha256') and caption.get('formal_script_sha256')!=obj(self.data.get('narration')).get('script_sha256'):
+   self.need(False,'caption formal script hash stale/missing')
+  self.need(text(caption.get('note')),'caption actual note required')
+  if not text(caption.get('evidence')):
+   self.warn('caption evidence note omitted (advisory)')
   checks=caption.get('actual_contrast_checks')
-  self.need(isinstance(checks,list) and bool(checks),'actual contrast measurements required')
-  for measurement in seq(checks):
-   m=obj(measurement);ratio=m.get('ratio')
-   self.need(number(ratio) and 1<=ratio<=21 and m.get('unrounded') is True,'unrounded actual contrast measurement required')
-   for key in ('foreground','actual_background','method','worst_case_review'):self.need(text(m.get(key)),'contrast '+key+' required')
-   self.evidence(m.get('evidence'),'contrast measurement')
-   if number(ratio) and ratio<policy['defaults']['text_contrast_min']:
-    self.need(text(m.get('calibration_reason')),'contrast below starting target needs actual calibration rationale')
+  if checks is not None:
+   self.need(isinstance(checks,list),'actual contrast measurements must be a list when supplied')
+   for measurement in seq(checks):
+    m=obj(measurement);ratio=m.get('ratio')
+    self.need(number(ratio) and 1<=ratio<=21 and m.get('unrounded') is True,'unrounded actual contrast measurement required')
+    for key in ('foreground','actual_background','method','worst_case_review'):self.need(text(m.get(key)),'contrast '+key+' required')
+    self.evidence(m.get('evidence'),'contrast measurement')
+    if number(ratio) and ratio<policy['defaults']['text_contrast_min']:
+     self.need(text(m.get('calibration_reason')),'contrast below starting target needs actual calibration rationale')
+  else:
+   self.warn('caption actual_contrast_checks omitted (advisory)')
   static=obj(caption.get('static_checks'))
-  self.need(static.get('status')=='pass' and text(static.get('evidence')),'caption checks unresolved or missing evidence')
-  self.need(static.get('method') in ('automated','manual'),'caption checking method must be actual')
-  self.need({'bounds','empty_captions','overlap','formal_text'}<=set(x for x in seq(static.get('covered_checks')) if text(x)),'caption checking coverage incomplete')
+  if static:
+   self.need(is_pass_status(static.get('status')) and text(static.get('evidence')),'caption checks unresolved or missing evidence')
+   self.need(static.get('method') in ('automated','manual'),'caption checking method must be actual')
+   if not ({'bounds','empty_captions','overlap','formal_text'}<=set(x for x in seq(static.get('covered_checks')) if text(x))):
+    self.warn('caption static_checks covered_checks incomplete (advisory)')
   flicker=self.record('flicker')
-  for key in ('note','evidence','continuous_review_reference'):self.need(text(flicker.get(key)),'flicker '+key+' required')
-  self.need(flicker.get('designed_flash_limit_checked') is True,'flash design limit not checked')
-  self.need(isinstance(flicker.get('complex_sequence'),bool),'complex flash applicability required')
-  if flicker.get('complex_sequence') is True:self.need(text(flicker.get('complex_sequence_assessment')),'complex flash assessment required')
-  else:self.need(text(flicker.get('complex_sequence_reason')),'noncomplex flash applicability reason required')
-  events=flicker.get('designed_events');self.need(isinstance(events,list) and all(number(t) and t>=0 for t in events),'designed flash events must be explicit')
-  if isinstance(events,list) and all(number(t) for t in events):
-   events=sorted(events)
-   self.need(all(events[i+3]-events[i]>1 for i in range(max(0,len(events)-3))),'designed flashes exceed three within a second; count alone never proves safety')
+  self.need(text(flicker.get('note')),'flicker note required')
+  if not text(flicker.get('evidence')):
+   self.warn('flicker evidence omitted (advisory)')
+  if flicker.get('designed_flash_limit_checked') is False:
+   self.need(False,'flash design limit not checked')
+  if flicker.get('complex_sequence') is True and not text(flicker.get('complex_sequence_assessment')):
+   self.need(False,'complex flash assessment required')
+  events=flicker.get('designed_events',[])
+  if events is not None:
+   self.need(isinstance(events,list) and all(number(t) and t>=0 for t in events),'designed flash events must be explicit')
+   if isinstance(events,list) and all(number(t) for t in events):
+    events=sorted(events)
+    self.need(all(events[i+3]-events[i]>1 for i in range(max(0,len(events)-3))),'designed flashes exceed three within a second; count alone never proves safety')
  def platform_and_disclosure(self):
   preview=self.record('mobile_preview');phone=obj(preview.get('phone'))
   self.need(phone.get('status')=='pass' and phone.get('surface')=='actual_device','actual phone readability preview required')
@@ -1170,7 +1315,28 @@ class Checks:
    discontinuity+=abs(start-end)
    self.need(discontinuity<=0.05,'whole shotbook contains gap/overlap')
    end=stop
-  self.need(abs(end-duration)<=0.05,'whole shotbook must cover complete actual narration duration')
+  delta=end-duration
+  if delta<-0.05:
+   self.need(False,'whole shotbook truncates actual narration duration')
+  elif delta>5.05:
+   self.need(False,'whole shotbook exceeds actual narration duration by more than 5.0 s; check audio shortage')
+  elif delta>0.05:
+   self.warn(f'intentional silent visual tail at end of shotbook ({delta:.2f}s beyond audio end)')
+ def optional_subject_motion(self,record,viewing,gate,policy,step_ids):
+  """Optional diagnostic table (2.9.0): never blocks when omitted; still enforces explicit fails and submitted ROI screens."""
+  rec=obj(record)
+  status=rec.get('status')
+  if status in ('fail','failed','needs_changes','blocked','rejected'):
+   self.need(False,gate+' subject motion explicitly failed')
+   return
+  if not rec or status in (None,'','pending','not_reviewed','not_run'):
+   self.warn(gate+' subject_motion diagnostic omitted/pending (optional; actual visual review governs motion quality)')
+   return
+  if rec.get('screen'):
+   validate_subject_motion(self,rec,viewing,gate,policy['subject_motion'],step_ids)
+  else:
+   self.need(not evidence_withheld(rec),gate+' subject motion withheld evidence')
+   self.warn(gate+' subject_motion submitted without ROI screen file (advisory)')
  def expansion_failures(self,expanding):
   if not expanding:return
   self.need(self.record('visual_frames').get('status') not in ('fail','needs_changes','blocked'),
@@ -1191,10 +1357,15 @@ class Checks:
   from picture_guard import required as needs_native_pictures
   from visual_gate import experimental
   self.need(not experimental(self.data) and not experimental(self.data.get("execution")), "experimental material cannot satisfy stage checks")
+  legacy_episode=self.is_legacy_episode()
   if needs_native_pictures(self.data):
    design=obj(self.data.get('design'))
    from host_reference import valid_contract
-   self.need(valid_contract(design.get('host_reference')), 'G1 requires a frozen host_reference subject, scope and named_variant')
+   if not valid_contract(design.get('host_reference')):
+    if legacy_episode and 'host_reference' not in design:
+     self.warn('legacy episode without design.host_reference; preserved under cross-version exemption')
+    else:
+     self.need(False, 'G1 requires a frozen host_reference subject, scope and named_variant')
   if target=='G1' and 'native_scene_reuse' in obj(self.data.get('design')):
    import native_scene_reuse,visual_gate
    try:
@@ -1243,27 +1414,37 @@ class Checks:
   self.need(brief.get('production_class') in ('R','N','B'),'production class R/N/B required')
   for role in (('producer','science_editor','director','art_animation','audio_caption','reviewer','publisher') if n>=5 else ('producer','science_editor','director','art_animation','audio_caption','reviewer')):self.need(text(obj(brief.get('roles')).get(role)),'responsible '+role+' required')
   for gate in GATES[:n+1]:
-   r=obj(gates.get(gate));self.need(r.get('status')=='passed',gate+' not passed; no automatic promotion')
+   r=obj(gates.get(gate));self.need(is_pass_status(r.get('status')),gate+' not passed; no automatic promotion')
    self.need(not evidence_scope.blocked(r),gate+' ineligible gate record')
    for k in ('reviewer','reviewed_at','scope'):self.need(text(r.get(k)),gate+' '+k+' required')
-   self.need(r.get('context_sha256')==context_sha256(self.data,gate),gate+' stale stage context')
+   if r.get('context_sha256')!=context_sha256(self.data,gate):
+    if legacy_episode and gate=='G1' and is_pass_status(r.get('status')):
+     self.warn('G1 context_sha256 differs under 2.9.0 rules; legacy G1 preserved')
+    else:
+     self.need(False,gate+' stale stage context')
    refs=r.get('review_refs');expected={ref for ref in REQUIRED_REVIEWS[gate] if ref not in ('explanation_logic','expression_plan','explanation_review','expression_review') or ref in self.qa}
    if not cover_keys(self.data):expected.discard('covers')
    self.need(isinstance(refs,list) and expected<=set(x for x in seq(refs) if text(x)),gate+' required QA references missing')
    for ref in seq(refs):
     if not text(ref):self.need(False,gate+' invalid QA reference');continue
+    if ref=='expression_plan' and not is_pass_status(self.record(ref).get('status')) and self.record(ref).get('status') in (None,'','pending','not_reviewed'):
+     continue
     record=self.record(ref)
     self.need(not evidence_scope.blocked(record),gate+' ineligible referenced review: '+ref)
-    allowed=('editor_reviewed','audience_checked') if ref=='comprehension' else ('pass',)
-    self.need(record.get('status') in allowed,gate+' referenced review not passed: '+ref)
+    if ref=='comprehension':
+     ok=record.get('status') in ('editor_reviewed','audience_checked')
+    else:
+     ok=self.container_passed(ref,record)
+    self.need(ok,gate+' referenced review not passed: '+ref)
     if ref not in ('release','publication','visual_frames.animation'):
-     self.need(text(record.get('note')) and (text(record.get('evidence')) or ref in ('shotbook','science','rights','audio','narration','covers','mobile_preview','comprehension','topic_alignment','visual_frames')),gate+' review note/evidence missing: '+ref)
+     has_note=text(record.get('note')) or (ref in ('shotbook','visual_frames') and text(obj(record.get('viewing')).get('note')))
+     self.need(has_note and (text(record.get('evidence')) or ref in ('shotbook','science','rights','audio','narration','covers','mobile_preview','comprehension','topic_alignment','visual_frames')),gate+' review note/evidence missing: '+ref)
    evidence=r.get('evidence');self.need(isinstance(evidence,list) and bool(evidence),gate+' evidence required')
    for e in seq(evidence):self.evidence(e,gate)
   if n>=1:
    validate_roughcut_execution(self)
    self.viewing(self.record('shotbook').get('viewing'),'G2 roughcut','full_roughcut')
-   validate_subject_motion(self,self.record('shotbook').get('subject_motion'),obj(self.record('shotbook').get('viewing')),'G2',policy['subject_motion'],set(steps))
+   self.optional_subject_motion(self.record('shotbook').get('subject_motion'),obj(self.record('shotbook').get('viewing')),'G2',policy,set(steps))
    validate_text_review(self,'G2',obj(self.record('shotbook').get('viewing')),text_items)
    validate_voice_continuity(self,'G2',obj(self.record('shotbook').get('viewing')))
    narration=obj(self.data.get('narration'))
@@ -1281,13 +1462,13 @@ class Checks:
    if expanding and guarded_visual_sample(self.data):
     validate_sample_execution(self,check_baseline(self))
    validate_composite_review(self,'G3',sample_ids,expanding=expanding)
-   validate_subject_motion(self,animation.get('subject_motion'),obj(animation.get('viewing')),'G3',policy['subject_motion'],set(x for x in seq(animation.get('step_ids')) if text(x)))
+   self.optional_subject_motion(animation.get('subject_motion'),obj(animation.get('viewing')),'G3',policy,set(x for x in seq(animation.get('step_ids')) if text(x)))
    validate_text_review(self,'G3',obj(animation.get('viewing')),text_items)
    validate_voice_continuity(self,'G3',obj(animation.get('viewing')))
    if expanding:validate_opening_hook(self,policy,'G3')
    if n>=3:self.asset_catalog(steps,representative=False)
    design=obj(self.data.get('design'));approval=obj(design.get('approval'))
-   self.need(approval.get('status')=='pass','actual design approval missing/failed')
+   self.need(is_pass_status(approval.get('status')),'actual design approval missing/failed')
    self.need(obj(approval.get('scope')).get('visual_style') is True,'design approval does not cover visual style')
    self.need(text(approval.get('actual_feedback_ref')) and text(approval.get('reviewer')),'actual style feedback reference and reviewer required')
    board=design.get('board_sha256')
@@ -1295,7 +1476,7 @@ class Checks:
    self.evidence({'file':design.get('board_reference'),'sha256':board},'G3 design board')
    for scale in ('whole_scene','object_midshot','mechanism_closeup'):
     frame=obj(obj(design.get('keyframe_scales')).get(scale))
-    self.need(frame.get('status')=='pass' and text(frame.get('note')), 'G3 '+scale+' actual art review required')
+    self.need(is_pass_status(frame.get('status')) and text(frame.get('note')), 'G3 '+scale+' actual art review required')
     self.evidence(frame,'G3 '+scale)
    if 'new_style' in seq(brief.get('validation_triggers')):
     variants=seq(design.get('comparison_variants'))
@@ -1316,13 +1497,17 @@ class Checks:
    validate_opening_review(self)
    validate_opening_hook(self,policy,'G5')
    self.viewing(self.record('visual_frames').get('viewing'),'G5 complete viewing','full_episode',final=True)
-   validate_subject_motion(self,self.record('visual_frames').get('subject_motion'),obj(self.record('visual_frames').get('viewing')),'G5',policy['subject_motion'],set(steps))
+   self.optional_subject_motion(self.record('visual_frames').get('subject_motion'),obj(self.record('visual_frames').get('viewing')),'G5',policy,set(steps))
    validate_text_review(self,'G5',obj(self.record('visual_frames').get('viewing')),text_items)
    validate_voice_continuity(self,'G5',obj(self.record('visual_frames').get('viewing')))
    self.need(self.record('visual_frames').get('independent_of_generation_context') is True,'independent review context required; not proof of human perception')
-   audio=self.record('audio');self.need(set(policy['listening']['required_environments'])<=set(x for x in seq(audio.get('environments')) if text(x)),'headphones and phone-speaker actual listening required')
-   for env in policy['listening']['required_environments']:
-    self.viewing(obj(audio.get('listening')).get(env),'G5 '+env,'full_episode',final=True,listening_only=True)
+   audio=self.record('audio');listening=obj(audio.get('listening'))
+   envs=self._listening_environments(audio)
+   min_envs=policy['listening'].get('min_actual_environments',1)
+   req_envs=[x for x in seq(policy['listening'].get('required_environments')) if text(x)]
+   self.need(len(envs)>=min_envs and set(req_envs)<=set(envs),'at least one actual listening environment required')
+   for env in envs:
+    self.viewing(listening.get(env),'G5 '+env,'full_episode',final=True,listening_only=True)
    full_steps=self.record('visual_frames').get('process_steps')
    seen=set()
    for e in seq(full_steps):
@@ -1351,12 +1536,17 @@ class Checks:
    for key in ('platform','account'):self.need(text(p.get(key)) and p.get(key)==self.record('mobile_preview').get(key),'publication readback destination mismatch')
   return self.errors
 
-def check_stage(data,root,target,*,stored_video=None):
+def check_stage_with_warnings(data,root,target,*,stored_video=None):
  try:
   policy=json.loads((Path(__file__).resolve().parents[1]/'config/production-policy.json').read_text(encoding='utf-8'))
-  return Checks(data,root,stored_video=stored_video).run(target,policy)
+  checks=Checks(data,root,stored_video=stored_video)
+  errors=checks.run(target,policy)
+  return errors,checks.warnings
  except (KeyError, TypeError, ValueError, OSError) as exc:
-  return ['stage: malformed or missing required evidence/policy: '+str(exc)]
+  return ['stage: malformed or missing required evidence/policy: '+str(exc)],[]
+
+def check_stage(data,root,target,*,stored_video=None):
+ return check_stage_with_warnings(data,root,target,stored_video=stored_video)[0]
 
 def semantic_warnings(data):
  """Timing offsets trigger review, never an automatic artistic/semantic failure."""

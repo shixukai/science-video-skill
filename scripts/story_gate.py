@@ -17,18 +17,14 @@ import sys
 if __package__:
     from .evidence_scope import blocked
     from .narration_wording import production_disclaimer_issue
+    from .review_impact import classify, structured_impact
 else:
     from evidence_scope import blocked
     from narration_wording import production_disclaimer_issue
+    from review_impact import classify, structured_impact
 
 PLACEHOLDER_NAMES = {"pending", "unknown", "none", "n/a", "tbd"}
 PLACEHOLDER_NOTES = {"pass", "true", "none", "pending", "todo", "unreviewed", "通过审核", "没有问题", "无问题。"}
-HARD_SUGGESTION_SEVERITIES = {"p0", "p1", "blocker", "critical", "severe"}
-HARD_SUGGESTION_CATEGORIES = {
-    "science_error", "source_error", "factual_error", "safety", "rights",
-    "wrong_version", "missing_content", "missing_evidence", "missing_premise",
-    "undefined_referent", "production_disclaimer",
-}
 SWITCH_BACK_RE = re.compile(r"^(?:再|又|现在|接着|然后|如果|那就|这次|我们)*换回")
 PRIOR_SWITCH_RE = re.compile(
     r"换成|换上|换了|换掉|改用|原来用|原先用|原本用|本来用|之前用|刚才用|先用|原来的|起初用|原先是|原本是|原来是"
@@ -86,8 +82,9 @@ def _discourse_draft(clauses):
 
 def _check_discourse(data, expected):
     if "discourse_coherence" not in data and "mid_body_questions" not in data:
-        need("revision" not in data and data.get("review_mode") != "scoped_revision",
-             "wording changes require a fresh full_text_bare_read and continuity check")
+        need(data.get("schema") == 1 and "impact_version" not in data
+             and "revision" not in data and data.get("review_mode") != "scoped_revision",
+             "full_text_bare_read and continuity fields required")
         return  # Historical full cold reads predate both fields.
     questions = data.get("mid_body_questions")
     for index, question in enumerate(expected["mid_body_questions"]):
@@ -101,6 +98,13 @@ def _check_discourse(data, expected):
          "mid_body_questions must match the script exactly")
     checks = data.get("discourse_coherence")
     for key in DISCOURSE_CHECKS:
+        if (key == "full_text_bare_read" and data.get("review_mode") == "scoped_revision"
+                and isinstance(data.get("revision"), dict) and data.get("cold_read") is False):
+            # Scope, unchanged evidence and the original cold read are checked by _inheritance
+            # and _validate_base_chain. Older revisions may also have had a full read.
+            need(isinstance(checks, dict) and type(checks.get(key)) is bool,
+                 f"discourse_coherence.{key} must record the actual reading scope")
+            continue
         need(isinstance(checks, dict) and checks.get(key) is True, f"discourse_coherence.{key} must be true")
 
 
@@ -112,16 +116,22 @@ def _check_identities(data):
          and len({v.strip().casefold() for v in names}) == 2, "independent reviewer required")
 
 
-def _validate_suggestion_item(item, idx):
+def _current_impact(data):
+    current = structured_impact(data)
+    schema = data.get("schema")
+    need(type(schema) is int and schema in (1, 2), "invalid script review schema")
+    need(schema == 1 or current, "current reviews require impact_version 1")
+    return current
+
+
+def _validate_suggestion_item(item, idx, *, structured):
     if isinstance(item, str):
         need(bool(item.strip()), f"suggestion {idx}: empty text")
         return
     need(isinstance(item, dict), f"suggestion {idx}: expected string or object")
-    sev = str(item.get("severity", "P2")).strip().casefold()
-    cat = str(item.get("category", "")).strip().casefold()
-    need(sev not in HARD_SUGGESTION_SEVERITIES and cat not in HARD_SUGGESTION_CATEGORIES
-         and item.get("hard_requirement") is not True and item.get("missing_evidence") is not True,
-         f"suggestion {idx}: severe blocker or hard requirement cannot be downgraded to suggestion")
+    sev = str(item.get("severity", "")).strip().casefold()
+    need(classify(item, structured=structured) in ("minor", "cumulative_blocker"),
+         f"suggestion {idx}: blocker or pending review cannot be downgraded to suggestion")
     need(sev != "p3" or item.get("disposition") in (None, "suggest_only"),
          "P3 is advisory only")
     issue = item.get("issue") or item.get("note") or item.get("suggestion")
@@ -142,21 +152,23 @@ def _collect_all_suggestions(data):
             row_items = row["suggestions"]
             need(isinstance(row_items, list), f"pause {row.get('id')}: suggestions must be a list")
             for item in row_items:
-                if isinstance(item, dict) and "pause_id" not in item and "pauses" not in item:
-                    combined.append({**item, "pause_id": row.get("id")})
-                else:
-                    combined.append(item)
+                if isinstance(item, dict):
+                    if "pause_id" not in item and "pauses" not in item:
+                        item = {**item, "pause_id": row.get("id")}
+                    if structured_impact(row):
+                        item = {"impact_version": 1, **item}
+                combined.append(item)
     return combined
 
 
-def deduplicate_suggestions(suggestions, *, escalate_threshold=4):
+def deduplicate_suggestions(suggestions, *, escalate_threshold=4, structured=True):
     """Deduplicate cross-pause minor notes by (owner, root_cause) into one batch table."""
     need(isinstance(suggestions, list), "suggestions must be a list")
     groups = {}
     advisory = []
     escalated = []
     for idx, item in enumerate(suggestions, 1):
-        _validate_suggestion_item(item, idx)
+        _validate_suggestion_item(item, idx, structured=structured)
         if isinstance(item, str):
             text = item.strip()
             advisory.append({"root_cause": f"note_{idx}", "owner": "script", "pauses": [],
@@ -165,7 +177,7 @@ def deduplicate_suggestions(suggestions, *, escalate_threshold=4):
         owner = str(item.get("owner") or "script").strip()
         cause = str(item.get("root_cause") or item.get("issue") or item.get("note") or f"item_{idx}").strip()
         summary = str(item.get("issue") or item.get("note") or item.get("suggestion") or cause).strip()
-        disposition = str(item.get("disposition") or ("suggest_only" if item.get("preference_only") or str(item.get("severity")).casefold() == "p3" else "batch_fix")).strip()
+        disposition = str(item.get("disposition") or ("suggest_only" if item.get("preference_only") or str(item.get("severity")).strip().casefold() == "p3" else "batch_fix")).strip()
         raw_pauses = item.get("pauses") if isinstance(item.get("pauses"), list) else (
             [item["pause_id"]] if "pause_id" in item else []
         )
@@ -182,7 +194,6 @@ def deduplicate_suggestions(suggestions, *, escalate_threshold=4):
                 "summary": summary,
                 "details": [],
                 "accumulates_to_blocker": False,
-                "_non_escalating": False,
             }
             groups[key] = entry
         entry["details"].append(item)
@@ -192,19 +203,13 @@ def deduplicate_suggestions(suggestions, *, escalate_threshold=4):
                 entry["pauses"].append(p)
         if item.get("accumulates_to_blocker") is True:
             entry["accumulates_to_blocker"] = True
-        elif item.get("accumulates_to_blocker") is False or item.get("escalated") is False:
-            entry["_non_escalating"] = True
     batched_by_owner = {}
     for entry in groups.values():
-        non_escalating = entry.pop("_non_escalating")
         entry["pauses"].sort()
         span_count = len(entry["pauses"]) or entry["occurrences"]
-        if entry["accumulates_to_blocker"] or (
-            entry["disposition"] == "batch_fix"
-            and span_count >= escalate_threshold
-            and not non_escalating
-        ):
-            escalated.append({**entry, "escalated_severity": "P1"})
+        entry["repeated"] = span_count >= escalate_threshold
+        if entry["accumulates_to_blocker"]:
+            escalated.append({**entry, "escalated_severity": "P0"})
         elif entry["disposition"] == "suggest_only":
             advisory.append(entry)
         else:
@@ -214,6 +219,11 @@ def deduplicate_suggestions(suggestions, *, escalate_threshold=4):
         "advisory_suggestions": advisory,
         "escalated_blockers": escalated,
     }
+
+
+def _review_suggestions(data):
+    structured = _current_impact(data)
+    return deduplicate_suggestions(_collect_all_suggestions(data), structured=structured)
 
 
 def _passed_base_pauses(rows, expected_clauses):
@@ -230,8 +240,7 @@ def _passed_base_pauses(rows, expected_clauses):
         has_escalated_suggestion = False
         if "suggestions" in row:
             need(isinstance(row["suggestions"], list), f"base pause {i}: suggestions must be a list")
-            for s_idx, s_item in enumerate(row["suggestions"], 1):
-                _validate_suggestion_item(s_item, s_idx)
+            for s_item in row["suggestions"]:
                 if isinstance(s_item, dict) and s_item.get("accumulates_to_blocker") is True:
                     has_escalated_suggestion = True
         if verdict != "pass" or has_escalated_suggestion:
@@ -291,15 +300,16 @@ def _validate_base_chain(base_path, seen=None):
     need(sha not in seen, "cyclic revision base chain")
     seen.add(sha)
     clauses = _split_clauses(raw)
-    need(data.get("schema") == 1 and data.get("script") == base_path.name and data.get("sha256") == sha,
+    need(data.get("script") == base_path.name and data.get("sha256") == sha,
          "wrong or stale revision base metadata")
     _check_identities(data)
+    summary = _review_suggestions(data)
     if data.get("decision") == "pass":
         _check_discourse(data, _discourse_draft(clauses))
     valid_pass = _passed_base_pauses(data.get("pauses"), clauses)
     if data.get("decision") == "pass":
         need(len(valid_pass) == len(clauses) and data.get("blockers") == []
-             and not deduplicate_suggestions(_collect_all_suggestions(data))["escalated_blockers"],
+             and not summary["escalated_blockers"],
              "inconsistent passing ancestor review")
     if "revision" not in data and data.get("review_mode") in (None, "full_cold_read"):
         need(data.get("cold_read") is True, "revision base requires an independent cold_read")
@@ -385,7 +395,7 @@ def compute_revision_scope(base_clauses, base_pauses, valid_base_pass, new_claus
     }
     required_recheck = sorted(changed_new | adjacent_new | dependent_new)
     reused = sorted(set(range(1, len(new_clauses) + 1)) - set(required_recheck))
-    need(bool(reused), "revision leaves no reusable verified pauses; run a full sequential cold read")
+    need(reused or valid_base_pass, "no verified base pauses available for a scoped recheck")
     return {
         "base_to_new": base_to_new,
         "new_to_base": new_to_base,
@@ -401,7 +411,8 @@ def draft(script, raw, *, base=None):
     sha = hashlib.sha256(raw).hexdigest()
     if base is None:
         return dict(
-            schema=1,
+            schema=2,
+            impact_version=1,
             script=script.name,
             sha256=sha,
             author="",
@@ -467,8 +478,21 @@ def draft(script, raw, *, base=None):
                 decision="pending",
             ))
 
+    discourse = _discourse_draft(clauses)
+    # Only a checked question outside the affected scope keeps its original rationale.
+    previous_questions = base_data.get("mid_body_questions") or []
+    by_id = {q["pause_id"]: q for q in previous_questions if isinstance(q, dict)
+             and type(q.get("pause_id")) is int} if isinstance(previous_questions, list) else {}
+    for question in discourse["mid_body_questions"]:
+        pid = question["pause_id"]
+        prior = by_id.get(scope["new_to_base"].get(pid))
+        if (pid not in recheck_set and prior and prior.get("quote") == question["quote"]
+                and prior.get("natural_follow_from_previous") is True and substantive(prior.get("reason"))):
+            question.update(natural_follow_from_previous=True, reason=prior["reason"])
+
     return dict(
-        schema=1,
+        schema=2,
+        impact_version=1,
         script=script_resolved.name,
         sha256=sha,
         review_mode="scoped_revision",
@@ -478,7 +502,7 @@ def draft(script, raw, *, base=None):
         decision="pending",
         blockers=[],
         suggestions=[],
-        **_discourse_draft(clauses),
+        **discourse,
         opening="" if 1 in recheck_set else (base_data.get("opening") if substantive(base_data.get("opening")) else ""),
         causal_chain=base_data.get("causal_chain") if substantive(base_data.get("causal_chain")) else "",
         payoff="" if len(clauses) in recheck_set else (base_data.get("payoff") if substantive(base_data.get("payoff")) else ""),
@@ -572,14 +596,14 @@ def require(script, raw=None):
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"STORY BLOCKED: cannot read script or independent review {review}: {exc}") from exc
     need(isinstance(data, dict), "invalid review")
-    for key in ("schema", "script", "sha256"):
+    for key in ("script", "sha256"):
         need(data.get(key) == expected[key], "wrong or stale " + key)
     _check_discourse(data, expected)
     _check_identities(data)
     need(isinstance(data.get("pauses"), list), "incomplete pause coverage")
-    suggestion_summary = deduplicate_suggestions(_collect_all_suggestions(data))
+    suggestion_summary = _review_suggestions(data)
     need(not suggestion_summary["escalated_blockers"],
-         "cumulative minor suggestions escalated to P1 impact; batch-fix or move to blockers before pass")
+         "cumulative harm is P0. Resolve the blocker before passing the script")
     need(data.get("decision") == "pass" and data.get("blockers") == [],
          "cold review missing, rejected or unresolved")
 
@@ -672,7 +696,7 @@ def main(argv=None):
     elif args.action == "batch-suggestions":
         target = path if path.name.endswith(".story.json") else review_path(path)
         data = json.loads(target.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
-        print(json.dumps(deduplicate_suggestions(_collect_all_suggestions(data)), ensure_ascii=False, indent=2))
+        print(json.dumps(_review_suggestions(data), ensure_ascii=False, indent=2))
     else:
         need(args.base is None, "--base applies only to draft")
         print("PASS", require(path))

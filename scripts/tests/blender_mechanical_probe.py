@@ -401,8 +401,11 @@ def check_flat_backdrop_matrix():
         res = evaluate(stats)
         flagged = [row["name"] for row in stats["fake_backdrop_objects"]]
         assert flagged == [obj.name], (label, flagged)
-        assert "fake_backdrop_plane_detected" in {b["code"] for b in res["blocking_issues"]}, (label, res)
-        assert not res["passed"] and not res["strict_passed"], (label, res)
+        assert "fake_backdrop_plane_detected" in {w["code"] for w in res["warnings"]}, (label, res)
+        assert res["passed"] and not res["strict_passed"], (label, res)
+        res_strict = colab_cli.evaluate_industrial_audit(stats, min_scene_triangles=0, strict_heuristics=True)
+        assert "fake_backdrop_plane_detected" in {b["code"] for b in res_strict["blocking_issues"]}, (label, res_strict)
+        assert not res_strict["passed"] and not res_strict["strict_passed"], (label, res_strict)
 
     _run_positive("plain_plane", lambda: _make_grid_plane("Flat_Backdrop_Plain", 1, 1, 2.0))
     _run_positive("subdiv_128", lambda: _make_grid_plane("Flat_Backdrop_Subdiv", 128, 128, 1.0))
@@ -649,6 +652,209 @@ def check_sweep_intervals_and_expected_contacts():
     assert _tri_pair_matches_spec(full_spec, "A", "B", 0, 0, None, {}) is False
 
 
+def check_liquid_chamfer_screen():
+    reset_scene()
+    obj = add_clean_cube("Unmarked", (0, 0, -5))
+    obj.modifiers.clear()
+    mat = obj.data.materials[0]
+
+    def warned():
+        # In-memory ID property edits need explicit dependency graph updates.
+        for data in (obj, obj.data, mat):
+            data.update_tag()
+        bpy.context.view_layer.update()
+        return any(w["code"] == "unbeveled_low_detail_meshes" for w in evaluate(audit())["warnings"])
+
+    assert warned()
+    obj["svp_phase"] = obj.data["svp_phase"] = "liquid"
+    assert warned()
+    mat["svp_phase"] = "liquid"
+    assert not warned()
+    obj.data["svp_phase"] = "solid"
+    assert warned()
+    obj.data["svp_phase"] = "liquid"
+    obj.data.materials.append(mat)
+    assert not warned()
+    obj.data.materials.append(None)
+    assert warned()
+    steel = make_clean_material("Liquid")
+    steel["svp_phase"] = "solid"
+    obj.data.materials[2] = steel
+    assert warned()
+    obj.material_slots[2].link = "OBJECT"
+    obj.material_slots[2].material = mat
+    assert warned()
+    print("Liquid and conflicting material checks passed")
+
+
+def check_camera_fcurve_bezier_and_jitter_guard():
+    # Positive case: AUTO_CLAMPED eased dolly + monotonic focus pull + CONSTANT hard cut with zeroed shutter.
+    scene, cam = reset_scene(1, 180, 30)
+    add_clean_cube("Hero", (0.0, 0.0, 0.0), size=2.0)
+    cam.data.dof.use_dof = True
+    cam.rotation_euler = (0.0, 0.0, 0.0)
+    scene.render.use_motion_blur = True
+    scene.render.motion_blur_position = "CENTER"
+    scene.render.motion_blur_shutter = 0.25
+
+    shot_keys = [
+        (1, (0.0, 0.0, 6.0), 50.0, 6.0, 8.0, "BEZIER"),
+        (45, (0.0, 0.0, 4.2), 55.0, 4.2, 8.0, "BEZIER"),
+        (90, (0.0, 0.0, 3.0), 60.0, 3.0, 8.0, "CONSTANT"),
+        (91, (1.5, 0.0, 5.5), 40.0, 5.5, 16.0, "BEZIER"),
+        (180, (0.2, 0.0, 3.5), 40.0, 3.5, 16.0, "BEZIER"),
+    ]
+    for fr, loc, lens, fdist, fstop, _ in shot_keys:
+        cam.location = loc
+        cam.keyframe_insert(data_path="location", frame=fr)
+        cam.data.lens = lens
+        cam.data.keyframe_insert(data_path="lens", frame=fr)
+        cam.data.dof.focus_distance = fdist
+        cam.data.keyframe_insert(data_path="dof.focus_distance", frame=fr)
+        cam.data.dof.aperture_fstop = fstop
+        cam.data.keyframe_insert(data_path="dof.aperture_fstop", frame=fr)
+    for owner in (cam, cam.data):
+        ad = owner.animation_data
+        act = ad.action
+        fcs = (
+            list(act.layers[0].strips[0].channelbag(ad.action_slot).fcurves)
+            if getattr(ad, "action_slot", None) and getattr(act, "layers", None)
+            else list(act.fcurves)
+        )
+        for fc in fcs:
+            for kp, row in zip(fc.keyframe_points, shot_keys):
+                kp.interpolation = row[5]
+                kp.handle_left_type = "AUTO_CLAMPED"
+                kp.handle_right_type = "AUTO_CLAMPED"
+            fc.update()
+
+    # Zero shutter on both sides of cut 90 -> 91
+    for fr, sh in ((1, 0.25), (89, 0.25), (90, 0.0), (91, 0.0), (92, 0.25), (180, 0.25)):
+        scene.render.motion_blur_shutter = sh
+        scene.keyframe_insert(data_path="render.motion_blur_shutter", frame=fr)
+    s_ad = scene.animation_data
+    s_fcs = (
+        list(s_ad.action.layers[0].strips[0].channelbag(s_ad.action_slot).fcurves)
+        if getattr(s_ad, "action_slot", None) and getattr(s_ad.action, "layers", None)
+        else list(s_ad.action.fcurves)
+    )
+    for fc in s_fcs:
+        for kp in fc.keyframe_points:
+            kp.interpolation = "CONSTANT"
+        fc.update()
+
+    scene.frame_set(1)
+    stats_pos = audit()
+    res_pos = evaluate(stats_pos)
+    fg_pos = stats_pos["camera_fcurve_guard"]
+    assert fg_pos["bezier_overshoots"] == [], fg_pos
+    assert fg_pos["hf_jitter_bursts"] == [], fg_pos
+    assert fg_pos["hard_cut_nonzero_shutter"] == [], fg_pos
+    assert fg_pos["hard_cut_frames"] == [91], fg_pos
+    assert res_pos["passed"] and res_pos["strict_passed"], res_pos
+
+    # Non-zero shutter at hard cut with use_motion_blur=True must flag hard_cut_nonzero_motion_blur_shutter.
+    for fc in s_fcs:
+        for kp in fc.keyframe_points:
+            kp.co.y = 0.25
+        fc.update()
+    stats_mb = audit()
+    res_mb = evaluate(stats_mb)
+    assert len(stats_mb["camera_fcurve_guard"]["hard_cut_nonzero_shutter"]) == 1, stats_mb["camera_fcurve_guard"]
+    assert "hard_cut_nonzero_motion_blur_shutter" in {w["code"] for w in res_mb["warnings"]}, res_mb
+    assert not res_mb["strict_passed"], res_mb
+    # Disabling motion blur clears the alert cleanly (zero false positives on static non-MB scenes).
+    scene.render.use_motion_blur = False
+    stats_nomb = audit()
+    assert stats_nomb["camera_fcurve_guard"]["hard_cut_nonzero_shutter"] == [], stats_nomb["camera_fcurve_guard"]
+
+    # Negative case 1: V5-style dense 3-frame BEZIER keyframes with stale shifted handles -> 10 Hz camera overshoot/jitter.
+    scene, cam = reset_scene(1, 61, 30)
+    add_clean_cube("Hero", (0.0, 0.0, 0.0), size=2.0)
+    cam.rotation_euler = (0.0, 0.0, 0.0)
+    for fr in range(1, 62, 3):
+        t = (fr - 1) / 60.0
+        cam.location = (0.0, 0.0, 5.0 - 0.1 * t)
+        cam.rotation_euler = (math.radians(1.0) * t, 0.0, 0.0)
+        cam.keyframe_insert(data_path="location", frame=fr)
+        cam.keyframe_insert(data_path="rotation_euler", frame=fr)
+    ad = cam.animation_data
+    fcs = (
+        list(ad.action.layers[0].strips[0].channelbag(ad.action_slot).fcurves)
+        if getattr(ad, "action_slot", None) and getattr(ad.action, "layers", None)
+        else list(ad.action.fcurves)
+    )
+    for fc in fcs:
+        if fc.data_path == "location" and fc.array_index == 2:
+            for kp in fc.keyframe_points:
+                kp.interpolation = "BEZIER"
+                kp.handle_left_type = "FREE"
+                kp.handle_right_type = "FREE"
+                kp.handle_left.x = kp.co.x - 1.0
+                kp.handle_right.x = kp.co.x + 1.0
+                # Simulate V5 stale translated handles opposing the linear dolly (10 Hz sawtooth)
+                kp.handle_left.y = kp.co.y - 0.025
+                kp.handle_right.y = kp.co.y + 0.025
+            fc.update()
+        elif fc.data_path == "rotation_euler" and fc.array_index == 0:
+            for kp in fc.keyframe_points:
+                kp.interpolation = "BEZIER"
+                kp.handle_left_type = "FREE"
+                kp.handle_right_type = "FREE"
+                kp.handle_left.x = kp.co.x - 1.0
+                kp.handle_right.x = kp.co.x + 1.0
+                kp.handle_left.y = kp.co.y - math.radians(0.8)
+                kp.handle_right.y = kp.co.y + math.radians(0.8)
+            fc.update()
+    scene.frame_set(1)
+    stats_v5_cam = audit()
+    res_v5_cam = evaluate(stats_v5_cam)
+    block_codes = {b["code"] for b in res_v5_cam["blocking_issues"]}
+    assert not res_v5_cam["passed"] and not res_v5_cam["strict_passed"], res_v5_cam
+    assert {"fcurve_bezier_overshoot", "camera_or_aperture_hf_jitter"} <= block_codes, res_v5_cam
+    ov_channels = {row["channel"] for row in stats_v5_cam["camera_fcurve_guard"]["bezier_overshoots"]}
+    assert "Camera/location[2]" in ov_channels and "Camera/rotation_euler[0]" in ov_channels, ov_channels
+
+    # Negative case 2: V5-style dof.aperture_fstop f/68 <-> f/38 10 Hz aperture breathing.
+    scene, cam = reset_scene(1, 61, 30)
+    add_clean_cube("Hero", (0.0, 0.0, 0.0), size=2.0)
+    cam.location = (0.0, 0.0, 5.0)
+    cam.rotation_euler = (0.0, 0.0, 0.0)
+    cam.data.dof.use_dof = True
+    for fr in range(1, 62, 3):
+        cam.data.dof.aperture_fstop = 68.0
+        cam.data.keyframe_insert(data_path="dof.aperture_fstop", frame=fr)
+    dad = cam.data.animation_data
+    dfcs = (
+        list(dad.action.layers[0].strips[0].channelbag(dad.action_slot).fcurves)
+        if getattr(dad, "action_slot", None) and getattr(dad.action, "layers", None)
+        else list(dad.action.fcurves)
+    )
+    for fc in dfcs:
+        if fc.data_path == "dof.aperture_fstop":
+            for kp in fc.keyframe_points:
+                kp.interpolation = "BEZIER"
+                kp.handle_left_type = "FREE"
+                kp.handle_right_type = "FREE"
+                kp.handle_left.x = kp.co.x - 1.0
+                kp.handle_right.x = kp.co.x + 1.0
+                # Residual f/28 handles pull mid-interval down toward f/38!
+                kp.handle_left.y = 28.0
+                kp.handle_right.y = 28.0
+            fc.update()
+    scene.frame_set(1)
+    stats_v5_dof = audit()
+    res_v5_dof = evaluate(stats_v5_dof)
+    dof_blocks = {b["code"] for b in res_v5_dof["blocking_issues"]}
+    assert not res_v5_dof["passed"], res_v5_dof
+    assert {"fcurve_bezier_overshoot", "camera_or_aperture_hf_jitter"} <= dof_blocks, res_v5_dof
+    ap_ov = [r for r in stats_v5_dof["camera_fcurve_guard"]["bezier_overshoots"] if r["data_path"] == "dof.aperture_fstop"]
+    ap_hf = [r for r in stats_v5_dof["camera_fcurve_guard"]["hf_jitter_bursts"] if r["data_path"] == "dof.aperture_fstop"]
+    assert ap_ov and ap_ov[0]["max_overshoot"] >= 20.0, ap_ov
+    assert ap_hf and ap_hf[0]["max_amplitude"] >= 20.0, ap_hf
+    print("Camera & aperture Bezier overshoot / HF jitter / cut shutter guards passed")
+
+
 def check():
     check_existing_smoke()
     check_sweep_intervals_and_expected_contacts()
@@ -657,6 +863,8 @@ def check():
     check_unknown_scale_linear_motion()
     check_cut_symmetry_and_continuity()
     check_flat_backdrop_matrix()
+    check_liquid_chamfer_screen()
+    check_camera_fcurve_bezier_and_jitter_guard()
     print("BLENDER MECHANICAL PROBE PASS", flush=True)
 
 

@@ -150,6 +150,9 @@ def check(root):
         errors.extend(check_platform_record_formats(read("assets/project-ledger-template.json")))
         profile = read("config/series-profile.json")
         need(profile["schema_version"] == 1 and bool(re.fullmatch(r"\d+\.\d+\.\d+", str(profile.get("version", "")))), "unsupported profile schema/version")
+        library = profile.get("shared_3d_library")
+        need(isinstance(library, dict) and library.get("reuse_first") is False,
+             "Project modeling must remain available without a model library search (shared_3d_library.reuse_first must be false)")
         positioning = profile.get("editorial_positioning")
         need(isinstance(positioning, dict) and positioning.get("id") == "dedup-only"
              and positioning.get("selection_checks") == ["duplicate_check"]
@@ -292,9 +295,12 @@ def check(root):
              and colab_geo.get("screening_is_not_visual_acceptance") is True
              and isinstance(colab_cyc, dict)
              and type(colab_cyc.get("adaptive_threshold")) in (int, float) and 0 < colab_cyc["adaptive_threshold"] <= 0.02
+             and colab_cyc.get("adaptive_min_samples_flag") == "--adaptive-min-samples"
              and colab_cyc.get("denoiser") == "OPENIMAGEDENOISE"
              and colab_cyc.get("denoising_input_passes") == "RGB_ALBEDO_NORMAL",
-             "colab_3d_default must lock high_poly_industrial_3d visual-first, real-host, anti-void/anti-box/anti-blind-macro, strict audit, OIDN albedo/normal passes, and screening-only boundaries")
+             "colab_3d_default must lock high_poly_industrial_3d visual-first, real-host, anti-void/anti-box/anti-blind-macro, strict audit, adaptive_min_samples flag, OIDN albedo/normal passes, and screening-only boundaries")
+        need("--adaptive-min-samples" in (root / "scripts/colab_cli.py").read_text(encoding="utf-8"),
+             "scripts/colab_cli.py must support explicit --adaptive-min-samples locking")
         cloud_route = profile.get("video_generation", {}).get("cloud_route", {})
         gemini_cli = cloud_route.get("gemini_api_cli", {}) if isinstance(cloud_route, dict) else {}
         need(isinstance(cloud_route, dict)
@@ -326,11 +332,15 @@ def check(root):
              and continuity["continuous_narration_preferred"] is True
              and continuity["segmentation_requires_verified_capability_and_context_handoff"] is True
              and continuity["same_speaker_seed_decode_asr_is_not_acceptance"] is True
-             and continuity["actual_continuous_listening_required"] is True
-             and continuity["feedback_failure_owner"] == "qa.visual_frames.failures", "whole-episode continuous voice boundaries required")
+             and continuity.get("actual_audio_inspection_required") is True
+             and continuity.get("actual_continuous_listening_required") is False
+             and continuity.get("pre_recording_target_optional") is True
+             and type(continuity.get("silent_visual_tail_max_s")) in (int, float)
+             and 0 < continuity["silent_visual_tail_max_s"] <= 10.0
+             and continuity["feedback_failure_owner"] == "qa.visual_frames.failures", "whole-episode voice continuity boundaries required")
         motion = policy["subject_motion"]
         need(motion["owner"] == "references/quality-acceptance.md#subject-motion-and-long-static-holds"
-             and motion["required_stages"] == ["G2", "G3", "G5"], "subject motion canonical owner/stages required")
+             and motion["required_stages"] == [], "subject motion must stay an optional diagnostic owned by quality acceptance")
         need(type(motion["max_no_progress_seconds"]) in (int, float) and 0 < motion["max_no_progress_seconds"] <= 3
              and type(motion["max_purposeful_read_seconds"]) in (int, float)
              and 0 < motion["max_purposeful_read_seconds"] <= 1.6, "conservative subject motion project limits required")
@@ -454,6 +464,9 @@ def check(root):
         need("narrative_depth" not in flow_audit and "min_episode_duration_s" not in flow_audit,
              "google flow audit must not impose mandatory episode duration or word-count floors")
         need(policy["gates"]["order"] == [f"G{i}" for i in range(1, 8)], "G1-G7 stage order required")
+        need(policy["gates"].get("legacy_cross_version_exemption") is True
+             and set(policy["gates"].get("accepted_pass_statuses", [])) == {"passed", "pass"},
+             "gates must preserve legacy cross-version exemption and accept pass/passed")
         need(sum(policy["quality"]["weights"].values()) == 100, "quality weights must sum to 100")
         need("cold_view" not in policy and policy["internal_review"]["real_audience_required"] is False
              and policy["optional_audience_feedback"]["required"] is False
@@ -466,8 +479,108 @@ def check(root):
              "optional feedback must preserve actual participants and authorized recruitment")
         need(policy["quality"]["finesse"]["target_level"] == "L3"
              and policy["quality"]["finesse"]["no_average_override"] is True, "L3 independent dimension target required")
-        need(set(policy["listening"]["required_environments"]) == {"headphones", "phone_speaker"}, "dual listening environments required")
+        listening = policy["listening"]
+        need(type(listening.get("min_actual_environments")) is int and listening["min_actual_environments"] >= 1
+             and listening.get("required_environments") == []
+             and set(listening.get("recommended_environments", [])) == {"headphones", "phone_speaker"}
+             and listening.get("normal_speed_complete_final_export") is False
+             and listening.get("actual_complete_final_export_required") is True,
+             "at least one actual listening environment required; dual physical devices must stay optional")
+        retired_review_phrases = (
+            "frame samples do not qualify",
+            "headphones and phone-speaker actual listening required",
+        )
+        for rel_review in (
+            "SKILL.md",
+            "references/quality-acceptance.md",
+            "references/voice-reference.md",
+            "references/review-operations.md",
+            "references/production-checkpoints.md",
+            "references/subagent-orchestration.md",
+            "agents/video_reviewer.toml",
+            "scripts/stage_checks.py",
+        ):
+            rpath = root / rel_review
+            if rpath.is_file():
+                rtext = rpath.read_text(encoding="utf-8").lower()
+                for phrase in retired_review_phrases:
+                    need(phrase not in rtext,
+                         f"{rel_review} must not reintroduce retired 2.8.5 hard-gate wording: {phrase}")
         need(policy["defaults"]["semantic_sync_warning_ms"] == 150, "semantic warning starting point changed")
+        dr = policy.get("director_review", {})
+        dr_macro = dr.get("macro_three_questions_first", {}) if isinstance(dr, dict) else {}
+        dr_gates = dr.get("two_complete_gates", []) if isinstance(dr, dict) else []
+        dr_forensic = dr.get("forbid_routine_forensic_audit_theater", {}) if isinstance(dr, dict) else {}
+        dr_minor = dr.get("non_p0_minor_defects_batch_only", {}) if isinstance(dr, dict) else {}
+        need(isinstance(dr, dict)
+             and dr.get("owner") == "references/quality-acceptance.md#director-review-system-macro-three-questions-and-two-complete-gates"
+             and dr.get("cadence") == "two_gate_director_review"
+             and policy.get("review_operations", {}).get("review_cadence") == "two_gate_director_review"
+             and isinstance(dr_macro, dict)
+             and dr_macro.get("playback_speed") == 1
+             and dr_macro.get("stop_immediately_on_any_fail") is True
+             and dr_macro.get("forbid_microscope_or_curve_blockers_after_pass") is True
+             and [q.get("id") for q in dr_macro.get("questions", []) if isinstance(q, dict)]
+                 == ["texture_and_finish", "real_3d_motion", "layperson_comprehension"]
+             and [g.get("id") for g in dr_gates if isinstance(g, dict)]
+                 == ["gate_1_voiced_animatic", "gate_2_final_master"]
+             and isinstance(dr_forensic, dict) and dr_forensic.get("enabled") is True
+             and len(dr_forensic.get("banned_routine_demands", [])) >= 5
+             and dr.get("p0_narrowed_categories") == [
+                 "visual_degradation_or_fake_motion",
+                 "scientific_causality_error",
+                 "core_action_unreadable_or_severe_av_desync",
+                 "rights_privacy_spend_or_release_violation",
+             ]
+             and isinstance(dr_minor, dict)
+             and dr_minor.get("forbid_p0_escalation") is True
+             and dr_minor.get("forbid_standalone_local_recheck_window") is True
+             and dr.get("positive_aesthetic_rubric") == [
+                 "opening_3s_suspense_hook",
+                 "aha_slow_fast_cadence_contrast",
+                 "composition_and_camera_impact",
+                 "premium_material_and_lighting_craft",
+             ],
+             "director_review policy must lock 2.9.2 macro 3-question gate, 2 complete gates, anti-forensic-theater, 4 narrowed P0s, non-P0 batching, and 4 positive aesthetic rubric items")
+        for rel_dr in ("SKILL.md", "references/quality-acceptance.md", "agents/video_reviewer.toml"):
+            dr_text = (root / rel_dr).read_text(encoding="utf-8")
+            for required_token in ("质感关", "真动关", "看懂关", "canonical_yuv420p_md5"):
+                need(required_token in dr_text,
+                     f"{rel_dr} must carry 2.9.2 Director Review rule token: {required_token}")
+        vg_app = policy.get("visual_gate_approval", {})
+        need(isinstance(vg_app, dict)
+             and vg_app.get("owner") == "references/visual-gate.md#approval-and-invalidation"
+             and vg_app.get("tool") == "scripts/visual_gate.py"
+             and (root / str(vg_app.get("tool"))).is_file()
+             and set(vg_app.get("allowed_roles", [])) == {"user", "delegated_director"}
+             and vg_app.get("decision") == "approve_visuals"
+             and vg_app.get("delegated_director_scope") == "visual_gate_review"
+             and vg_app.get("forbid_user_impersonation") is True
+             and vg_app.get("forbid_producer_self_approval") is True
+             and vg_app.get("require_user_delegation_verbatim_and_sha256") is True
+             and vg_app.get("require_director_reply_verbatim_and_sha256") is True
+             and vg_app.get("expands_final_delivery") is False
+             and vg_app.get("expands_spend_or_compute") is False
+             and vg_app.get("expands_offsite_or_publish") is False
+             and vg_app.get("revocation_supersedes_immediately") is True,
+             "visual_gate_approval policy must retain user mode and strict delegated_director boundaries")
+        vg_tpl = read("assets/visual-gate-template.json")
+        vg_user_tpl = vg_tpl.get("approval.json", {})
+        vg_dir_tpl = vg_tpl.get("approval.delegated_director.json", {})
+        vg_del_tpl = vg_dir_tpl.get("delegation", {}) if isinstance(vg_dir_tpl, dict) else {}
+        need(isinstance(vg_user_tpl, dict) and vg_user_tpl.get("role") == "user"
+             and vg_user_tpl.get("decision") == "pending"
+             and isinstance(vg_dir_tpl, dict) and vg_dir_tpl.get("role") == "delegated_director"
+             and vg_dir_tpl.get("decision") == "pending" and "approver" in vg_dir_tpl
+             and isinstance(vg_del_tpl, dict)
+             and vg_del_tpl.get("granted_by") == "user"
+             and vg_del_tpl.get("scope") == "visual_gate_review"
+             and vg_del_tpl.get("active") is False and vg_del_tpl.get("revoked") is False
+             and vg_del_tpl.get("expands_final_delivery") is False
+             and vg_del_tpl.get("expands_spend_or_compute") is False
+             and vg_del_tpl.get("expands_offsite_or_publish") is False
+             and isinstance(vg_del_tpl.get("source_file"), dict),
+             "assets/visual-gate-template.json must keep user template and strict delegated_director template")
         stale_studio_phrases = (
             "high-contrast dark-graphite industrial studio cutaways",
             "dark-graphite industrial studio set",

@@ -585,6 +585,73 @@ def measure(video, episode, policy, preview_dir=None, report_path=None, narratio
     return report
 
 
+def check_cadence(data):
+    """Check a timed animation plan only, without changing legacy ledger or media checks."""
+    shots = obj(data).get("shots")
+    if not isinstance(shots, list) or not shots:
+        raise ValueError("expected a nonempty shots list")
+
+    def between(value, low, high):
+        return finite(value) and low <= value <= high
+
+    def seconds(start, end):
+        return round(end - start, 9)
+
+    cursor = 0
+    beats = 0
+    contrast = False
+    previous = None
+    for i, shot in enumerate(shots):
+        book = obj(obj(shot).get("shotbook"))
+        start, end = book.get("start"), book.get("end")
+        rows = book.get("cadence")
+        if not (finite(start) and finite(end) and cursor <= start < end):
+            raise ValueError(f"shots[{i}]: expected ordered shot times")
+        if not isinstance(rows, list) or not rows:
+            raise ValueError(f"shots[{i}]: missing shotbook.cadence rows")
+        cursor = start
+        for j, row in enumerate(rows):
+            label = f"shots[{i}].shotbook.cadence[{j}]"
+            row = obj(row)
+            tier, rate = row.get("tier"), row.get("speed_x")
+            a, b = row.get("start"), row.get("end")
+            if not (finite(a) and finite(b) and cursor <= a < b <= end):
+                raise ValueError(f"{label}: overlapping or out-of-shot interval")
+            duration = seconds(a, b)
+            cursor = b
+            if tier != "HERO_SLOW" and ("foley_s" in row or "dwell_s" in row):
+                raise ValueError(f"{label}: reserve foley_s and dwell_s for HERO_SLOW")
+            if tier == "HERO_SLOW":
+                if not between(rate, 0.15, 0.35) or not 2 <= duration <= 3.5:
+                    raise ValueError(f"{label}: expected 0.15–0.35x over 2.0–3.5 s")
+                dwell = row.get("dwell_s")
+                if not between(dwell, 0.6, 1.5) or dwell > seconds(b, end):
+                    raise ValueError(f"{label}: need 0.6–1.5 s dwell inside the shot")
+                cursor = round(b + dwell, 9)
+                if "foley_s" in row:
+                    gap = row["foley_s"]
+                    if not (isinstance(gap, list) and len(gap) == 2 and all(map(finite, gap))
+                            and a <= gap[0] < gap[1] <= b and 0.6 <= seconds(*gap) <= 1):
+                        raise ValueError(f"{label}: need 0.6–1.0 s foley_s inside slow action")
+                    beats += 1
+            elif tier == "SECONDARY_BRAKE":
+                if not 1 <= duration <= 1.5:
+                    raise ValueError(f"{label}: expected 1.0–1.5 s settled viewing")
+            elif tier == "TRANSITION_FAST":
+                if not between(rate, 1.5, 3) or not 0.5 <= duration <= 1.2 or row.get("shutter_deg") != 180:
+                    raise ValueError(f"{label}: expected 1.5–3.0x over 0.5–1.2 s with 180 degree shutter")
+            else:
+                raise ValueError(f"{label}: unknown cadence tier")
+            if previous and {previous[0], tier} == {"HERO_SLOW", "TRANSITION_FAST"}:
+                ratio = max(previous[1], rate) / min(previous[1], rate)
+                contrast |= 4 <= round(ratio, 9) <= 5
+            previous = tier, rate
+        cursor = end
+    if not 1 <= beats <= 2:
+        raise ValueError("expected one or two Silent/Foley Beats")
+    if not contrast:
+        raise ValueError("expected 4–5x contrast at a fast/slow handoff")
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -598,8 +665,14 @@ def main(argv=None):
     p = sub.add_parser("ledger", help="check the open-loop ledger in an episode.json without media")
     p.add_argument("episode", type=Path)
     p.add_argument("--duration", type=float, required=True, help="planned or actual runtime in seconds")
+    c = sub.add_parser("cadence", help="validate timed animation shotbook metadata only")
+    c.add_argument("episode", type=Path)
     args = parser.parse_args(argv)
     try:
+        if args.command == "cadence":
+            check_cadence(json.loads(args.episode.read_text(encoding="utf-8")))
+            print("Cadence metadata passed. Verify motion, timing and audio in playback.")
+            return 0
         policy = load_policy()
         if args.command == "ledger":
             data = json.loads(args.episode.read_text(encoding="utf-8"))

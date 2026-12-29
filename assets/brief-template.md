@@ -13,7 +13,7 @@ Optional [G1-A](../references/review-operations.md#private-g1-a-experiment) reco
 
 ## 2. Topic, Audience & Science (G1)
 - **Original topic & origin**: `user_requested` | `editorial`
-- **Three-sentence anchor**: (1) What viewers already encounter → (2) What deserves a question → (3) What they can explain/judge afterward
+- **Three-sentence anchor** — Use the [selected observation](../references/viewer-retention-design.md#follow-one-subject-through-the-proof). What do viewers encounter? Which subject and reference make the puzzle visible? What can viewers now explain or predict when the situation recurs?
 - **One-sentence answer & required scope (`R1..Rn`)**:
 - **Out-of-scope & prohibited depictions / misconceptions**:
 - **Primary factual sources (`S1..Sn`) & claim boundaries**:
@@ -37,13 +37,13 @@ Optional [G1-A](../references/review-operations.md#private-g1-a-experiment) reco
 
 ## 4. Silent Visual Storyboard, Script & Route Execution
 - [ ] [Layered 2.5D environment](../references/visual-system.md#layered-environment): near/far setting IDs and roles, camera and occlusion test by shot, actual verification. Any exception: affected IDs and private user grant, limits and visible loss.
-- **Silent causal plan** — subject, driver, active contact, result, host landmark, `camera_move` and `timing_arc` by shot. For Flow use the [timed shot guide](../references/google-flow-production.md).
+- **Silent causal plan** — subject, driver, active contact, result, host landmark, `camera_move` and `timing_arc` by shot. Pair the opening comparison with its closing view. In between, identify what each close-up reveals about the tracked subject and how viewers will find it again. For Flow use the [timed shot guide](../references/google-flow-production.md).
 - **[Mechanical production](../references/engineering-blender.md#mechanical-production), when applicable** — working cycle and reference, modelled / staged / unknown, coupling rows, release and re-engagement events, shared mechanical event clock & matched foley, view choice, closest passage, visual constants (palette/finish roles, closest working field width and clearance risks). Identify the proof frame and planned return. Reuse the scene notes and shotbook.
-- **Script & audio master**: Independently [review and verify the complete script](../references/voice-reference.md#check-the-meaning-at-each-pause) before any episode still, render or TTS. Record path / hash. After visual approval, synthesize the verified text and time shots to the actual audio. Re-review any rewrite; never patch unreadable visuals with prose.
+- **Script & audio master**: Independently [review and verify the complete script](../references/voice-reference.md#check-the-meaning-at-each-pause) before any episode still, render or TTS. Record path / hash. After visual approval, synthesize the verified text and time shots to the actual audio. Recheck local changes, dependencies and joins against the verified base. Never patch unreadable visuals with prose.
 - **Key expression difficulties (`expression_cards`):** fixed vs changed variables, visible outcome, low-cost comparison if `uncertain=true`
 - **Route artifacts:**
   - *Google Flow*: cloud backend (`gemini_api_cli` via `scripts/gemini_api_cli.py` | `google_flow_web`), disk prompt ledger (with `response_id` or card index), `>= 1080p` clip probes, paired `episode.zh.json` & `episode.en.json` (`max(span_zh, span_en)`), `48 kHz` audio disposition (`keep foley` vs `mute`), `google_flow_audit.py` report
-  - *Controlled 3D*: [commissioned identity and reference scope](../references/review-operations.md#original-engineering-references), licensed host and CAD silhouette, frozen G1, strict audit, [opening-only then follow-up stills and visual sign-off](../references/visual-gate.md), beat-board and phase receipts
+  - *Controlled 3D*: [commissioned identity and reference scope](../references/review-operations.md#original-engineering-references), [project-built, reused or mixed host](../references/engineering-blender.md#model-sources-and-industrial-hosts), verified silhouette and [actual input rights](../references/science-and-rights.md#original-visual-provenance-contract), frozen G1, strict audit, [opening-only then follow-up stills and visual sign-off](../references/visual-gate.md), beat-board and phase receipts
   - *Local realistic*: locked assembly project and version, authorized assets and actual composite evidence; retain applicable phase receipts.
 - **Text deletion test (`presentation_text`):** list only kept in-picture items and required notices (default AI disclosure off-frame / platform control).
 
@@ -51,6 +51,6 @@ Optional [G1-A](../references/review-operations.md#private-g1-a-experiment) reco
 
 Use [review records](../references/review-operations.md#change-evidence) to retain raw findings, show the creator permitted samples during review and map rechecks by version, lane, owner, cause, affected range and dependencies.
 - **Hook sample (0–5 s) & G3 representative sample**: file, `opening_hook.py` report, cold 2 s test, continuous audiovisual notes
-- **Final candidate (G5)**: full-resolution `1920×1080` inspection, dual listening (headphones + phone speaker), independent explanation & expression review, [vertical feed](../references/viral-appeal-and-packaging.md#package-the-landscape-master-for-vertical-feeds) where commissioned (native 9:16 planned at G1 for Douyin-primary), `compose_cover.py` covers (`3:4` / `4:3`)
+- **Final candidate (G5)**: full-resolution `1920×1080` inspection, actual final audio inspection (optional headphones + phone speaker human check), independent explanation & expression review, [vertical feed](../references/viral-appeal-and-packaging.md#package-the-landscape-master-for-vertical-feeds) where commissioned (native 9:16 planned at G1 for Douyin-primary), `compose_cover.py` covers (`3:4` / `4:3`)
 - **Delivery & release handoff (G6/G7)**: `check_episode.py` receipt, archive move (`release-candidate` → `archive` after user confirms publish), Douyin standing collection (`透视日常造物` / `解码巅峰工程` / `丈量天地寰宇` / `探秘生命法则`), `#科普` tag, no-download toggle, AI disclosure.
 - **Unresolved gaps / pending items**:

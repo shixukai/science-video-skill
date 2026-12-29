@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import zlib
 
-from cover_guard import OBSERVATIONS, VARIANTS
+from cover_guard import OBSERVATIONS, VARIANTS, expected_cover_styles
 
 
 def png(path, width, height, rgb=(24, 98, 165)):
@@ -20,7 +20,7 @@ def ref(root, name):
     return {"file": name, "sha256": hashlib.sha256((root / name).read_bytes()).hexdigest()}
 
 
-def attach_cover_fixture(data, root, *, prior=False):
+def attach_cover_fixture(data, root, *, prior=False, style=None):
     root = Path(root); root.mkdir(parents=True, exist_ok=True)
     qa = data.setdefault("qa", {}); exports = data.setdefault("deliverables", {})
     hashes = qa.setdefault("reviewed_sha256", {})
@@ -57,9 +57,10 @@ def attach_cover_fixture(data, root, *, prior=False):
         png(root / comparison_name, 24, 16, (18, 133, 144))
         preview = dict(ref(root, preview_name), source_sha256=export["sha256"], display_width_px=270 if name == "cover_3_4" else 360,
                        display_context="phone_thumbnail", actually_opened=True)
+        resolved_style = expected_cover_styles(data)[0] if style is None else style
         record["variants"][name] = {
             "export": export, "actual_export_opened": True, "baseline_compared": True,
-            "layout_kind": "independent_cover_scene", "style": "detailed_2d_nature", "title_position": "upper_left",
+            "layout_kind": "independent_cover_scene", "style": resolved_style, "title_position": "upper_left",
             "typography": {
                 "spec_version": "cover-typography-locked-v1",
                 "lang": "zh",

@@ -221,8 +221,12 @@ def validate_feedback(checks, target, expanding=False):
                         and text(review.get("scope")) and text(review.get("observation")),
                         label + " actual viewing scope/reviewer/observation required")
             if not static_only and failed & {"art", "motion", "comprehension", "layout"}:
-                checks.need(review.get("normal_speed_continuous_av") is True,
-                            label + " actual continuous audiovisual sample review required")
+                av_ok = (review.get("normal_speed_continuous_av") is True
+                         or (review.get("actual_viewed") is True and review.get("method") in (
+                             "continuous_playback", "frame_and_audio_inspection",
+                             "separated_av_inspection", "segmented_av_inspection")))
+                checks.need(av_ok,
+                            label + " actual audiovisual sample inspection required")
             outcomes = obj(review.get("dimension_results"))
             if static_only:
                 checks.need(set(outcomes) <= STATIC_DIMENSIONS,

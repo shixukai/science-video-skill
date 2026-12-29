@@ -1,32 +1,88 @@
 {
-  "base_sha256": "ae9bdad7c2f233d88ef30ef67166613dcb0d2ddec9c2bb422ed329d0da1a2ed3",
+  "base_sha256": "f53ebeb0dff2e78cc1eb5ec51c41273c725bbcb0fd05834e0adeb0e9c6d3a83e",
   "metro-2.6.2": {
     "source_sha256": "d51a705f9a6488fdd185213a63bb845d8cbe89e45296c0dbce638b0f3d3ec6d3",
     "template_sha256": "2832459ce248f8b96ac490ace22478d5c3d18640bdb2efba444bdc21d51a5a44",
     "delta": [
       [
         0,
-        860
+        603
       ],
       [
-        862,
-        1028
+        625,
+        638
+      ],
+      "    ad = getattr(owner, \"animation_data\", None)\\n    act = getattr(ad, \"action\", None) if ad else None\\n    for fc in (getattr(act, \"fcurves\", None) or ()):\\n",
+      [
+        639,
+        647
       ],
       [
-        1029,
-        1062
+        866,
+        950
       ],
       [
-        1063,
-        1181
+        951,
+        983
       ],
       [
-        1182,
-        1246
+        984,
+        995
       ],
       [
-        1249,
-        1342
+        997,
+        1080
+      ],
+      "    By default, only 5 physical hard faults block (no visible meshes, unbaked rigidbody world\n",
+      [
+        1081,
+        1082
+      ],
+      "    materials). All 16 modeling/scene/camera heuristics are reported as advisory warnings or\n",
+      [
+        1085,
+        1104
+      ],
+      [
+        1106,
+        1154
+      ],
+      [
+        1201,
+        1320
+      ],
+      [
+        1321,
+        1354
+      ],
+      [
+        1355,
+        1464
+      ],
+      [
+        1473,
+        1482
+      ],
+      [
+        1483,
+        1547
+      ],
+      "    if (CFG[\"strict_modeling_audit\"] or CFG.get(\"strict_heuristics\")) and not industrial_audit[\"strict_passed\"]:\n",
+      [
+        1551,
+        1552
+      ],
+      [
+        1554,
+        1573
+      ],
+      [
+        1574,
+        1637
+      ],
+      [
+        1638,
+        1647
       ]
     ]
   },
@@ -56,197 +112,238 @@
       ],
       [
         281,
-        698
+        603
       ],
       [
-        699,
-        833
+        625,
+        638
+      ],
+      "    ad = getattr(owner, \"animation_data\", None)\\n    act = getattr(ad, \"action\", None) if ad else None\\n    for fc in (getattr(act, \"fcurves\", None) or ()):\\n",
+      [
+        639,
+        647
       ],
       [
-        834,
-        836
+        866,
+        937
       ],
       [
-        841,
-        860
+        938,
+        950
       ],
       [
-        873,
-        909
+        951,
+        983
       ],
       [
-        911,
-        912
+        984,
+        995
+      ],
+      [
+        997,
+        1076
+      ],
+      [
+        1077,
+        1079
+      ],
+      [
+        1086,
+        1105
+      ],
+      [
+        1118,
+        1154
+      ],
+      [
+        1203,
+        1204
       ],
       "        blocking.append({\n            \"code\": \"non_uniform_scale\",\n            \"severity\": \"blocking\",\n            \"message\": (\n",
       [
-        915,
-        918
+        1207,
+        1210
       ],
       "            \"items\": non_uniform[:20],\n        })\n",
       [
-        920,
-        922
+        1212,
+        1214
       ],
       "        warnings.append({\n            \"code\": \"unapplied_uniform_scale\",\n            \"severity\": \"warning\",\n            \"message\": f\"{len(unapplied_uniform)} visible mesh object(s) have unapplied uniform scale != (1, 1, 1).\",\n            \"items\": unapplied_uniform[:20],\n        })\n",
       [
-        927,
-        931
+        1219,
+        1223
       ],
       "            blocking.append({\n                \"code\": \"fake_backdrop_plane_detected\",\n                \"severity\": \"blocking\",\n                \"message\": (\n",
       [
-        934,
-        937
+        1226,
+        1229
       ],
       "                \"items\": fake_backdrops[:20],\n            })\n",
       [
-        939,
-        941
+        1231,
+        1233
       ],
       "            blocking.append({\n                \"code\": \"environment_vanished_mid_episode\",\n                \"severity\": \"blocking\",\n                \"message\": (\n",
       [
-        944,
-        948
+        1236,
+        1240
       ],
       "                \"items\": body_persist.get(\"sampled_frames\", []),\n            })\n",
       [
-        950,
-        952
+        1242,
+        1244
       ],
       "            blocking.append({\n                \"code\": \"primitive_box_hero_detected\",\n                \"severity\": \"blocking\",\n                \"message\": (\n",
       [
-        955,
-        958
+        1247,
+        1250
       ],
       "                \"items\": box_heroes[:20],\n            })\n",
       [
-        960,
-        962
+        1252,
+        1254
       ],
       "            blocking.append({\n                \"code\": \"solid_field_noodle_detected\",\n                \"severity\": \"blocking\",\n                \"message\": (\n",
       [
-        965,
-        969
+        1257,
+        1261
       ],
       "                \"items\": solid_noodles[:20],\n            })\n",
       [
-        971,
-        973
+        1263,
+        1265
       ],
       "            blocking.append({\n                \"code\": \"toy_mannequin_standin_detected\",\n                \"severity\": \"blocking\",\n                \"message\": (\n",
       [
-        976,
-        979
+        1268,
+        1271
       ],
       "                \"items\": toy_mannequins[:20],\n            })\n",
       [
-        1015,
-        1016
+        1307,
+        1308
       ],
       "            warnings.append({\n                \"code\": \"low_poly_scene\",\n                \"severity\": \"warning\",\n                \"message\": (\n",
       [
-        1019,
-        1022
+        1311,
+        1314
       ],
       "            })\n",
       [
-        1023,
-        1028
+        1315,
+        1320
       ],
       [
-        1029,
-        1030
+        1321,
+        1322
       ],
       "            warnings.append({\n                \"code\": \"flat_shaded_curved_meshes\",\n                \"severity\": \"warning\",\n                \"message\": (\n",
       [
-        1033,
-        1036
+        1325,
+        1328
       ],
       "                \"items\": flat_curved[:20],\n            })\n",
       [
-        1053,
-        1060
+        1345,
+        1352
       ],
       [
-        1061,
-        1062
+        1353,
+        1354
       ],
       [
-        1063,
-        1064
+        1355,
+        1356
       ],
       "            warnings.append({\n                \"code\": \"unbeveled_low_detail_meshes\",\n                \"severity\": \"warning\",\n                \"message\": (\n",
       [
-        1067,
-        1070
+        1359,
+        1362
       ],
       "                \"items\": unbeveled_low[:20],\n            })\n",
       [
-        1072,
-        1080
+        1364,
+        1372
       ],
       "            warnings.append({\n                \"code\": \"beveled_without_weighted_normal\",\n                \"severity\": \"warning\",\n                \"message\": (\n",
       [
-        1083,
-        1086
+        1375,
+        1378
       ],
       "                \"items\": missing_wn[:20],\n            })\n",
       [
-        1088,
-        1119
+        1380,
+        1411
       ],
       "                warnings.append({\n                    \"code\": \"mostly_static_camera_staging\",\n                    \"severity\": \"warning\",\n                    \"message\": (\n",
       [
-        1122,
-        1127
+        1414,
+        1419
       ],
       "                })\n",
       [
-        1128,
-        1139
+        1420,
+        1431
       ],
       "                warnings.append({\n                    \"code\": \"mechanical_linear_camera_motion\",\n                    \"severity\": \"warning\",\n                    \"message\": (\n",
       [
-        1142,
-        1147
+        1434,
+        1439
       ],
       "                })\n",
       [
-        1148,
-        1181
+        1440,
+        1464
       ],
       [
-        1182,
-        1186
+        1473,
+        1482
       ],
       [
-        1187,
-        1195
+        1483,
+        1487
+      ],
+      [
+        1488,
+        1496
       ],
       "def _eval_remote_audit(stats, profile, min_tris, n_shards):\n",
       [
-        1196,
-        1197
+        1497,
+        1498
       ],
       "                                     min_scene_triangles=min_tris, shards=n_shards)\n",
       [
-        1199,
-        1239
+        1500,
+        1540
       ],
       "    industrial_audit = _eval_remote_audit(raw_stats, CFG[\"modeling_profile\"], int(CFG[\"min_scene_triangles\"]), n_shards)\n",
       [
-        1240,
-        1246
+        1541,
+        1547
       ],
       "    if CFG[\"strict_modeling_audit\"] and not industrial_audit[\"strict_passed\"]:\n",
       [
-        1250,
-        1253
+        1551,
+        1552
+      ],
+      [
+        1554,
+        1556
       ],
       "    if CFG[\"strict_modeling_audit\"]:\n",
       [
-        1254,
-        1342
+        1557,
+        1573
+      ],
+      [
+        1574,
+        1637
+      ],
+      [
+        1638,
+        1647
       ]
     ]
   }

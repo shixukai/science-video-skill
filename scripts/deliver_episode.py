@@ -64,6 +64,7 @@ from title_wording import title_subject_for, title_wording_issue
 from topic_selection_guard import meaningful, series_check_issue
 
 SCHEMA_VERSION = 1
+DIRECT_GATE = "creator_accepted_direct"
 TIER_NAMES = ("review-pending", "release-candidate", "archive")
 TIER_LABELS_ZH = {
     "review-pending": "待评审",
@@ -481,11 +482,22 @@ def _verify_picture_copy(pins, src, info):
         raise ValueError("picture evidence changed while staging: " + src.name)
 
 
+def _require_acceptance(value: Any) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("--direct-release requires a nonblank --creator-acceptance")
+
+
 def _gate_status(qa_files: list[Path], episodes: list[Path], masters: list[Path], *,
                  release: bool, force: bool, covers: list[Path], tracked: dict[str, Path],
                  voice_bindings: dict[str, dict[str, str]],
+                 direct: bool = False,
                  asserted: str | None = None, bind_inputs: bool = False) -> tuple[str, list[dict[str, str]]]:
     """Apply the same evidence and status assertion to the inputs and the packaged bytes."""
+    if direct:
+        _qa_documents(qa_files)
+        if asserted is not None and asserted != DIRECT_GATE:
+            raise ValueError(f"--gate-status cannot override verified state: {DIRECT_GATE}")
+        return DIRECT_GATE, []
     try:
         indexes = {}
         qa_issue = None
@@ -809,11 +821,18 @@ def render_delivery_manifest_md(manifest: dict[str, Any]) -> str:
     ]
     qa_sum = manifest.get("qa_summary") or {}
     override = qa_sum.get("creator_override")
+    if manifest.get("direct_release") is True:
+        lines += [
+            "- direct_release: true",
+            f"- creator_acceptance: {manifest['creator_acceptance']}",
+            f"- gate_status: {qa_sum['gate_status']}（成片直发，未执行 G1–G5 生产检查）",
+        ]
+    else:
+        lines.append(f"- **G1–G5 本地检查**: `{qa_sum.get('gate_status', 'unverified')}`")
     lines += [
-        f"- **G1–G5 本地检查**: `{qa_sum.get('gate_status', 'unverified')}`",
         f"- **创作者授权例外**: `{json.dumps(override, ensure_ascii=False) if override else '无'}`",
         f"- **0–5 s 冷测 (`opening_hook`)**: `{qa_sum.get('opening_hook_status', 'see_qa_dir')}`",
-        f"- **双环境听音（耳机 + 手机外放）**: `{qa_sum.get('dual_listening_status', 'see_qa_dir')}`",
+        f"- **成片听音核验（可选双设备复听）**: `{qa_sum.get('dual_listening_status', 'see_qa_dir')}`",
         f"- **待确认 / 备注**: {manifest.get('notes', '无') or '无'}",
         "",
         "## 5. 下一步标准命令",
@@ -821,7 +840,10 @@ def render_delivery_manifest_md(manifest: dict[str, Any]) -> str:
     if tier == "review-pending":
         lines.append(f"- 审核通过转入待发布：`python -X utf8 scripts/deliver_episode.py approve --slug {slug} --yes`")
     elif tier == "release-candidate":
-        lines.append(f"- 发布确认后转入已发布归档：`python -X utf8 scripts/deliver_episode.py archive --slug {slug} --platforms douyin --yes`")
+        if manifest.get("direct_release") is True:
+            lines.append(f"- 发布确认后转入已发布归档：`python -X utf8 scripts/deliver_episode.py archive --slug {slug} --platforms <已确认平台> --confirmation-basis <确认依据> --yes`")
+        else:
+            lines.append(f"- 发布确认后转入已发布归档：`python -X utf8 scripts/deliver_episode.py archive --slug {slug} --platforms douyin --yes`")
     lines.append(f"- 校验完整性：`python -X utf8 scripts/deliver_episode.py inspect --slug {slug} --tier {tier}`")
     lines.append("")
     return "\n".join(lines)
@@ -1095,6 +1117,8 @@ def _creator_override(manifest: dict[str, Any], scopes: list[dict[str, str]]) ->
 def _xiaohongshu_status(covers: list[dict[str, Any]], gate_status: str) -> str:
     if not any(c.get("ratio") == "4:3" for c in covers):
         return "needs_4_3_cover"
+    if gate_status == DIRECT_GATE:
+        return DIRECT_GATE
     return "ready_for_agent_submission" if gate_status == "local_checks_pass" else "needs_qa"
 
 
@@ -1145,11 +1169,25 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     slug = expected_slug or src.name
     if manifest.get("slug") != slug or manifest.get("manifest_type") != "delivery_manifest":
         raise ValueError("Current episode delivery manifest required")
+    direct = manifest.get("direct_release") is True
+    if direct:
+        _require_acceptance(manifest.get("creator_acceptance"))
+        if promoting or manifest.get("tier") not in ("release-candidate", "archive"):
+            raise ValueError("Direct release cannot promote a review draft")
+        if not manifest.get("videos", {}).get("masters"):
+            raise ValueError("Missing direct release master")
+    elif "creator_acceptance" in manifest:
+        raise ValueError("Unexpected creator acceptance without direct release")
     records = {r["rel_path"] for r in (manifest.get("materials") or {}).get("records", [])}
     masters, episodes = [], []
     voice_bindings = {}
     for row in (manifest.get("videos") or {}).get("masters", []):
         rel = row["rel_path"]
+        if direct:
+            if "episode_record" in row or "generation_records" in row:
+                raise ValueError("Direct release cannot claim production bindings")
+            masters.append(src / rel)
+            continue
         packet = row.get("episode_record", "materials/records/episode.json")
         if (Path(rel).name != rel or not isinstance(packet, str) or packet not in records
                 or Path(packet).parent != Path("materials/records")):
@@ -1178,7 +1216,7 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     # Only promotion can grant an exception. Subsequent checks must reproduce it exactly.
     saved = summary.get("creator_override")
     gate, scopes = _gate_status(
-        qa_files, episodes, masters, release=True, force=force if promoting else saved is not None,
+        qa_files, episodes, masters, release=True, force=force if promoting else saved is not None, direct=direct,
         covers=[src / c["rel_path"] for c in kit["covers"]],
         tracked={rel: src / rel for rel in tracked | records | audio | scripts | captions}, voice_bindings=voice_bindings,
     )
@@ -1206,6 +1244,8 @@ def _validate_staged_release(src: Path, manifest: dict[str, Any], *, force: bool
     if (not isinstance(copy, dict) or copy.get("title") != manifest.get("title")
             or (manifest.get("tier") != "local" and not meaningful(copy.get("title")))):
         raise ValueError("Missing or conflicting release title; restage with the reviewed --title")
+    if direct:
+        _validate_release_title(copy["title"], copy.get("title_subject"))
     status = _xiaohongshu_status(kit["covers"], gate)
     actual_md = (src / pm).read_text(encoding="utf-8")
     expected_md = render_publish_manifest_md(publish)
@@ -1351,7 +1391,7 @@ def _inspect_bundle(directory: Path, tier: str, *,
         if not errors:
             summary = manifest.get("qa_summary")
             passed = isinstance(summary, dict) and summary.get("gate_status") == "local_checks_pass"
-            if tier in ("release-candidate", "archive") or passed:
+            if tier in ("release-candidate", "archive") or passed or manifest.get("direct_release") is True:
                 _validate_staged_release(directory, manifest, force=False, expected_slug=manifest["slug"])
             else:
                 # Quarantine may defer approval, never the structural integrity of evidence.
@@ -1922,6 +1962,13 @@ def cmd_topic_manifest(args: argparse.Namespace) -> int:
         return 2
 
 
+def _validate_release_title(title: str, subject: str | None, *, local: bool = False) -> None:
+    if not local and (len(title) > 30 or "@" in title or "＠" in title):
+        raise ValueError("Release title must be at most 30 code points without @ mentions")
+    if issue := title_wording_issue(title, title_subject=subject):
+        raise ValueError(issue)
+
+
 def cmd_stage(args: argparse.Namespace) -> int:
     recovery: dict[str, str] = {}
     try:
@@ -1929,6 +1976,13 @@ def cmd_stage(args: argparse.Namespace) -> int:
         target_tier = args.target
         if target_tier not in ("review-pending", "release-candidate"):
             raise ValueError(f"Unsupported stage target {target_tier!r}; expected review-pending or release-candidate")
+        direct = args.direct_release
+        if direct:
+            _require_acceptance(args.creator_acceptance)
+            if target_tier != "release-candidate" or args.local_only:
+                raise ValueError("--direct-release requires --target release-candidate without --local-only")
+        elif args.creator_acceptance is not None or args.title_subject is not None:
+            raise ValueError("--creator-acceptance and --title-subject require --direct-release")
 
         masters = [Path(p).resolve() for p in (args.master or [])]
         if not masters:
@@ -1964,12 +2018,15 @@ def cmd_stage(args: argparse.Namespace) -> int:
         if existing is not None and not args.replace:
             raise FileExistsError(f"Destination already exists (pass --replace to overwrite): {dest_dir}")
 
-        episodes = [Path(path).resolve() for path in args.episode_json]
-        from visual_gate import episode as visual_evidence
-        from stage_checks import Checks
-        from scene_context_guard import validate_scene_context
+        packets = [Path(path).resolve() for path in args.episode_json]
+        # Optional historical packets travel as records only for an accepted finished file.
+        episodes = [] if direct else packets
         environment_errors = []
         for packet in episodes:
+            from visual_gate import episode as visual_evidence
+            from stage_checks import Checks
+            from scene_context_guard import validate_scene_context
+
             check = Checks(_read_optional_json(packet), packet.parent)
             visual_evidence(check)
             if check.errors:
@@ -1984,11 +2041,10 @@ def cmd_stage(args: argparse.Namespace) -> int:
         title = args.title if args.title is not None else meta["title"]
         if args.title is not None and not title.strip():
             raise ValueError("--title cannot be blank")
-        if not args.local_only and (len(title) > 30 or "@" in title or "＠" in title):
-            raise ValueError("Release title must be at most 30 code points without @ mentions")
         title_subject = meta.get("title_subject") or title_subject_for(args.topic)
-        if issue := title_wording_issue(title, title_subject=title_subject):
-            raise ValueError(issue)
+        if args.title_subject is not None:
+            title_subject = args.title_subject
+        _validate_release_title(title, title_subject, local=args.local_only)
         mechanisms = args.mechanisms or meta["mechanisms"]
         collection = args.collection or meta["collection"]
         route = args.route or meta["production_route"]
@@ -1996,7 +2052,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
         # Gather optional companion artifacts
         copy_file = Path(args.publish_copy).resolve() if args.publish_copy else None
         qa_inputs = _list_clean_files(Path(args.qa_dir).resolve(), QA_EXTS) if args.qa_dir else []
-        pins = _check_picture_masters(
+        pins = {} if direct else _check_picture_masters(
             episodes, masters, route, feeds, textless, qa_inputs, local=args.local_only)
         release = target_tier == "release-candidate" and not args.local_only
         script_inputs = _list_clean_files(Path(args.script_dir).resolve(), SCRIPT_EXTS) if args.script_dir else []
@@ -2005,7 +2061,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
         record_inputs: list[Path] = []
         if args.records_dir:
             record_inputs.extend(_list_clean_files(Path(args.records_dir).resolve(), {".json", ".md"}))
-        for packet in episodes:
+        for packet in packets:
             if packet not in record_inputs:
                 record_inputs.append(packet)
         if td_json and td_json.is_file() and td_json not in script_inputs:
@@ -2021,12 +2077,14 @@ def cmd_stage(args: argparse.Namespace) -> int:
             "materials/records": record_inputs, "materials/audio": audio_inputs,
         })
         voice_bindings = {packet.name: {} for packet in episodes}
+        if direct:
+            pins = {path: sha256_file(path) for path in set(planned.values())}
         initial_gate, initial_scopes = _gate_status(
-            qa_inputs, episodes, masters, release=release, force=args.force, covers=covers,
+            qa_inputs, episodes, masters, release=release, force=args.force, covers=covers, direct=direct,
             tracked=planned, voice_bindings=voice_bindings, asserted=args.gate_status, bind_inputs=True,
         )
         # Preserve blocked diagnostic quarantine; it cannot be promoted as a cleared package.
-        if not args.local_only and initial_gate == "local_checks_pass" and not meaningful(title):
+        if not args.local_only and initial_gate in ("local_checks_pass", DIRECT_GATE) and not meaningful(title):
             raise ValueError("Missing final episode title; provide the reviewed --title, not a topic label")
         if environment_errors and (release or initial_gate != "blocked"):
             raise ValueError(" / ".join(environment_errors))
@@ -2103,7 +2161,7 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 [tmp_dir / row["rel_path"] for row in master_rows],
                 release=release, force=args.force, covers=[tmp_dir / row["rel_path"] for row in cover_rows],
                 tracked={rel: tmp_dir / rel for rel in planned}, voice_bindings=voice_bindings,
-                asserted=args.gate_status,
+                asserted=args.gate_status, direct=direct,
             )
             if (gate_status, scopes) != (initial_gate, initial_scopes):
                 raise ValueError("Evidence or required exceptions changed during staging; review the inputs again")
@@ -2197,6 +2255,8 @@ def cmd_stage(args: argparse.Namespace) -> int:
                 },
                 "notes": args.notes or "",
             }
+            if direct:
+                delivery_manifest.update(direct_release=True, creator_acceptance=args.creator_acceptance)
             delivery_manifest["qa_summary"]["creator_override"] = _creator_override(delivery_manifest, scopes)
             dj_name, dm_name = MANIFEST_FILENAMES["delivery_manifest"]
             dj_info = write_json_atomic(tmp_dir / dj_name, delivery_manifest)
@@ -2498,6 +2558,10 @@ def main(argv: list[str] | None = None) -> int:
     _add_common(p_st)
     p_st.add_argument("--slug", required=True)
     p_st.add_argument("--target", default="review-pending", choices=["review-pending", "release-candidate"])
+    p_st.add_argument("--direct-release", action="store_true",
+                      help="Stage an accepted finished file into release-candidate without production gates")
+    p_st.add_argument("--creator-acceptance", help="Creator acceptance and authorization evidence for direct release")
+    p_st.add_argument("--title-subject", help="Direct release only: featured name in the title if different from --topic")
     p_st.add_argument("--master", action="append", required=True, help="16:9 landscape master MP4 (repeatable for zh/en)")
     p_st.add_argument("--feed916", action="append", default=[], help="9:16 vertical feed package MP4 (repeatable)")
     p_st.add_argument("--textless", action="append", default=[], help="16:9 textless master MP4 (repeatable)")
@@ -2544,7 +2608,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ar.add_argument("--slug", required=True)
     p_ar.add_argument("--source", default="release-candidate", choices=["release-candidate", "review-pending"])
     p_ar.add_argument("--allow-skip-review", action="store_true")
-    p_ar.add_argument("--platforms", nargs="*", default=[], help="Confirmed platforms: douyin toutiao xigua fanqie_novel xiaohongshu youtube")
+    p_ar.add_argument("--platforms", nargs="*", default=[], help="Confirmed platforms: douyin toutiao xigua fanqie_novel xiaohongshu bilibili youtube")
     p_ar.add_argument("--work-id", action="append", default=[], help="Optional user-supplied G7 work ID/URL as platform=value")
     p_ar.add_argument("--confirmation-basis", choices=["creator_confirmed", "authorized_live_check"])
     p_ar.add_argument("--topic", default=None)

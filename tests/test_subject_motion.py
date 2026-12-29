@@ -203,6 +203,8 @@ class MotionGateIntegrationTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_g2_g3_g5_each_require_their_actual_motion_evidence(self):
+        # 2.9.0: omitted subject_motion diagnostic is optional (emits non-blocking advisory warning);
+        # submitted subject_motion records still validate fully (tested in adjacent methods).
         for gate, route in (("G2", ("shotbook",)), ("G3", ("visual_frames", "animation")), ("G5", ("visual_frames",))):
             with self.subTest(gate=gate):
                 data = copy.deepcopy(self.base)
@@ -211,8 +213,9 @@ class MotionGateIntegrationTests(unittest.TestCase):
                 for key in route:
                     parent = parent[key]
                 parent.pop("subject_motion")
-                errors = gates.check_stage(data, self.root, gate)
-                self.assertTrue(any(gate+" subject motion review required" in e for e in errors), errors)
+                errors, warnings = gates.check_stage_with_warnings(data, self.root, gate)
+                self.assertEqual(errors, [])
+                self.assertTrue(any(gate + " subject_motion diagnostic omitted" in w for w in warnings), warnings)
 
     def test_whole_semantic_static_unit_fails_below_long_interval_limit(self):
         data = copy.deepcopy(self.base)

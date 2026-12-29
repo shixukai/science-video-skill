@@ -202,7 +202,7 @@
         "blender-scene-environment",
         "generic-library-reuse-and-coverage",
         "shared-library-standing-authorization",
-        "deduplicated-asset-catalog-and-reuse-first",
+        "deduplicated-asset-catalog-and-optional-model-reuse",
         "exploded-view-and-cutaway-selection",
         "assembled-mechanism-kinematics",
         "mechanical-camera-paths-and-loops",
@@ -210,6 +210,9 @@
         "complete-cycle-animation-repair",
         "colab-high-poly-industrial-modeling",
         "pre-render-captioned-beat-board-review"
+      ],
+      "legacy_catalog_rules": [
+        "deduplicated-asset-catalog-and-reuse-first"
       ],
       "supporting_files": [
         "references/blender-execution.md",

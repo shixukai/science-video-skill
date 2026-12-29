@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "bright-nature-series",
-  "version": "2.7.3",
+  "version": "2.9.3",
   "status": "working_baseline",
   "adoption_scope": "Guidance and implementation defaults; not media, motion, science, platform or publication approval.",
   "editorial_positioning": {
@@ -13,7 +13,7 @@
     ]
   },
   "design": {
-    "direction": "Visual-first science videos — never illustrated audiobooks or procedural toy-block schematics. Route strictly by physical morphology and commission, with layered 2.5D environments (>= 2 distinct near/far setting layers per body shot, distinct from the subject; explicit user-authorized scoped downgrade required for any exception) as the mandatory body-shot default across ALL routes: (A) hard-surface rigid mechanisms (valves, locks, ratchets, levers, gears, switches) use Controlled 3D (Blender + Colab Cycles) with verified high-poly CAD/glTF hosts staged inside layered 2.5D environments with sculpted high-contrast subject lighting on the 3D cutaway; (B) natural fluids, weather, and everyday real-life contrasts use Google Flow / Gemini API cloud realism (1080p) + clean 2D precision vector annotations inside layered 2.5D settings; (C) invisible physical fields (acoustics, thermodynamics, phase change, EM) combine realistic host footage (Google Flow / local realism) with CG optical field layers (route-compatible particle-density/volumetric shaders or 2D precision wave/thermal overlays) inside layered 2.5D environments — NEVER solid plastic tubes/noodles, egg-head mannequins, white soap-bar appliances, unanchored studio substitutes, or cheap procedural checkerboard toy rooms. Series covers are decoupled from body brightness and locked strictly to the unified dark high-contrast baseline (dark_terracotta / dark_ocean_gold, upper-left luma <= 0.22).",
+    "direction": "Visual-first science videos — never illustrated audiobooks or procedural toy-block schematics. Route strictly by physical morphology and commission, with layered 2.5D environments (>= 2 distinct near/far setting layers per body shot, distinct from the subject; explicit user-authorized scoped downgrade required for any exception) as the mandatory body-shot default across ALL routes: (A) hard-surface rigid mechanisms (valves, locks, ratchets, levers, gears, switches) use Controlled 3D (Blender + Colab Cycles) with verified high-poly hosts (project-built, rights-cleared reuse or mixed) staged inside layered 2.5D environments with sculpted high-contrast subject lighting on the 3D cutaway; (B) natural fluids, weather, and everyday real-life contrasts use Google Flow / Gemini API cloud realism (1080p) + clean 2D precision vector annotations inside layered 2.5D settings; (C) invisible physical fields (acoustics, thermodynamics, phase change, EM) combine realistic host footage (Google Flow / local realism) with CG optical field layers (route-compatible particle-density/volumetric shaders or 2D precision wave/thermal overlays) inside layered 2.5D environments — NEVER solid plastic tubes/noodles, egg-head mannequins, white soap-bar appliances, unanchored studio substitutes, or cheap procedural checkerboard toy rooms. Series covers are decoupled from body brightness and locked strictly to the unified dark high-contrast baseline (dark_terracotta / dark_ocean_gold, upper-left luma <= 0.22).",
     "design_board": "project_specific_board_based_on_selected_style",
     "design_board_scope": "record the actual current board version/hash and reviewed scope; palettes and art guides set direction only",
     "lighting_material_standard": {
@@ -145,6 +145,7 @@
           "neural_3d_boundary": "organic_crinkled_soft_or_matte_props_only; never_glossy_cnc_metals_or_optical_glass",
           "cycles_defaults": {
             "adaptive_threshold": 0.015,
+            "adaptive_min_samples_flag": "--adaptive-min-samples",
             "denoiser": "OPENIMAGEDENOISE",
             "denoising_input_passes": "RGB_ALBEDO_NORMAL",
             "strided_physics_mode": "baked_quaternion_fcurves_without_active_rigidbody_world"
@@ -428,14 +429,14 @@
   "shared_3d_library": {
     "root": null,
     "guide": "references/engineering-blender.md",
-    "reuse_first": true,
+    "reuse_first": false,
     "archive_used_assets": true,
     "storage": "Versioned copies of editable used assets with dependencies, source/rights, scale/axes, preview and SHA manifest; retain project originals.",
     "verification": "Read back destination files and compare SHA before claiming archived; unavailable NAS remains local_pending_sync.",
     "quality_boundary": "Library availability is not current scientific, visual, hearing or publication approval; superseded and rejected variants are not default reusable assets.",
     "lookup_script": "scripts/find_3d_assets.py",
     "index_filename": "asset-index.json",
-    "selection_scope": "Find suitable existing models, environments, materials and lighting before creating new ones; a recorded reusable status is limited to its documented scope and never automatic approval for the new film.",
+    "selection_scope": "Model directly or optionally reuse suitable models in whole or in part. No model search is required. For environment maps, materials and lighting, check suitable existing resources first. Reuse remains limited to its recorded scope and requires review for the current film.",
     "supporting_assets": "Failed and explicitly non-default historical or diagnostic assets are not default choices; searchable using --include-supporting or --status pending/failed.",
     "standing_authorization": {
       "status": "not_configured",

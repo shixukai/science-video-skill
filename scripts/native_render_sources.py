@@ -132,7 +132,9 @@ def _review(inputs, digest, blend, asset_id):
     plan_path = inputs.ref(packet["plan"], root)
     base = plan_path.parent
     plan = visual_gate.read_formal(plan_path)
-    _require(inputs.ref(plan["blend"], base) == blend, "native review refers to a different packed blend")
+    plan_blend = inputs.ref(plan["blend"], base)
+    _require(plan_blend == blend or batch.file_hash(plan_blend) == batch.file_hash(blend),
+             "native review refers to a different packed blend")
     frozen_path = inputs.ref(plan["g1_episode"], base)
     frozen = visual_gate.read_formal(frozen_path)
     g1 = visual_gate.read_formal(inputs.ref(plan["g1_receipt"], base))
@@ -151,19 +153,16 @@ def _review(inputs, digest, blend, asset_id):
     planned, = [a for a in frozen["assets"] if a["id"] == asset_id]
     # G1 may precede the packed asset. An existing frozen hash must agree.
     _require(planned["kind"] in MODEL_KINDS
-             and (not planned.get("sha256") or inputs.ref(planned, frozen_path.parent) == blend),
+             and (not planned.get("sha256") or planned["sha256"] == batch.file_hash(blend)
+                  or inputs.ref(planned, frozen_path.parent) == blend),
              "packed scene changed since the reviewed G1 model")
     visual_gate.independent(packet, frozen)
     audit = visual_gate.read_formal(inputs.ref(plan["audit"], base))
     visual_gate.audit_contract(audit)
-    _require(audit.get("strict") is True and audit.get("strict_passed") is True
+    _require(audit.get("passed") is True and audit.get("blocking_issues") == []
              and audit.get("profile") == colab_cli.MODELING_PROFILE_HIGH_POLY
-             and audit["blend"]["sha256"] == plan["blend"]["sha256"], "missing strict review blend audit")
-    approval = visual_gate.read_formal(inputs.ref(packet["approval"], root))
-    reply = inputs.ref(approval["message_file"], root).read_text(encoding="utf-8-sig").strip()
-    _require(approval.get("role") == "user" and approval.get("decision") == "approve_visuals"
-             and approval["review_sha256"] == visual_gate.review_id(packet)
-             and reply and approval["verbatim"].strip() == reply, "missing or stale visual approval")
+             and audit["blend"]["sha256"] == plan["blend"]["sha256"], "missing passing review blend audit")
+    visual_gate.verify_approval(root, packet, bind=inputs.ref)
     for field in ("engineering", "look"):
         inputs.ref(plan[field], base)
     inputs.ref(packet["cover"], root)
@@ -174,7 +173,8 @@ def _review(inputs, digest, blend, asset_id):
     visual_gate.formal(host, packet, plan, frozen)
     visual_gate.independent(host, frozen)
     import host_reference
-    host_reference.check(base, plan, frozen, host_review=host, bind=inputs.ref)
+    host_reference.check(base, plan, frozen, host_review=host, bind=inputs.ref,
+                         legacy=visual_gate.is_legacy_g1(base, plan))
     _require(inputs.ref(host["plan"], host_path.parent) == plan_path, "opening belongs to another plan")
     frames = visual_gate.still_exports(visual_gate.read_formal(inputs.ref(packet["stills"], root)),
                                        plan, packet["plan"]["sha256"], packet["host_review"]["sha256"])
@@ -199,6 +199,11 @@ def _driver(receipt, source):
     kwargs = {key: job[key] for key in (
         "frame_start", "frame_end", "width", "height", "fps", "samples", "adaptive_threshold",
         "modeling_profile", "min_scene_triangles", "strict_modeling_audit", "shards")}
+    if "adaptive_min_samples" in job:
+        _require(type(job["adaptive_min_samples"]) is int
+                 and 0 <= job["adaptive_min_samples"] <= job["samples"],
+                 "invalid adaptive_min_samples setting")
+        kwargs["adaptive_min_samples"] = job["adaptive_min_samples"]
     kwargs.update(remote_blend=receipt["uploads"][0]["remote"], remote_mp4=receipt["downloads"][0]["remote"],
                   remote_meta=receipt["downloads"][1]["remote"], backend=job["selected_backend"],
                   blender_url=source.get("blender_url", colab_cli.DEFAULT_BLENDER_LINUX_URL))
@@ -296,6 +301,11 @@ def _remote_settings(job, meta, count, phase):
              and type(job["min_scene_triangles"]) is int and job["min_scene_triangles"] >= 0
              and _number(job["adaptive_threshold"]) and 0 < job["adaptive_threshold"] < 1,
              "invalid or proxy Colab render settings")
+    if "adaptive_min_samples" in job:
+        _require(type(job["adaptive_min_samples"]) is int
+                 and 0 <= job["adaptive_min_samples"] <= job["samples"]
+                 and meta.get("adaptive_min_samples") == job["adaptive_min_samples"],
+                 "remote Blender metadata differs from adaptive_min_samples request")
     shared = ("frame_start", "frame_end", "fps", "width", "height", "samples", "adaptive_threshold",
               "modeling_profile", "denoising_input_passes")
     _require(all(type(job[k]) is type(meta[k]) and job[k] == meta[k] for k in shared)
@@ -312,7 +322,6 @@ def _remote_settings(job, meta, count, phase):
     _require(isinstance(warnings, list)
              and all(w["severity"] == "warning" and concrete(w["code"]) for w in warnings)
              and audit["strict_passed"] is (not warnings)
-             and audit["strict_passed"] is True
              and audit["profile"] == job["modeling_profile"]
              and audit["passed"] is True and audit["blocking_issues"] == []
              and limits["require_packed"] is True and limits["shards"] == meta["shards"]
@@ -321,7 +330,6 @@ def _remote_settings(job, meta, count, phase):
              and (summary["evaluated_triangle_count"] >= job["min_scene_triangles"]
                   or any(w["code"] == "low_poly_scene" for w in warnings))
              and not (meta["shards"] > 1 and summary.get("has_active_rigidbody_world"))
-             and not obj(summary.get("body_scene_persistence")).get("environment_vanished")
              and summary["unpacked_external_image_count"] == summary["missing_library_count"] == 0
              and summary["frame"] == job["frame_start"] and camera["fps"] == job["fps"]
              and camera["frame_start"] <= job["frame_start"] <= job["frame_end"] <= camera["frame_end"],

@@ -191,5 +191,33 @@
       "sha256": ""
     },
     "verbatim": ""
+  },
+  "approval.delegated_director.json": {
+    "role": "delegated_director",
+    "approver": "",
+    "decision": "pending",
+    "review_sha256": "",
+    "message_reference": "",
+    "message_file": {
+      "file": "",
+      "sha256": ""
+    },
+    "verbatim": "",
+    "delegation": {
+      "granted_by": "user",
+      "delegate": "",
+      "scope": "visual_gate_review",
+      "active": false,
+      "revoked": false,
+      "expands_final_delivery": false,
+      "expands_spend_or_compute": false,
+      "expands_offsite_or_publish": false,
+      "source_reference": "",
+      "source_file": {
+        "file": "",
+        "sha256": ""
+      },
+      "verbatim": ""
+    }
   }
 }

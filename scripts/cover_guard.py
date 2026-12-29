@@ -9,6 +9,8 @@ import subprocess
 
 
 VARIANTS = {"cover_3_4": (3, 4), "cover_4_3": (4, 3)}
+STYLE_2D = "detailed_2d_nature"
+CONTROLLED_3D_STYLES = ("controlled_3d", "controlled_3d_realistic")
 OBSERVATIONS = ("style_match", "large_natural_subject", "upper_left_title_and_short_question",
                 "independent_composition", "scientific_appearance", "mobile_readability",
                 "no_mechanism_page_or_subtitle_capture")
@@ -80,6 +82,18 @@ def validate_cover_typography(checks, row, name, label):
 
 def obj(value):
     return value if isinstance(value, dict) else {}
+
+
+def is_controlled_3d_episode(data):
+    """Return True when the episode declares the controlled_3d production route."""
+    root = obj(data)
+    route = obj(root.get("design")).get("production_route") or root.get("production_route") or root.get("route")
+    return route == "controlled_3d"
+
+
+def expected_cover_styles(data):
+    """Return the closed set of truthful cover style labels allowed for this episode's route."""
+    return CONTROLLED_3D_STYLES if is_controlled_3d_episode(data) else (STYLE_2D,)
 
 
 def meaningful(value):
@@ -188,6 +202,9 @@ def validate_cover_review(checks):
         checks.need(meaningful(baseline.get("approval_reference")), "covers approval reference required")
         checks.need(baseline.get("approved_image_sha256") == obj(baseline.get("image")).get("sha256"),
                     "covers approval must bind the exact baseline image")
+    variant_baselines = obj(baseline.get("variant_images")) if initial else {}
+    if not initial:
+        checks.need("variant_images" not in baseline, "approved_cover baseline cannot override per-variant baseline_images")
 
     variants = obj(record.get("variants"))
     checks.need(set(variants) == set(requested), "covers both independently composed variants required")
@@ -207,8 +224,15 @@ def validate_cover_review(checks):
         checks.need(row.get("actual_export_opened") is True and row.get("baseline_compared") is True,
                     label + " actual export opening and baseline comparison required")
         checks.need(row.get("layout_kind") == "independent_cover_scene", label + " mechanism/slide/capture layout prohibited")
-        checks.need(row.get("style") == "detailed_2d_nature" and row.get("title_position") == "upper_left",
-                    label + " series editorial subject style and upper-left title required")
+        allowed_styles = expected_cover_styles(checks.data)
+        if is_controlled_3d_episode(checks.data):
+            checks.need(row.get("style") in allowed_styles,
+                        label + " controlled_3d episode requires truthful 3D cover style ("
+                        + "/".join(allowed_styles) + "), not " + repr(row.get("style")))
+        else:
+            checks.need(row.get("style") in allowed_styles,
+                        label + " series editorial subject style (" + STYLE_2D + ") required")
+        checks.need(row.get("title_position") == "upper_left", label + " upper-left title position required")
         validate_cover_typography(checks, row, name, label)
         for field in ("subject", "title", "question"):
             checks.need(meaningful(row.get(field)), label + " " + field + " required")
@@ -229,7 +253,11 @@ def validate_cover_review(checks):
         comparison = obj(row.get("comparison"))
         image_size(checks, comparison, label + " comparison evidence")
         checks.need(comparison.get("actually_opened") is True, label + " comparison image must actually be opened")
-        checks.need(comparison.get("baseline_sha256") == obj(baseline.get("image")).get("sha256")
+        expected_base = obj(baseline.get("image"))
+        if name in variant_baselines:
+            expected_base = obj(variant_baselines.get(name))
+            image_size(checks, expected_base, label + " baseline")
+        checks.need(comparison.get("baseline_sha256") == expected_base.get("sha256")
                     and comparison.get("export_sha256") == reference.get("sha256")
                     and comparison.get("preview_sha256") == preview.get("sha256"),
                     label + " stale comparison bindings")

@@ -1,14 +1,35 @@
 # From finished audio to verifiable per-shot records
 
-Record per-shot structure in `shots[].shotbook`. Gaps are fine during G1 planning; complete and bind actual media before delivery.
+Record per-shot structure in `shots[].shotbook`. For controlled 3D, use the action and proof already recorded here to [plan rendering across connected shots](blender-execution.md#rendering-cost-and-scheduling). Gaps are fine during G1 planning; complete and bind actual media before delivery.
 
 ## Audio first without sacrificing the picture
 
 Start from the continuous explanation in `narration.script_file`, split by comprehension task, and time shots from actual recorded narration (never guesses or fixed 4–6 s cuts). Each shot's `narration_exact_text` must concatenate in shot order to reconstruct the full script (ignoring whitespace; `""` for wordless observation shots with `silence_reason` and `beats: []`). Record `start`/`end`/`beats[].at` in finished-timeline seconds, `subject`, `action`, `framing`, `claim_support`, `motion_purpose`, and current `narration.audio_sha256` (realigning beats and re-listening after any audio edit).
 
+## Cadence records
+
+For each new animated explanation, tag every major shot and action using the [three tiers](animation-scene-design.md#variable-cadence-motion-choreography). At G1 include tier, planned motion, dwell and speech gap in relative phases and script notes. Once audio is timed, use ordered `shots[].shotbook.cadence` rows in finished seconds. Carry the same event times into `timing.json` by shot ID and row order. Keep the supporting 1× reference and sound cue on the action card.
+
+- Each row has `tier`, `start` and `end` for the active interval. Split a shot into multiple rows when the tier changes. Keep rows and their holds inside the shot without overlap.
+- For fast travel add `speed_x` and `shutter_deg`. For a secondary brake record only the settled viewing interval after travel.
+- For slow proof add `speed_x` and `dwell_s` beginning at `end`. On the one or two principal reveals also add `foley_s` as the absolute speech-free interval inside the action.
+
+For example, this single take finishes the hold at 4.0 s.
+
+```json
+[
+  {"tier":"TRANSITION_FAST","start":0,"end":0.7,"speed_x":1.5,"shutter_deg":180},
+  {"tier":"HERO_SLOW","start":0.7,"end":3.2,"speed_x":0.3,"dwell_s":0.8,"foley_s":[2.4,3.2]}
+]
+```
+
+Before G2 run `python -X utf8 scripts/retention_timeline.py cadence <episode.json>` on the timed plan. It checks the declared rows and looks for a neighboring fast/slow pair within the contrast band. It does not read `timing.json`, infer omitted actions or inspect media. Compare the timeline with the [actual cut](quality-acceptance.md#cadence-review). Existing commands and legacy shotbooks need no migration.
+
 ## Design states before refining key states and layered motion
 
 Establish state changes and anchors under [animation scene design](animation-scene-design.md#work-order-action-intent-before-detailed-art) before polishing frames, following the single commissioned route under [SKILL.md's Route Isolation gate](../SKILL.md#route-isolation-load-only-the-active-route) and [visual system](visual-system.md). Pair each cut's preceding `final_state` with the next `initial_state` (`transition_reason`, `object_ids`, `spatial_anchor`), bind `keyframe_review {file, sha256}`, and update `qa.shotbook` (`reviewed_sha256 = shotbook_sha256(data)`).
+
+For a [scene-led explanation](viewer-retention-design.md#follow-one-subject-through-the-proof), put the user's sightline and comparison into `framing` and `action`. For every step inward, name the mounting point or landmark in `spatial_anchor` and the newly visible cause in `transition_reason`. Match the tracked edge, direction and phase into the next scale. If crossing the action axis, show the crossing, use a neutral view with both landmarks or re-establish their relation before the next comparison. Never mirror the mechanism to save a cut. Pay off the original action on the way out. Reuse existing fields and honor approved designs.
 
 ## Full-film frame extraction helper
 

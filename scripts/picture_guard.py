@@ -126,7 +126,7 @@ def check_timeline(checks, phase, ids, spec):
             and ids == [obj(row).get("shot_id") for row in ranges], "incomplete or reordered native shot list")
     models = {a["id"] for a in seq(data.get("assets"))
               if obj(a).get("kind") == "model_3d" and isinstance(a.get("id"), str)}
-    original_subjects, reviewed_scenes = set(), set()
+    original_subjects, reviewed_scenes, reviewed_scene_hashes = set(), set(), set()
     for ref in seq(obj(data.get("execution")).get("visual_reviews")):
         review = read_input(checks, ref, "3D visual review", inputs)
         packet = read(review)
@@ -134,6 +134,8 @@ def check_timeline(checks, phase, ids, spec):
         plan = read(plan_path)
         if plan.get("blend"):
             reviewed_scenes.add(evidence(plan_path.parent, plan["blend"]))
+            if isinstance(plan["blend"].get("sha256"), str):
+                reviewed_scene_hashes.add(plan["blend"]["sha256"])
         g1_path = evidence(plan_path.parent, plan["g1_episode"])
         frozen = read(g1_path)
         if "native_scene_reuse" in obj(frozen.get("design")):
@@ -199,7 +201,9 @@ def check_timeline(checks, phase, ids, spec):
         if reviewed_scenes:
             model, = [a for a in data["assets"] if a["id"] == source["asset_id"]]
             if str(model.get("file", "")).casefold().endswith(".blend"):
-                require(evidence(checks.root, model) in reviewed_scenes,
+                resolved_model = evidence(checks.root, model)
+                require(resolved_model in reviewed_scenes
+                        or file_hash(resolved_model) in reviewed_scene_hashes,
                         "native Blender source is not bound to a reviewed packed scene")
         loaded = load_source(checks, source, phase=phase, fps=fps, used_frames=used[key])
         require(loaded["asset_id"] == source["asset_id"] and loaded["input_files"],

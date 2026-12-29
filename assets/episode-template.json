@@ -337,7 +337,7 @@
     "expression_plan": { "status": "pending", "reviewed_step_ids": [], "expression_card_ids": [] },
     "shotbook": {
       "status": "pending",
-      "viewing": { "status": "pending", "method": "continuous_playback", "watched": false, "heard": false, "ranges": [] },
+      "viewing": { "status": "pending", "method": "", "watched": false, "heard": false, "ranges": [] },
       "subject_motion": {
         "status": "pending",
         "object_result_review": { "status": "pending", "media_sha256": "", "units": [] }
@@ -346,7 +346,7 @@
     "visual_frames": {
       "status": "pending",
       "failures": [],
-      "viewing": { "status": "pending", "method": "continuous_playback", "watched": false, "heard": false, "ranges": [] },
+      "viewing": { "status": "pending", "method": "", "watched": false, "heard": false, "ranges": [] },
       "animation": {
         "status": "pending",
         "next_action": "repair_sample",
@@ -363,7 +363,8 @@
     },
     "audio": {
       "status": "pending",
-      "listening": { "headphones": { "status": "pending" }, "phone_speaker": { "status": "pending" } },
+      "environments": [],
+      "listening": {},
       "continuity": {}
     },
     "narration": { "status": "pending" },

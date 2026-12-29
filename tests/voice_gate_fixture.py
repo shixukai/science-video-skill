@@ -3,7 +3,27 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import test_workflow_gate_efficiency as fixtures
+
+def _base_probe(args, **kwargs):
+    exe = Path(str(args[0])).stem
+    if exe == 'ffprobe':
+        path = Path(args[-1])
+        size = (1920, 1080)
+        if path.suffix == '.png':
+            from PIL import Image
+            with Image.open(path) as im:
+                size = im.size
+            return SimpleNamespace(returncode=0, stdout=json.dumps({
+                'format': {'duration': '1', 'format_name': 'png_pipe'},
+                'streams': [{'codec_type': 'video', 'width': size[0], 'height': size[1], 'codec_name': 'png', 'nb_read_frames': '1'}],
+            }), stderr='')
+        return SimpleNamespace(returncode=0, stdout=json.dumps({
+            'format': {'duration': '1'},
+            'streams': [{'codec_type': 'video', 'width': size[0], 'height': size[1], 'sample_aspect_ratio': '1:1', 'r_frame_rate': '25/1'}, {'codec_type': 'audio'}],
+        }), stderr='')
+    if exe == 'ffmpeg' and '-f' in args and 'null' in args:
+        return SimpleNamespace(returncode=0, stdout='', stderr='')
+    raise AssertionError('Forbidden subprocess: ' + str(args))
 
 
 def probe(args, **kwargs):
@@ -14,7 +34,7 @@ def probe(args, **kwargs):
             'format': {'duration': 0.5 if path.suffix == '.wav' else 1.0},
             'streams': [{'codec_type': 'audio', 'codec_name': 'pcm_f32le', 'sample_rate': 8000, 'channels': 1}],
         }))
-    return fixtures.probe(args, **kwargs)
+    return _base_probe(args, **kwargs)
 
 
 def attach_segmented_voice(f, voice, record, *, mastered=False):

@@ -36,15 +36,17 @@ Read [review operations](references/review-operations.md) for local G1-A checks,
 
 ## Maintenance
 
-Follow [AGENTS.md](AGENTS.md). Use FFmpeg, ffprobe and Pillow for the media tests. The fixtures in `examples/blue-sky/` are for offline schema tests only.
+Follow [AGENTS.md](AGENTS.md). Use FFmpeg, ffprobe and Pillow for the core media tests. The fixtures in `examples/blue-sky/` are for offline schema tests only.
+
+Run the core test suites (protecting 3D provenance, story/opening gates, 1080p decode, anti-static-PPT motion, visual review integrity, topic dedup, cover typography, and delivery guards):
 
 ```sh
-python -X utf8 scripts/rebuild_standard_index.py
-python -X utf8 scripts/check_reference_system.py .
-python -X utf8 -m unittest discover -s tests -t .
-python -X utf8 -m unittest discover -s scripts/tests
+python -B -X utf8 -m unittest discover -s tests -t .
+python -B -X utf8 -m unittest discover -s scripts/tests
 ```
 
-For a disposable Blender process, run `blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python scripts/tests/blender_mechanical_probe.py`. This checks evaluated geometry between frames and camera measurement across scales without rendering.
+Optional documentation/index checks (`scripts/rebuild_standard_index.py` and `scripts/check_reference_system.py`) are maintenance-only utilities and do not block everyday production or core test runs.
+
+For a disposable Blender process (manual probe, not part of `unittest discover`), run `blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python scripts/tests/blender_mechanical_probe.py`. This checks evaluated geometry between frames and camera measurement across scales without rendering.
 
 Structural checks and synthetic tests cannot certify a film or its rights.

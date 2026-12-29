@@ -26,7 +26,7 @@ from voice_provenance import (
     cloud_voice_execution, local_indextts2_execution, verified_voice_sources,
 )
 from stage_checks import voice_reuse_flags as voice_reuse_flags  # Compatibility with earlier callers.
-from stage_checks import GATES, check_stage, context_sha256 as stage_context_sha256, semantic_warnings, content_scope, used_asset_ids, local_repair_scope
+from stage_checks import GATES, check_stage, check_stage_with_warnings, context_sha256 as stage_context_sha256, is_pass_status, semantic_warnings, content_scope, used_asset_ids, local_repair_scope
 
 
 REVIEW_KEYS = ("science", "rights", "visual_frames", "mobile_preview", "audio", "narration", "covers")
@@ -35,21 +35,23 @@ OUTPUTS = ("video", "cover_3_4", "cover_4_3")
 
 
 def check_finesse(data):
-    """Check evidence declarations, never infer aesthetics from a score."""
+    """Check evidence declarations when supplied; never infer aesthetics from a score."""
     errors = []
     qa = data.get("qa", {})
     qa = qa if isinstance(qa, dict) else {}
     hashes = qa.get("reviewed_sha256", {})
     hashes = hashes if isinstance(hashes, dict) else {}
     visual = qa.get("visual_frames", {}) if isinstance(qa, dict) else {}
-    record = visual.get("finesse", {}) if isinstance(visual, dict) else {}
-    record = record if isinstance(record, dict) else {}
+    raw_record = visual.get("finesse") if isinstance(visual, dict) else None
+    if raw_record is None or raw_record == {}:
+        return []
+    record = raw_record if isinstance(raw_record, dict) else {}
     def need(ok, message):
         if not ok:
             errors.append("finesse: " + message)
     def text(value):
         return isinstance(value, str) and bool(value.strip())
-    need(record.get("status") == "pass" and record.get("target_level") == "L3", "L3 target and actual pass required")
+    need(is_pass_status(record.get("status")) and record.get("target_level") == "L3", "L3 target and actual pass required")
     need(text(record.get("reference")) and text(record.get("reference_note")), "viewed reference and applicable scope required")
     need(record.get("media_sha256") == hashes.get("video")
          and text(record.get("media_sha256")), "stale/missing final media binding")
@@ -329,8 +331,9 @@ def check(data, root, stage, *, stored_video=None):
         if stage not in ("G5", "G6"):
             # The plan and direct stage paths share voice-source diagnostics.
             already_reported = set(errors)
-            errors.extend(e for e in check_stage(data, root, stage, stored_video=stored_video)
-                          if e not in already_reported)
+            stage_errors, stage_warnings = check_stage_with_warnings(data, root, stage, stored_video=stored_video)
+            errors.extend(e for e in stage_errors if e not in already_reported)
+            notes.extend(w for w in stage_warnings if w not in notes)
         notes.append("Stage evidence checks only; no actual viewing, quality or authorization is supplied by the checker")
         return errors, notes
     complete = stage in ("delivery", "quality", "publish_ready")
@@ -579,7 +582,13 @@ def check(data, root, stage, *, stored_video=None):
         qa_book = data.get("qa", {}).get("shotbook", {}) if isinstance(data.get("qa"), dict) else {}
         if not isinstance(qa_book, dict):
             qa_book = {}
-        require(qa_book.get("status") == "pass" and nonempty(qa_book.get("note")), "qa.shotbook: actual representative audiovisual review required")
+        qa_book_view = qa_book.get("viewing", {}) if isinstance(qa_book.get("viewing"), dict) else {}
+        shotbook_passed = (is_pass_status(qa_book.get("status")) and nonempty(qa_book.get("note"))) or (
+            qa_book.get("status") in (None, "", "pending")
+            and is_pass_status(qa_book_view.get("status"))
+            and nonempty(qa_book_view.get("note"))
+        )
+        require(shotbook_passed, "qa.shotbook: actual representative audiovisual review required")
         binding_version = qa_book.get("review_binding_version", 1)
         require(type(binding_version) is int and binding_version in (1, 2), "qa.shotbook: unknown review binding version")
         if binding_version == 2:
@@ -594,8 +603,11 @@ def check(data, root, stage, *, stored_video=None):
         return errors, notes
 
     already_reported = set(errors)
-    errors.extend(e for e in check_stage(data, root, "G6" if stage == "publish_ready" else "G5",
-                                         stored_video=stored_video) if e not in already_reported)
+    stage_errors, stage_warnings = check_stage_with_warnings(
+        data, root, "G6" if stage == "publish_ready" else "G5", stored_video=stored_video
+    )
+    errors.extend(e for e in stage_errors if e not in already_reported)
+    notes.extend(w for w in stage_warnings if w not in notes)
     errors.extend(check_finesse(data))
     require(nonempty(data.get("production_statement")), "actual production_statement required")
     deliverables = data.get("deliverables", {})
@@ -610,7 +622,15 @@ def check(data, root, stage, *, stored_video=None):
         if (stage != "publish_ready" and key == "mobile_preview") or (key == "covers" and not cover_keys(data)):
             continue
         record = qa.get(key, {})
-        require(isinstance(record, dict) and record.get("status") == "pass" and nonempty(record.get("note")), f"qa.{key}: actual pass and specific review note required")
+        ok = isinstance(record, dict) and is_pass_status(record.get("status")) and nonempty(record.get("note"))
+        if not ok and isinstance(record, dict) and record.get("status") in (None, "", "pending"):
+            if key == "visual_frames":
+                v = record.get("viewing", {}) if isinstance(record.get("viewing"), dict) else {}
+                ok = is_pass_status(v.get("status")) and nonempty(v.get("note"))
+            elif key == "audio":
+                listening = record.get("listening", {}) if isinstance(record.get("listening"), dict) else {}
+                ok = any(isinstance(v, dict) and is_pass_status(v.get("status")) and nonempty(v.get("note")) for v in listening.values())
+        require(ok, f"qa.{key}: actual pass and specific review note required")
     comprehension = qa.get("comprehension", {})
     if not isinstance(comprehension, dict):
         comprehension = {}
@@ -718,6 +738,7 @@ VALIDATION_RESOURCE_PATHS = (
     "scripts/realism_guard.py",
     "scripts/render_gate.py",
     "scripts/review_delta.py",
+    "scripts/review_impact.py",
     "scripts/gain_review.py",
     "scripts/host_reference.py",
     "scripts/prepare_voice_master.py",

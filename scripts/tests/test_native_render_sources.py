@@ -316,10 +316,24 @@ class ColabTests(SourceCase):
         self.save(partial)
         with self.assertRaisesRegex(ValueError, "script hash"):
             self.load()
-        for invalid in (self.make_receipt(strict=False), self.make_receipt(warning=True)):
-            self.save(invalid)
-            with self.assertRaises(ValueError):
-                self.load()
+        # strict_modeling_audit=False still blocks; physical hard faults still block;
+        # advisory heuristic warnings (passed=True, blocking_issues=[]) pass in 2.9.0.
+        self.save(self.make_receipt(strict=False))
+        with self.assertRaises(ValueError):
+            self.load()
+        hard_fault = self.make_receipt(warning=False)
+        meta_data = hard_fault["remote_blender_meta"]
+        meta_data["industrial_modeling_audit"]["passed"] = False
+        meta_data["industrial_modeling_audit"]["blocking_issues"] = [{"code": "missing_linked_libraries"}]
+        raw_meta = json.dumps(meta_data, indent=2).encode("utf-8")
+        hard_fault["downloads"][1].update(bytes=len(raw_meta), sha256=sha(raw_meta))
+        hard_fault["total_download_bytes"] = hard_fault["downloads"][0]["bytes"] + len(raw_meta)
+        hard_fault["exec_stdout_tail"] = "COLAB_BLENDER_META=" + json.dumps(meta_data)
+        self.save(hard_fault)
+        with self.assertRaises(ValueError):
+            self.load()
+        self.save(self.make_receipt(warning=True))
+        self.assertEqual(self.load()["video"], self.movie)
         for strict in (False, True):
             receipt = self.make_receipt(heuristic=strict)
             self.save(receipt)
@@ -378,6 +392,60 @@ class ColabTests(SourceCase):
             result = self.load()
         gate.assert_called_once_with(self.checks.data, self.root, frozen, digest, "part")
         self.assertEqual(result["visual_review_sha256"], digest)
+
+    def test_delegated_director_approval_accepted_and_self_approval_rejected(self):
+        import visual_gate
+        delegation_text = "创作者委托视觉审美总监逐版审定 visual_gate，不扩大其他权限。"
+        director_text = "高级视觉审美总监逐版实名审定通过本视觉门禁包。"
+        del_file = self.root / "delegation.txt"
+        dir_file = self.root / "director_reply.txt"
+        del_file.write_text(delegation_text, encoding="utf-8")
+        dir_file.write_text(director_text, encoding="utf-8")
+        review_path = self.root / "review.json"
+        packet = json.loads(review_path.read_text(encoding="utf-8"))
+        approval = dict(
+            role="delegated_director",
+            approver="高级视觉审美总监",
+            decision="approve_visuals",
+            review_sha256=visual_gate.review_id(packet),
+            message_reference="director-msg-native-1",
+            message_file=ref(dir_file, self.root),
+            verbatim=director_text,
+            delegation=dict(
+                granted_by="user",
+                delegate="高级视觉审美总监",
+                scope="visual_gate_review",
+                active=True,
+                revoked=False,
+                expands_final_delivery=False,
+                expands_spend_or_compute=False,
+                expands_offsite_or_publish=False,
+                source_reference="SOUL.md#L25 / MEMORY.md#L8",
+                source_file=ref(del_file, self.root),
+                verbatim=delegation_text,
+            ),
+        )
+        app_path = self.root / "director_approval.json"
+        batch.write(app_path, approval)
+        packet["approval"] = ref(app_path, self.root)
+        batch.write(review_path, packet)
+        self.checks.data["execution"]["visual_reviews"] = [ref(review_path, self.root)]
+        self.receipt["blender_render"]["visual_review_sha256"] = batch.file_hash(review_path)
+        self.save()
+        with patch("native_render_sources._probe"):
+            result = self.load()
+        self.assert_inputs(result, {"director_approval.json", "director_reply.txt", "delegation.txt"})
+        # Self-approval (approver == producer) must be rejected in native_render_sources too
+        approval["approver"] = packet["producer"]
+        batch.write(app_path, approval)
+        packet["approval"] = ref(app_path, self.root)
+        batch.write(review_path, packet)
+        self.checks.data["execution"]["visual_reviews"] = [ref(review_path, self.root)]
+        self.receipt["blender_render"]["visual_review_sha256"] = batch.file_hash(review_path)
+        self.save()
+        with self.assertRaisesRegex(ValueError, "self-approval"):
+            with patch("native_render_sources._probe"):
+                self.load()
 
 
 if __name__ == "__main__":

@@ -18,11 +18,11 @@ def valid_contract(contract):
             and (contract["scope"] != ORIGINAL or isinstance(contract.get("inventory"), dict)))
 
 
-def check(root, plan, frozen, *, host_review=None, bind=None):
+def check(root, plan, frozen, *, host_review=None, bind=None, legacy=False):
     host, look = plan["host"], plan["look"]
     contract = frozen["design"].get("host_reference")
-    if contract is None and bind is not None:  # Historical native provenance only.
-        require(host["scope"] == "specific_variant" and "original" not in plan,
+    if contract is None and (bind is not None or legacy):  # Historical native provenance / legacy frozen G1.
+        require("original" not in plan and (legacy or host["scope"] == "specific_variant"),
                 "legacy provenance cannot establish class equivalence or original scope")
         return set()
     require(valid_contract(contract)
@@ -100,7 +100,7 @@ def check(root, plan, frozen, *, host_review=None, bind=None):
             "distinct sources and separate engineering evidence required")
     targets = inv["visible_targets"]
     require(set(targets) == set(original["comparisons"]) and {x["aspect"] for x in targets.values()} == set(HOST_CHECKS),
-            "cover every visible component and all four appearance checks")
+            "cover every declared visual target and all four appearance checks")
     used, findings = set(), set()
     for key, spec in targets.items():
         note(spec["feature"], "visible feature")

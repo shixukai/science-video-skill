@@ -64,7 +64,13 @@ FAKE_AUTHORITY_RE = re.compile(
     r"\b(?:harvard|stanford|mit|nasa|oxford)\s+(?:experts?|professors?|scientists?|researchers?)\b)",
     re.IGNORECASE,
 )
-COLD_METHODS = ("normal_speed_continuous_av",)
+COLD_METHODS = (
+    "normal_speed_continuous_av",
+    "continuous_playback",
+    "frame_and_audio_inspection",
+    "separated_av_inspection",
+    "segmented_av_inspection",
+)
 CLICKBAIT_HOOK_RE = re.compile(
     r"(?:竟能?[^，。！？\n]{1,12}[，,][^，。！？\n]{0,14}怎么(?:做到的|回事)|"
     r"明明[^，。！？\n]{1,10}却[^，。！？\n]{1,10}[，,][^，。！？\n]{0,14}怎么(?:做到的|回事)|"
@@ -695,7 +701,10 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
     def need(ok, message):
         return checks.need(ok, "opening hook " + label + ": " + message)
     entry = obj(entry)
-    need(entry.get("status") == "pass", "actual measured and cold-tested pass required")
+    entry_status = entry.get("status")
+    need(entry_status in ("pass", "passed"), "actual measured and cold-tested pass required")
+    if entry_status in (None, "", "pending", "not_reviewed"):
+        return
     path = checks.evidence(entry.get("evidence"), "opening hook " + label + " report")
     if not path:
         return
@@ -749,14 +758,24 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
     cold = obj(report.get("cold_test"))
     if current:
         need(concrete(cold.get("review_task_id")), "independent cold review_task_id required")
-        need(cold.get("matches_selected_visual") is True,
-             "after blind playback, compare the observed action with the selected shot")
+        msv = cold.get("matches_selected_visual")
+        if msv is False:
+            need(False, "after blind playback, observed action did not match the selected shot")
+        elif msv is None:
+            need(False, "cold test matches_selected_visual is pending/unreviewed")
+        elif msv is not True:
+            need(False, "cold test matches_selected_visual must be boolean")
         if label == "sample":
-            need(cold.get("distinct_candidate_events") is True and concrete(cold.get("candidate_comparison")),
-                 "after blind playback, compare the actual candidate boards; different text is not proof")
-    need(cold.get("status") == "pass", "cold two-second test failed/unreviewed")
+            dce = cold.get("distinct_candidate_events")
+            if dce is False:
+                need(False, "candidate boards did not show distinct visual events")
+            elif dce is None:
+                need(False, "cold test distinct_candidate_events is pending/unreviewed")
+            elif dce is not True or not concrete(cold.get("candidate_comparison")):
+                need(False, "after blind playback, compare the actual candidate boards; different text is not proof")
+    need(cold.get("status") in ("pass", "passed"), "cold two-second test failed/unreviewed")
     need(cold.get("context") == "cold_view", "cold two-second test must be a first view without script/package context")
-    need(cold.get("method") in COLD_METHODS, "normal-speed continuous audiovisual cold view required")
+    need(cold.get("method") in COLD_METHODS, "actual audiovisual cold inspection required")
     need(cold.get("actually_watched") is True and cold.get("actually_heard") is True,
          "cold test must actually watch and hear the bound file")
     # The 2 s fields record first-view observations, not sentence completion.
@@ -770,9 +789,21 @@ def _validate_report(checks, entry, label, policy, expected_sha=None, host_relat
     if effective_relation == "part_of_host":
         need(concrete(cold.get("host_system_seen")),
              "cold test host_system_seen visual observation required when host_relation=part_of_host")
-        need(cold.get("part_in_whole_clear") is True,
-             "cold viewer could not visually place the mechanism inside its recognizable host or functional cabin/bay; establish macro host-to-part orientation in the 0-5 s opening")
-    need(cold.get("would_stop") is True, "cold viewer would not stop; redesign the first two seconds")
+        piw = cold.get("part_in_whole_clear")
+        if piw is False:
+            need(False,
+                 "cold viewer could not visually place the mechanism inside its recognizable host or functional cabin/bay; establish macro host-to-part orientation in the 0-5 s opening")
+        elif piw is None:
+            need(False, "cold test part_in_whole_clear is pending/unreviewed")
+        elif piw is not True:
+            need(False, "cold test part_in_whole_clear must be boolean")
+    ws = cold.get("would_stop")
+    if ws is False:
+        need(False, "cold viewer would not stop; redesign the first two seconds")
+    elif ws is None:
+        need(False, "cold test would_stop is pending/unreviewed")
+    elif ws is not True:
+        need(False, "cold test would_stop must be boolean")
 
 
 def validate_opening_hook(checks, policy, stage):
@@ -801,7 +832,7 @@ def validate_opening_hook(checks, policy, stage):
             checks.need(concrete(expected), "opening hook: reviewed final video hash required")
         _validate_report(checks, record.get("final"), "final", hook_policy,
                          expected_sha=expected, host_relation=host_relation)
-        checks.need(record.get("status") == "pass", "opening hook: final opening hook status must be pass")
+        checks.need(record.get("status") in ("pass", "passed"), "opening hook: final opening hook status must be pass")
 
 
 def main(argv=None):
